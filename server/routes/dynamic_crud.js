@@ -1,0 +1,1725 @@
+const express = require('express');
+const router = express.Router();
+const pool = require('../db');
+const { v4: uuidv4 } = require('uuid');
+const RequestModel = require('../models/requestModel');
+const { checkPermission, clearPermissionCache } = require('../helpers/permissionHelper');
+const { broadcastSSE } = require('../helpers/sseHelper');
+const { triggerNotifications } = require('../helpers/notificationHelper');
+const { validateTableData } = require('../helpers/validation');
+const ALLOWED_TABLES = [
+  'account',               'action_rules',
+  'asset',                 'department',
+  'employee',              'contract',
+  'customize',             'column_permissions',
+  'exception_rules',       'expense',
+  'company',               'invoice',
+  'mtr',                   'my_product_and_service',
+  'operation_program',     'my_company',
+  'oppotunity',            'payment',
+  'permission_positions',  'permission_roles',
+  'policy_and_program',    'project',
+  'request',               'comment',
+  'service',               'permission_levels',     
+  'contact',               'permission_exceptions',
+  'my_location',           'cms_tenant_info'
+];
+
+// Validate dynamic table names to prevent SQL Injection and unauthorized table access
+router.param('tableName', (req, res, next, tableName) => {
+  if (!ALLOWED_TABLES.includes(tableName)) {
+    return res.status(403).json({ error: `Access denied: table '${tableName}' is invalid or restricted.` });
+  }
+  next();
+});
+
+// Middleware to extract user from headers (assuming JWT or simplified for now)
+const getUserFromReq = (req) => {
+  // Use the user object populated by the authenticate middleware
+  return req.user || {};
+};
+
+// Helper to determine primary key from table name
+function getPrimaryKey(tableName) {
+  if (tableName === 'employee') return 'email';
+  if (tableName === 'policy_and_program') return 'policy_id';
+  if (tableName === 'column_permissions') return 'id';
+  if (['action_rules', 'exception_rules', 'customize', 'my_product_and_service', 'notification', 'cms_tenant_info'].includes(tableName)) return 'id';
+  if (tableName === 'asset') return 'office_asset_id';
+  if (tableName === 'mtr') return 'transaction_id';
+  return `${tableName}_id`; 
+}
+
+// Cache for table schemas. Needs restart if schema changes
+const schemaCache = {};
+async function getTableColumns(tableName) {
+  if (schemaCache[tableName]) return schemaCache[tableName];
+  try {
+    const res = await pool.query(
+      `SELECT column_name FROM information_schema.columns WHERE table_schema='public' AND table_name=$1`,
+      [tableName]
+    );
+    const cols = res.rows.map(r => r.column_name);
+    schemaCache[tableName] = cols;
+    return cols;
+  } catch (err) {
+    return [];
+  }
+}
+
+// POST /api/table/:tableName/bulk (CSV Import Route)
+router.post('/:tableName/bulk', async (req, res) => {
+  const { tableName } = req.params;
+  const records = req.body;
+  if (!Array.isArray(records) || records.length === 0) {
+    return res.status(400).json({ error: 'Expected an array of records' });
+  }
+
+  const client = await pool.connect();
+  const userEmail = req.user && req.user.email ? req.user.email : 'system';
+
+  try {
+    const dbCols = await getTableColumns(tableName);
+    const pk = getPrimaryKey(tableName);
+    
+    // Helper to find exact column name regardless of case/spacing
+    const findCol = (name) => dbCols.find(c => c.toLowerCase().replace(/\s+/g, '_') === name);
+
+    const colCreatedBy = findCol('created_by');
+    const colCreatedDate = findCol('created_date');
+    const colUpdatedBy = findCol('updated_by');
+    const colUpdatedDate = findCol('updated_date');
+    const colLogs = findCol('logs') || findCol('log');
+
+    await client.query('BEGIN');
+    
+    for (const record of records) {
+       let data = { ...record };
+       let finalData = {};
+
+       // 1. Alias Mapping & Cleaning
+       for (const [key, val] of Object.entries(data)) {
+         let cleanKey = key.toLowerCase().trim().replace(/\s+/g, '_').replace(/[^a-z0-9_]/g, '');
+         
+         // Smart Aliases
+         if (cleanKey === 'company' && !findCol('company')) cleanKey = 'company_id';
+         if (cleanKey === 'department' && !findCol('department')) cleanKey = 'department_id';
+
+         const dbKey = findCol(cleanKey);
+         if (dbKey) {
+           finalData[dbKey] = (val === '' ? null : val);
+         }
+       }
+
+       // 2. PK Generation
+       if (!finalData[pk]) finalData[pk] = uuidv4();
+
+       // 3. Audit Fields
+       // We only set created_by/updated_by if necessary, DB trigger handles dates and logs.
+       if (colCreatedBy && !finalData[colCreatedBy]) finalData[colCreatedBy] = userEmail;
+       if (colUpdatedBy && !finalData[colUpdatedBy]) finalData[colUpdatedBy] = userEmail;
+
+       const keys = Object.keys(finalData);
+       if (keys.length === 0) continue;
+       
+       const placeholders = keys.map((_, i) => `$${i + 1}`).join(', ');
+       const query = `INSERT INTO "${tableName}" (${keys.join(', ')}) VALUES (${placeholders})`;
+       await client.query(query, keys.map(k => finalData[k]));
+    }
+    await client.query('COMMIT');
+    res.json({ message: `Successfully imported ${records.length} records into ${tableName}` });
+  } catch (err) {
+    await client.query('ROLLBACK');
+    console.error(`Error bulk inserting into ${tableName}:`, err);
+    res.status(500).json({ error: `Database error during bulk insert: ${err.message}` });
+  } finally {
+    client.release();
+  }
+});
+
+// GET /api/table/:tableName
+router.get('/:tableName', async (req, res) => {
+  const { tableName } = req.params;
+  const { page = 1, limit = 50, search, summary: reqSummary, ...filters } = req.query;
+  const offset = (page - 1) * limit;
+  
+  try {
+    const user = getUserFromReq(req);
+    const isSuperAdmin = user && user.role && user.role.toUpperCase() === 'SUPER ADMIN';
+    const dbCols = await getTableColumns(tableName);
+    let whereClauses = [];
+    let values = [];
+    let valIdx = 1;
+
+    if (dbCols.includes('deleted_at') && !isSuperAdmin) {
+      whereClauses.push(`"${tableName}"."deleted_at" IS NULL`);
+    }
+
+    if (search) {
+      whereClauses.push(`"${tableName}"::text ILIKE $${valIdx}`);
+      values.push(`%${search}%`);
+      valIdx++;
+    }
+    
+    // Dynamic WHERE based on query params (for Slices & Master-Detail)
+    for (let [key, value] of Object.entries(filters)) {
+        if (key === 'slice' || key === 'pk') continue; // Exclude system parameters
+        
+        // Handle lookup field filtering from frontend (policy_name -> request_type)
+        if (key === 'policy_name' && ['request', 'my_request', 'my_approval', 'my_task'].includes(tableName)) {
+            key = 'request_type';
+            const policyNames = typeof value === 'string' ? value.split(',') : [value];
+            if (policyNames.includes('Opportunity')) {
+                const otherPolicies = policyNames.filter(p => p !== 'Opportunity');
+                let conditions = [`"policy_name" ILIKE 'OPPORTUNITY%'`];
+                if (otherPolicies.length > 0) {
+                    const inPlaceholders = otherPolicies.map((_, i) => `$${valIdx + i}`).join(', ');
+                    conditions.push(`"policy_name" IN (${inPlaceholders})`);
+                    values.push(...otherPolicies);
+                    valIdx += otherPolicies.length;
+                }
+                whereClauses.push(`"${tableName}"."${key}" IN (SELECT "policy_id" FROM "policy_and_program" WHERE ${conditions.join(' OR ')})`);
+            } else {
+                const inPlaceholders = policyNames.map((_, i) => `$${valIdx + i}`).join(', ');
+                whereClauses.push(`"${tableName}"."${key}" IN (SELECT "policy_id" FROM "policy_and_program" WHERE "policy_name" IN (${inPlaceholders}))`);
+                values.push(...policyNames);
+                valIdx += policyNames.length;
+            }
+            continue;
+        }
+
+        // Remap status to sr_status for request
+        if (key === 'status' && tableName === 'request') {
+            key = 'sr_status';
+        }
+
+        // Handle lookup field filtering from frontend (my_company -> company_id)
+        if (key === 'my_company' && ['payment', 'expense', 'employee', 'service', 'asset', 'mtr', 'account'].includes(tableName)) {
+            const companyNames = typeof value === 'string' ? value.split(',') : [value];
+            const inPlaceholders = companyNames.map((_, i) => `$${valIdx + i}`).join(', ');
+            
+            if (tableName === 'employee') {
+                whereClauses.push(`"${tableName}"."company_id" IN (SELECT "my_company_id" FROM "my_company" WHERE "company_shortname" IN (${inPlaceholders}) OR "company_fullname" IN (${inPlaceholders}))`);
+            } else if (tableName === 'account') {
+                whereClauses.push(`"${tableName}"."company_entity" IN (SELECT "my_company_id" FROM "my_company" WHERE "company_shortname" IN (${inPlaceholders}) OR "company_fullname" IN (${inPlaceholders}))`);
+            } else {
+                // payment, expense, service, asset, mtr expose 'company_id' natively via the CTE as shortname
+                whereClauses.push(`"${tableName}"."company_id" IN (${inPlaceholders})`);
+            }
+            values.push(...companyNames);
+            valIdx += companyNames.length;
+            continue;
+        }
+        
+        // Handle fy (Fiscal Year) filter for expense and payment
+        if (key === 'fy' && ['expense', 'payment'].includes(tableName)) {
+            const fys = typeof value === 'string' ? value.split(',') : [value];
+            const fyConditions = fys.map(fy => {
+                const year = parseInt(fy, 10);
+                if (!isNaN(year)) {
+                    return `EXTRACT(YEAR FROM "${tableName}"."created_date") = ${year}`;
+                }
+                return false;
+            }).filter(Boolean);
+            if (fyConditions.length > 0) {
+                whereClauses.push(`(${fyConditions.join(' OR ')})`);
+            }
+            continue;
+        }
+
+        // Handle overdue filter for payment
+        if (key === 'overdue' && tableName === 'payment') {
+            const overdueRanges = typeof value === 'string' ? value.split(',') : [value];
+            const overdueConditions = overdueRanges.map(range => {
+                const r = range.trim();
+                const unpaidCond = `"${tableName}"."payment_status" <> 'Paid' AND "${tableName}"."due_date" < CURRENT_DATE`;
+                if (r === '0 - 30 days') {
+                    return `(${unpaidCond} AND CURRENT_DATE - "${tableName}"."due_date" <= 30)`;
+                } else if (r === '30 - 60 days') {
+                    return `(${unpaidCond} AND CURRENT_DATE - "${tableName}"."due_date" > 30 AND CURRENT_DATE - "${tableName}"."due_date" <= 60)`;
+                } else if (r === '60 - 90 days') {
+                    return `(${unpaidCond} AND CURRENT_DATE - "${tableName}"."due_date" > 60 AND CURRENT_DATE - "${tableName}"."due_date" <= 90)`;
+                } else if (r === 'Over 90 days') {
+                    return `(${unpaidCond} AND CURRENT_DATE - "${tableName}"."due_date" > 90)`;
+                }
+                return 'FALSE';
+            }).filter(Boolean);
+            if (overdueConditions.length > 0) {
+                whereClauses.push(`(${overdueConditions.join(' OR ')})`);
+            }
+            continue;
+        }
+
+        if (key === 'request_type' && tableName === 'request') {
+            const arrValues = typeof value === 'string' ? value.split(',') : [value];
+            if (arrValues.includes('VIRTUAL_OPPORTUNITY')) {
+                const otherValues = arrValues.filter(p => p !== 'VIRTUAL_OPPORTUNITY');
+                let conditions = [`"${tableName}"."request_type" IN (SELECT "policy_id" FROM "policy_and_program" WHERE "policy_name" ILIKE 'OPPORTUNITY%')`];
+                if (otherValues.length > 0) {
+                    const inPlaceholders = otherValues.map((_, i) => `$${valIdx + i}`).join(', ');
+                    conditions.push(`"${tableName}"."request_type" IN (${inPlaceholders})`);
+                    values.push(...otherValues);
+                    valIdx += otherValues.length;
+                }
+                whereClauses.push(`(${conditions.join(' OR ')})`);
+                continue;
+            }
+        }
+
+        if (typeof value === 'string' && value.includes(',')) {
+            // Support bulk lookup via IN operator
+            const inValues = value.split(',');
+            const inPlaceholders = inValues.map((_, i) => `$${valIdx + i}`).join(', ');
+            whereClauses.push(`"${tableName}"."${key}" IN (${inPlaceholders})`);
+            values.push(...inValues);
+            valIdx += inValues.length;
+        } else {
+            whereClauses.push(`"${tableName}"."${key}" = $${valIdx}`);
+            values.push(value);
+            valIdx++;
+        }
+    }
+    
+
+    // === ROW-LEVEL SECURITY: Restrict request and child tables visibility by user identity ===
+    const tablesWithRequestCol = ['mtr', 'expense', 'payment', 'comment', 'service', 'contract', 'asset', 'invoice'];
+    if (tableName === 'request' || tablesWithRequestCol.includes(tableName)) {
+      const userForFilter = getUserFromReq(req);
+      const isGlobalAdmin = userForFilter.role && (
+        userForFilter.role.toUpperCase() === 'SUPER ADMIN' ||
+        userForFilter.role.toUpperCase() === 'HR' ||
+        userForFilter.role.toUpperCase() === 'ADMINISTRATOR' ||
+        userForFilter.role.toUpperCase() === 'ADMIN'
+      );
+      if (!isGlobalAdmin && userForFilter.email) {
+        const userEmail = userForFilter.email.toLowerCase().trim().replace(/@mps-aisa\.com$/, '@mps-asia.com');
+        if (tableName === 'request') {
+          whereClauses.push(`(
+            LOWER("request"."requester") = $${valIdx} OR
+            LOWER("request"."sr_creater") = $${valIdx} OR
+            $${valIdx} = ANY(SELECT LOWER(x) FROM UNNEST("request"."sr_owner") x) OR
+            LOWER("request"."policy_lead") = $${valIdx} OR
+            LOWER(COALESCE("request"."tier_1_approval", '')) = $${valIdx} OR
+            LOWER(COALESCE("request"."tier_2_approval", '')) = $${valIdx} OR
+            LOWER(COALESCE("request"."tier_3_approval", '')) = $${valIdx} OR
+            EXISTS (SELECT 1 FROM "employee" mgr WHERE LOWER(mgr.email) = $${valIdx} AND LOWER(mgr.email) = (SELECT LOWER(emp.direct_manager) FROM "employee" emp WHERE LOWER(emp.email) = ANY(SELECT LOWER(x) FROM UNNEST("request"."sr_owner") x) LIMIT 1))
+          )`);
+        } else if (tableName === 'mtr') {
+          whereClauses.push(`(
+            LOWER("${tableName}"."request") IN (
+              SELECT LOWER(request_id)
+              FROM "request"
+              WHERE
+                LOWER(requester) = $${valIdx} OR
+                LOWER(sr_creater) = $${valIdx} OR
+                $${valIdx} = ANY(SELECT LOWER(x) FROM UNNEST(sr_owner) x) OR
+                LOWER(policy_lead) = $${valIdx} OR
+                LOWER(COALESCE(tier_1_approval, '')) = $${valIdx} OR
+                LOWER(COALESCE(tier_2_approval, '')) = $${valIdx} OR
+                LOWER(COALESCE(tier_3_approval, '')) = $${valIdx} OR
+                EXISTS (SELECT 1 FROM "employee" mgr WHERE LOWER(mgr.email) = $${valIdx} AND LOWER(mgr.email) = (SELECT LOWER(emp.direct_manager) FROM "employee" emp WHERE LOWER(emp.email) = ANY(SELECT LOWER(x) FROM UNNEST(sr_owner) x) LIMIT 1))
+            ) OR EXISTS (
+              SELECT 1 FROM "account" acc
+              WHERE acc.account_id = "${tableName}"."account" AND (
+                string_to_array(REPLACE(REPLACE(LOWER(COALESCE(acc.finance_control, '')), ' ', ''), '@mps-aisa.com', '@mps-asia.com'), ',') @> ARRAY[$${valIdx}] OR
+                string_to_array(REPLACE(REPLACE(LOWER(COALESCE(acc.transaction_managed_by, '')), ' ', ''), '@mps-aisa.com', '@mps-asia.com'), ',') @> ARRAY[$${valIdx}]
+              )
+            )
+          )`);
+        } else {
+          whereClauses.push(`(
+            LOWER("${tableName}"."request") IN (
+              SELECT LOWER(request_id)
+              FROM "request"
+              WHERE
+                LOWER(requester) = $${valIdx} OR
+                LOWER(sr_creater) = $${valIdx} OR
+                $${valIdx} = ANY(SELECT LOWER(x) FROM UNNEST(sr_owner) x) OR
+                LOWER(policy_lead) = $${valIdx} OR
+                LOWER(COALESCE(tier_1_approval, '')) = $${valIdx} OR
+                LOWER(COALESCE(tier_2_approval, '')) = $${valIdx} OR
+                LOWER(COALESCE(tier_3_approval, '')) = $${valIdx} OR
+                EXISTS (SELECT 1 FROM "employee" mgr WHERE LOWER(mgr.email) = $${valIdx} AND LOWER(mgr.email) = (SELECT LOWER(emp.direct_manager) FROM "employee" emp WHERE LOWER(emp.email) = ANY(SELECT LOWER(x) FROM UNNEST(sr_owner) x) LIMIT 1))
+            )
+          )`);
+        }
+        values.push(userEmail);
+        valIdx++;
+      }
+    }
+    // ====================================================================
+
+    // Check Slice Permissions
+    const sliceName = req.query.slice || tableName;
+    const hasAccess = await checkPermission('exception_rules', sliceName, user);
+    if (!hasAccess) {
+      return res.status(403).json({ error: 'Access denied: You do not have permission to view this slice.' });
+    }
+
+    const whereStr = whereClauses.length > 0 ? `WHERE ${whereClauses.join(' AND ')}` : '';
+
+    let baseTableOrCTE = `"${tableName}"`;
+    if (tableName === 'account') {
+      baseTableOrCTE = `(
+        SELECT a.*, 
+          COALESCE((SELECT SUM(CASE WHEN transaction_type = 'Incoming payment' THEN amount WHEN transaction_type = 'Outgoing payment' THEN -amount ELSE 0 END) FROM "mtr" WHERE account = a.account_id), 0) as balance,
+          COALESCE((SELECT SUM(CASE WHEN transaction_type = 'Incoming payment' THEN amount WHEN transaction_type = 'Outgoing payment' THEN -amount ELSE 0 END) FROM "mtr" WHERE account = a.account_id), 0) * COALESCE(a.exchange_rate, 1) as balance_in_vnd,
+          (SELECT MAX(transaction_date) FROM "mtr" WHERE account = a.account_id) as latest_transaction_date
+        FROM "account" a
+      ) as "${tableName}"`;
+    } else if (tableName === 'asset') {
+      baseTableOrCTE = `(
+        SELECT a.*, mc.company_shortname as company_id
+        FROM "asset" a
+        LEFT JOIN "employee" e ON a.current_owner = e.email
+        LEFT JOIN "my_company" mc ON e.company_id = mc.my_company_id
+      ) as "${tableName}"`;
+    } else if (tableName === 'service') {
+      baseTableOrCTE = `(
+        SELECT s.*, COALESCE(s.my_company, mc.company_shortname) as company_id,
+          (SELECT COALESCE(SUM(ex.value_before_vat + COALESCE(ex.vat_value, 0)), 0) FROM "expense" ex WHERE ex.request = s.request) as value,
+          (SELECT ex.currency FROM "expense" ex WHERE ex.request = s.request LIMIT 1) as currency,
+          (SELECT COALESCE(SUM((ex.value_before_vat + COALESCE(ex.vat_value, 0)) * COALESCE(ex.exchange_rate, 1)), 0) FROM "expense" ex WHERE ex.request = s.request) as value_in_base_currency
+        FROM "service" s
+        LEFT JOIN "request" r ON s.request = r.request_id
+        LEFT JOIN "employee" e ON r.requester = e.email
+        LEFT JOIN "my_company" mc ON e.company_id = mc.my_company_id
+      ) as "${tableName}"`;
+    } else if (tableName === 'mtr') {
+      baseTableOrCTE = `(
+        SELECT m.*, mc.company_shortname as company_id,
+          acc.currency, acc.account_number, acc.account_status as account_status,
+          m.amount * COALESCE(m.exchange_rate, acc.exchange_rate, 1) as value_in_base_currency,
+          (SELECT p.payment_id FROM "payment" p WHERE p.transaction_id = m.transaction_id LIMIT 1) as payment_id
+        FROM "mtr" m
+        LEFT JOIN "account" acc ON m.account = acc.account_id
+        LEFT JOIN "my_company" mc ON acc.company_entity = mc.my_company_id
+      ) as "${tableName}"`;
+    } else if (tableName === 'payment') {
+      baseTableOrCTE = `(
+        SELECT p.*, mc.company_shortname as company_id, p.counter_party as company,
+          ROUND(COALESCE(p.value, 0) * COALESCE(p.exchange_rate, 1)) as value_in_vnd
+        FROM "payment" p
+        LEFT JOIN "request" r ON p.request = r.request_id
+        LEFT JOIN "employee" e ON r.requester = e.email
+        LEFT JOIN "my_company" mc ON e.company_id = mc.my_company_id
+      ) as "${tableName}"`;
+    } else if (tableName === 'expense') {
+      baseTableOrCTE = `(
+        SELECT ex.*, mc.company_shortname as company_id,
+          ROUND(COALESCE(ex.value_before_vat, 0) * COALESCE(ex.exchange_rate, 1)) as value_in_vnd,
+          ROUND(COALESCE(ex.vat_value, 0) * COALESCE(ex.exchange_rate, 1)) as vat_value_in_vnd,
+          (COALESCE(ex.value_before_vat, 0) + COALESCE(ex.vat_value, 0)) as total_value,
+          ROUND((COALESCE(ex.value_before_vat, 0) + COALESCE(ex.vat_value, 0)) * COALESCE(ex.exchange_rate, 1)) as total_value_in_vnd
+        FROM "expense" ex
+        LEFT JOIN "request" r ON ex.request = r.request_id
+        LEFT JOIN "employee" e ON r.requester = e.email
+        LEFT JOIN "my_company" mc ON e.company_id = mc.my_company_id
+      ) as "${tableName}"`;
+    } else if (tableName === 'request') {
+      baseTableOrCTE = `(
+        SELECT r.*, mc.company_shortname as company_id, p.policy_name, p.approval_level as policy_approval_level
+        FROM "request" r
+        LEFT JOIN "employee" e ON r.requester = e.email
+        LEFT JOIN "my_company" mc ON e.company_id = mc.my_company_id
+        LEFT JOIN "policy_and_program" p ON r.request_type = p.policy_id::text
+      ) as "${tableName}"`;
+    } else if (tableName === 'my_company') {
+      baseTableOrCTE = `(
+        SELECT mc.*,
+          (SELECT COUNT(*) FROM "department" WHERE "company_id" = mc."my_company_id")::integer as "department",
+          (SELECT COUNT(*) FROM "employee" WHERE "company_id" = mc."my_company_id")::integer as "employee",
+          (SELECT COUNT(*) FROM "account" WHERE "company_entity" = mc."my_company_id")::integer as "account",
+          CASE WHEN mc."my_company_id" = '1' THEN (SELECT COUNT(*) FROM "policy_and_program")::integer ELSE 0 END as "policy",
+          (SELECT COUNT(*) FROM "my_location" WHERE "my_company" = mc."company_shortname")::integer as "my_location",
+          CASE WHEN mc."my_company_id" = '1' THEN (SELECT COUNT(*) FROM "operation_program")::integer ELSE 0 END as "operation_program"
+        FROM "my_company" mc
+      ) as "${tableName}"`;
+    } else if (tableName === 'employee' || tableName === 'employee_active') {
+      baseTableOrCTE = `(
+        SELECT e.*, mc.company_shortname as company_shortname, d.department_name as department_name
+        FROM "${tableName === 'employee' ? 'employee' : 'employee_active'}" e
+        LEFT JOIN "my_company" mc ON e.company_id = mc.my_company_id
+        LEFT JOIN "department" d ON e.department_id = d.department_id
+      ) as "${tableName}"`;
+    } else if (tableName === 'department') {
+      baseTableOrCTE = `(
+        SELECT d.*, mc.company_shortname as company_shortname
+        FROM "department" d
+        LEFT JOIN "my_company" mc ON d.company_id = mc.my_company_id
+      ) as "${tableName}"`;
+    }
+
+    const countQuery = `SELECT COUNT(*) FROM ${baseTableOrCTE} ${whereStr}`;
+    const resultCount = await pool.query(countQuery, values);
+    const totalRecords = parseInt(resultCount.rows[0].count, 10);
+    let orderBy = dbCols.includes('created_date') ? 'created_date DESC NULLS LAST' : '1 DESC';
+
+    if (tableName === 'payment') {
+      orderBy = 'due_date DESC NULLS LAST';
+    } else if (tableName === 'expense') {
+      orderBy = 'created_date DESC NULLS LAST';
+    } else if (tableName === 'service') {
+      orderBy = 'end_date DESC NULLS LAST';
+    } else if (tableName === 'asset') {
+      orderBy = 'purchase_date DESC NULLS LAST';
+    } else if (tableName === 'mtr') {
+      orderBy = 'transaction_date DESC NULLS LAST';
+    } else if (tableName === 'account') {
+      orderBy = 'latest_transaction_date DESC NULLS LAST';
+    }
+    const dataQuery = `SELECT * FROM ${baseTableOrCTE} ${whereStr} ORDER BY ${orderBy} LIMIT $${valIdx} OFFSET $${valIdx + 1}`;
+    const resultQueryValues = [...values, limit, offset];
+    const resultData = await pool.query(dataQuery, resultQueryValues);
+
+    let summary = {};
+    let faceted_summary = {};
+    let statusCol = null;
+    if (parseInt(page, 10) === 1 && reqSummary !== 'false') {
+      if (tableName === 'employee') {
+        statusCol = 'status';
+      } else if (tableName === 'payment') {
+        statusCol = 'payment_status';
+      } else if (tableName === 'expense') {
+        statusCol = 'expense_type';
+      } else if (tableName === 'request') {
+        statusCol = 'sr_status';
+      } else if (tableName === 'service') {
+        statusCol = 'status';
+      } else if (tableName === 'asset') {
+        statusCol = 'status';
+      } else if (tableName === 'mtr') {
+        statusCol = 'transaction_type';
+      } else if (tableName === 'account') {
+        statusCol = 'account_status';
+      }
+
+      if (statusCol) {
+        const summaryQuery = `
+          SELECT COALESCE("${statusCol}", 'Unknown') as name, COUNT(*)::int as count 
+          FROM ${baseTableOrCTE} 
+          ${whereStr} 
+          GROUP BY "${statusCol}"
+        `;
+        const resultSummary = await pool.query(summaryQuery, values);
+        resultSummary.rows.forEach(r => {
+          summary[r.name] = r.count;
+        });
+      }
+      
+      const getFacetedCounts = async (col) => {
+        try {
+          const q = `SELECT COALESCE("${col}", 'Unknown') as name, COUNT(*)::int as count FROM ${baseTableOrCTE} ${whereStr} GROUP BY "${col}"`;
+          const res = await pool.query(q, values);
+          return res.rows.reduce((acc, r) => { acc[r.name] = r.count; return acc; }, {});
+        } catch (e) { return {}; }
+      };
+
+      if (tableName === 'employee' || tableName === 'employee_active') {
+         const [company_shortname, department_name, status] = await Promise.all([
+           getFacetedCounts('company_shortname'),
+           getFacetedCounts('department_name'),
+           getFacetedCounts('status')
+         ]);
+         faceted_summary.company_shortname = company_shortname;
+         faceted_summary.department_name = department_name;
+         faceted_summary.status = status;
+      } else if (tableName === 'payment') {
+          const getPaymentFyCounts = async () => {
+            try {
+              const qFy = `
+                SELECT EXTRACT(YEAR FROM "created_date")::text as name, COUNT(*)::int as count 
+                FROM ${baseTableOrCTE} 
+                ${whereStr} 
+                GROUP BY name
+              `;
+              const res = await pool.query(qFy, values);
+              return res.rows.reduce((acc, row) => { if (row.name) acc[row.name] = row.count; return acc; }, {});
+            } catch (e) { console.log('Payment FY Facet Error:', e.message); return {}; }
+          };
+          const getOverdueCounts = async () => {
+            try {
+              const q = `
+                SELECT 
+                  COALESCE(SUM(CASE WHEN "payment_status" <> 'Paid' AND "due_date" < CURRENT_DATE AND CURRENT_DATE - "due_date" <= 30 THEN 1 ELSE 0 END), 0)::int as "0 - 30 days",
+                  COALESCE(SUM(CASE WHEN "payment_status" <> 'Paid' AND "due_date" < CURRENT_DATE AND CURRENT_DATE - "due_date" > 30 AND CURRENT_DATE - "due_date" <= 60 THEN 1 ELSE 0 END), 0)::int as "30 - 60 days",
+                  COALESCE(SUM(CASE WHEN "payment_status" <> 'Paid' AND "due_date" < CURRENT_DATE AND CURRENT_DATE - "due_date" > 60 AND CURRENT_DATE - "due_date" <= 90 THEN 1 ELSE 0 END), 0)::int as "60 - 90 days",
+                  COALESCE(SUM(CASE WHEN "payment_status" <> 'Paid' AND "due_date" < CURRENT_DATE AND CURRENT_DATE - "due_date" > 90 THEN 1 ELSE 0 END), 0)::int as "Over 90 days"
+                FROM ${baseTableOrCTE}
+                ${whereStr}
+              `;
+              const res = await pool.query(q, values);
+              return res.rows[0] || {};
+            } catch (e) { console.log('Payment Overdue Facet Error:', e.message); return {}; }
+          };
+
+          const [company_id, payment_type, payment_status, payment_method, fy, overdue] = await Promise.all([
+            getFacetedCounts('company_id'),
+            getFacetedCounts('payment_type'),
+            getFacetedCounts('payment_status'),
+            getFacetedCounts('payment_method'),
+            getPaymentFyCounts(),
+            getOverdueCounts()
+          ]);
+          faceted_summary.company_id = company_id;
+          faceted_summary.payment_type = payment_type;
+          faceted_summary.payment_status = payment_status;
+          faceted_summary.payment_method = payment_method;
+          faceted_summary.fy = fy;
+          faceted_summary.overdue = overdue;
+       } else if (tableName === 'expense') {
+         const getExpenseFyCounts = async () => {
+           try {
+               const qFy = `
+                   SELECT EXTRACT(YEAR FROM "created_date")::text as name, COUNT(*)::int as count 
+                   FROM ${baseTableOrCTE} 
+                   ${whereStr} 
+                   GROUP BY name
+               `;
+               const res = await pool.query(qFy, values);
+               return res.rows.reduce((acc, row) => { if (row.name) acc[row.name] = row.count; return acc; }, {});
+           } catch (e) { console.log('Expense FY Facet Error:', e.message); return {}; }
+         };
+
+         const [company_id, fy, expense_type] = await Promise.all([
+           getFacetedCounts('company_id'),
+           getExpenseFyCounts(),
+           getFacetedCounts('expense_type')
+         ]);
+         faceted_summary.company_id = company_id;
+         faceted_summary.fy = fy;
+         faceted_summary.expense_type = expense_type;
+      } else if (tableName === 'request') {
+         const getRequestPolicyCounts = async () => {
+           try {
+               const qPolicy = `
+                   SELECT p.policy_name as name, COUNT("${tableName}".*)::int as count 
+                   FROM "${tableName}"
+                   JOIN "policy_and_program" p ON "${tableName}".request_type = p.policy_id
+                   ${whereStr}
+                   GROUP BY p.policy_name
+               `;
+               const res = await pool.query(qPolicy, values);
+               return res.rows.reduce((acc, row) => { acc[row.name] = row.count; return acc; }, {});
+           } catch (e) {
+               console.error('qPolicy Error:', e);
+               return {};
+           }
+         };
+
+         const [policy_name, sr_status] = await Promise.all([
+           getRequestPolicyCounts(),
+           getFacetedCounts('sr_status')
+         ]);
+         faceted_summary.policy_name = policy_name;
+         faceted_summary.sr_status = sr_status;
+      } else if (tableName === 'service') {
+         const getServiceFyCounts = async () => {
+           try {
+               const qFy = `
+                   SELECT "fy" as name, COUNT(*)::int as count 
+                   FROM "${tableName}" 
+                   ${whereStr} 
+                   GROUP BY name
+               `;
+               const res = await pool.query(qFy, values);
+               return res.rows.reduce((acc, row) => { if (row.name) acc[row.name] = row.count; return acc; }, {});
+           } catch (e) { return {}; }
+         };
+
+         const [status, service_type, fy, company_id] = await Promise.all([
+           getFacetedCounts('status'),
+           getFacetedCounts('service_type'),
+           getServiceFyCounts(),
+           getFacetedCounts('company_id')
+         ]);
+         faceted_summary.status = status;
+         faceted_summary.service_type = service_type;
+         faceted_summary.fy = fy;
+         faceted_summary.company_id = company_id;
+      } else if (tableName === 'asset') {
+         const [status, type, location, company_id] = await Promise.all([
+           getFacetedCounts('status'),
+           getFacetedCounts('type'),
+           getFacetedCounts('location'),
+           getFacetedCounts('company_id')
+         ]);
+         faceted_summary.status = status;
+         faceted_summary.type = type;
+         faceted_summary.location = location;
+         faceted_summary.company_id = company_id;
+      } else if (tableName === 'mtr') {
+          const [status, transaction_type, company_id, account_status, currency] = await Promise.all([
+            getFacetedCounts('status'),
+            getFacetedCounts('transaction_type'),
+            getFacetedCounts('company_id'),
+            getFacetedCounts('account_status'),
+            getFacetedCounts('currency')
+          ]);
+          faceted_summary.status = status;
+          faceted_summary.transaction_type = transaction_type;
+          faceted_summary.company_id = company_id;
+          faceted_summary.account_status = account_status;
+          faceted_summary.currency = currency;
+      } else if (tableName === 'account') {
+         const [account_status, company_id, type, currency] = await Promise.all([
+           getFacetedCounts('account_status'),
+           getFacetedCounts('company_entity'),
+           getFacetedCounts('type'),
+           getFacetedCounts('currency')
+         ]);
+         faceted_summary.account_status = account_status;
+         faceted_summary.company_id = company_id;
+         faceted_summary.type = type;
+         faceted_summary.currency = currency;
+      }
+    }
+
+    if (tableName === 'request') {
+      resultData.rows.forEach(r => RequestModel.enrichRequest(r));
+    }
+
+    res.json({
+      data: resultData.rows,
+      meta: {
+        total: totalRecords,
+        page: parseInt(page, 10),
+        limit: parseInt(limit, 10),
+        totalPages: Math.ceil(totalRecords / limit),
+        summary,
+        faceted_summary
+      }
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// GET /api/table/:tableName/:id
+router.get('/:tableName/:id', async (req, res) => {
+  const { tableName, id } = req.params;
+  const { pk: queryPk } = req.query;
+  const pk = queryPk || getPrimaryKey(tableName);
+  const dbCols = await getTableColumns(tableName);
+  if (queryPk && !dbCols.includes(queryPk)) {
+    return res.status(400).json({ error: 'Invalid primary key column name' });
+  }
+  const hasIdCol = dbCols.includes('id');
+
+  try {
+    const user = getUserFromReq(req);
+    const isSuperAdmin = user && user.role && user.role.toUpperCase() === 'SUPER ADMIN';
+    let query = `SELECT * FROM "${tableName}" WHERE (${pk} = $1`;
+    if (hasIdCol && pk !== 'id') {
+      query += ` OR id = $1`;
+    }
+    query += `)`;
+    if (dbCols.includes('deleted_at') && !isSuperAdmin) {
+      query += ` AND deleted_at IS NULL`;
+    }
+    const result = await pool.query(query, [id]);
+    if (result.rows.length === 0) return res.status(404).json({ error: 'Record not found' });
+    
+    let record = result.rows[0];
+
+    // === ROW-LEVEL SECURITY for request and child records ===
+    const tablesWithRequestCol = ['mtr', 'expense', 'payment', 'comment', 'service', 'contract', 'asset', 'invoice'];
+    if (tableName === 'request' || tablesWithRequestCol.includes(tableName)) {
+      const userForCheck = getUserFromReq(req);
+      const isAdmin = userForCheck.role && (
+        userForCheck.role.toUpperCase() === 'SUPER ADMIN' ||
+        userForCheck.role.toUpperCase() === 'HR' ||
+        userForCheck.role.toUpperCase() === 'ADMINISTRATOR' ||
+        userForCheck.role.toUpperCase() === 'ADMIN'
+      );
+      if (!isAdmin && userForCheck.email) {
+        const userEmail = userForCheck.email.toLowerCase();
+        let targetRequest = null;
+        
+        if (tableName === 'request') {
+          targetRequest = record;
+        } else if (record.request) {
+          const reqRes = await pool.query('SELECT * FROM "request" WHERE request_id = $1', [record.request]);
+          if (reqRes.rows.length > 0) {
+            targetRequest = reqRes.rows[0];
+          }
+        }
+        
+        if (targetRequest) {
+          const requester = (targetRequest.requester || '').toLowerCase();
+          const creator = (targetRequest.sr_creater || '').toLowerCase();
+          // sr_owner is now TEXT[] — normalize to array for comparison
+          const srOwnerArr = Array.isArray(targetRequest.sr_owner)
+            ? targetRequest.sr_owner.map(s => s.toLowerCase())
+            : (targetRequest.sr_owner ? [targetRequest.sr_owner.toLowerCase()] : []);
+          const policyLead = (targetRequest.policy_lead || '').toLowerCase();
+          const tier1 = (targetRequest.tier_1_approval || '').toLowerCase();
+          const tier2 = (targetRequest.tier_2_approval || '').toLowerCase();
+          const tier3 = (targetRequest.tier_3_approval || '').toLowerCase();
+          
+          const isDirectlyInvolved = (
+            userEmail === requester || userEmail === creator ||
+            srOwnerArr.includes(userEmail) || userEmail === policyLead ||
+            (tier1 && userEmail === tier1) ||
+            (tier2 && userEmail === tier2) ||
+            (tier3 && userEmail === tier3)
+          );
+          
+          let isManager = false;
+          if (!isDirectlyInvolved && srOwnerArr.length > 0) {
+            try {
+              const mgrRes = await pool.query(
+                `SELECT 1 FROM "employee" WHERE LOWER(email) = ANY($1) AND LOWER(direct_manager) = $2 LIMIT 1`,
+                [srOwnerArr, userEmail]
+              );
+              isManager = mgrRes.rows.length > 0;
+            } catch (mgrErr) { /* ignore */ }
+          }
+          
+          if (!isDirectlyInvolved && !isManager) {
+            return res.status(403).json({ error: 'Access denied: You do not have permission to view this record.' });
+          }
+        } else if (tablesWithRequestCol.includes(tableName) && record.request) {
+          return res.status(403).json({ error: 'Access denied: Linked request not accessible.' });
+        }
+      }
+    }
+    // =============================================
+
+    if (tableName === 'request') {
+      RequestModel.enrichRequest(record);
+      try {
+        const pRes = await pool.query('SELECT elements, approval_level FROM policy_and_program WHERE policy_id::text = $1', [record.request_type]);
+        if (pRes.rows.length > 0) {
+          record.policy_elements = pRes.rows[0].elements;
+          record.policy_approval_level = pRes.rows[0].approval_level;
+          if (!record.approval_level) {
+            record.approval_level = pRes.rows[0].approval_level;
+          }
+        }
+      } catch (errPolicy) {
+        console.error('Error fetching policy elements:', errPolicy);
+      }
+
+      // Query parent request ID if this is a sub-request (referenced as payment_request or invoice_request)
+      try {
+        const parentRes = await pool.query(
+          `SELECT request FROM payment WHERE payment_request = $1
+           UNION
+           SELECT request FROM invoice WHERE invoice_request = $1`,
+          [record.request_id]
+        );
+        if (parentRes.rows.length > 0) {
+          record.parent_request_id = parentRes.rows[0].request;
+        }
+      } catch (errParent) {
+        console.error('Error fetching parent request:', errParent);
+      }
+    }
+    res.json(record);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// POST /api/table/:tableName
+router.post('/:tableName', async (req, res) => {
+  const { tableName } = req.params;
+  if (tableName === 'cms_tenant_info') {
+    return res.status(403).json({ error: 'Access denied: cms_tenant_info is read-only from the CRC app.' });
+  }
+  const user = getUserFromReq(req);
+  const viewName = req.query.view || tableName;
+  const isAllowed = await checkPermission('action_rules', `add_${tableName}`, user, viewName);
+  if (!isAllowed) {
+    return res.status(403).json({ error: 'Access denied: You do not have permission to add records.' });
+  }
+
+  const data = { ...req.body };
+
+  // Validate incoming data using Zod schema (if defined for the table)
+  const validationErrors = validateTableData(tableName, data, false);
+  if (validationErrors) {
+    return res.status(400).json({ error: 'Dữ liệu không hợp lệ', details: validationErrors });
+  }
+  const pk = getPrimaryKey(tableName);
+  const dbCols = await getTableColumns(tableName);
+  const userEmail = req.user && req.user.email ? req.user.email : 'system';
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+
+    if (tableName === 'request') {
+      if (!data.requester) data.requester = userEmail;
+      if (!data.sr_creater) data.sr_creater = userEmail;
+      data.sr_created_date = new Date();
+      
+      // Validate request type restrictions
+      await validateRequestTypeRestrictions(data.requester, data.request_type, client);
+
+      // Default statuses like AppSheet
+      if (data.sr_status === 'Submit' || data.sr_status === 'Submitted') data.sr_status = 'Pending Approval';
+      if (!data.sr_status) data.sr_status = 'Draft';
+
+      if (data.sr_status === 'Pending Approval') {
+        data.tier_1_status = 'Pending Approval';
+        data.sr_submitted_date = new Date();
+      } else {
+        if (!data.tier_1_status) data.tier_1_status = 'Not started yet';
+      }
+      if (!data.tier_2_status) data.tier_2_status = 'Not started yet';
+      if (!data.tier_3_status) data.tier_3_status = 'Not started yet';
+      if (!data.process_status) data.process_status = 'Not started yet';
+
+      // Setup audit log column
+      const tzTimeStr = new Date().toISOString();
+      const logEntries = [{ timestamp: tzTimeStr, user: userEmail, action: 'created request' }];
+      if (data.sr_status === 'Pending Approval') {
+        logEntries.push({ timestamp: tzTimeStr, user: userEmail, action: 'submitted request' });
+      }
+      data.log = JSON.stringify(logEntries);
+
+      // Resolve Tier 1 Approval based on Policy/Manager logic
+      await RequestModel.resolveApprovals(data, client);
+
+      // Normalize elements and sr_owner to array if present
+      if (data.elements !== undefined && data.elements !== null) {
+        if (Array.isArray(data.elements)) {
+          data.elements = data.elements.map(s => s.trim().replace(/^\[|\]$/g, '').toUpperCase()).filter(Boolean);
+        } else if (typeof data.elements === 'string') {
+          data.elements = data.elements.split(',').map(s => s.trim().replace(/^\[|\]$/g, '').toUpperCase()).filter(Boolean);
+        }
+      }
+      if (data.sr_owner !== undefined && data.sr_owner !== null) {
+        if (Array.isArray(data.sr_owner)) {
+          data.sr_owner = data.sr_owner.map(s => s.trim().replace(/^\[|\]$/g, '').toLowerCase()).filter(Boolean);
+        } else if (typeof data.sr_owner === 'string') {
+          data.sr_owner = data.sr_owner.split(',').map(s => s.trim().replace(/^\[|\]$/g, '').toLowerCase()).filter(Boolean);
+        }
+      }
+
+      // LOCK request table to prevent duplicate IDs during concurrent inserts
+      await client.query('LOCK TABLE request IN SHARE ROW EXCLUSIVE MODE');
+
+      // Generate request_id in format: [Process] - [ddmmyy] - [Initials] - [Seq]
+      const vnDate = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Ho_Chi_Minh' }));
+      const dd = String(vnDate.getDate()).padStart(2, '0');
+      const mm = String(vnDate.getMonth() + 1).padStart(2, '0');
+      const yy = String(vnDate.getFullYear()).slice(-2);
+      const dateStr = `${dd}${mm}${yy}`;
+      
+      const requesterEmail = data.requester || userEmail;
+      const prefixEmail = requesterEmail.split('@')[0];
+      const initials = prefixEmail.slice(0, 2).toUpperCase() || 'XX';
+      
+      const processCode = data.request_type || 'REQ';
+      const prefix = `${processCode}-${dateStr}-${initials}-`;
+
+      const seqResult = await client.query(
+        `SELECT request_id FROM request WHERE request_id LIKE $1`,
+        [`${prefix}%`]
+      );
+      let maxSeq = 0;
+      seqResult.rows.forEach(row => {
+        const parts = row.request_id.split('-');
+        const seqPart = parts[parts.length - 1];
+        const seqNum = parseInt(seqPart, 10);
+        if (!isNaN(seqNum) && seqNum > maxSeq) {
+          maxSeq = seqNum;
+        }
+      });
+      data[pk] = `${prefix}${maxSeq + 1}`;
+    } else {
+      if (!data[pk]) {
+        if (tableName === 'payment') {
+          await client.query('LOCK TABLE payment IN SHARE ROW EXCLUSIVE MODE');
+          const vnDate = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Ho_Chi_Minh' }));
+          const dd = String(vnDate.getDate()).padStart(2, '0');
+          const mm = String(vnDate.getMonth() + 1).padStart(2, '0');
+          const yy = String(vnDate.getFullYear()).slice(-2);
+          const dateStr = `${dd}${mm}${yy}`;
+          
+          const requesterEmail = data.employee || userEmail;
+          const prefixEmail = requesterEmail.includes('@') ? requesterEmail.split('@')[0] : requesterEmail;
+          const initials = prefixEmail.slice(0, 2).toUpperCase() || 'XX';
+          const prefix = `PAY-${dateStr}-${initials}-`;
+
+          const seqResult = await client.query(
+            `SELECT payment_id FROM payment WHERE payment_id LIKE $1`,
+            [`${prefix}%`]
+          );
+          let maxSeq = 0;
+          seqResult.rows.forEach(row => {
+            const parts = row.payment_id.split('-');
+            const seqPart = parts[parts.length - 1];
+            const seqNum = parseInt(seqPart, 10);
+            if (!isNaN(seqNum) && seqNum > maxSeq) {
+              maxSeq = seqNum;
+            }
+          });
+          data[pk] = `${prefix}${maxSeq + 1}`;
+        } else {
+          data[pk] = uuidv4();
+        }
+      }
+      if (tableName === 'payment') {
+        if (!data.payment_status) {
+          data.payment_status = 'Draft';
+        }
+      }
+      const requestChildren = ['expense', 'payment', 'invoice', 'mtr', 'service', 'asset'];
+      if (requestChildren.includes(tableName)) {
+        const userRole = req.user && req.user.role ? req.user.role : '';
+        const reqId = data.request;
+        await validateRequestChildPermissions(tableName, reqId, userEmail, userRole, client);
+      }
+    }
+
+    // Helper to find exact column name regardless of case/spacing
+    const findCol = (name) => dbCols.find(c => c.toLowerCase().replace(/\s+/g, '_') === name);
+
+    const colCreatedBy = findCol('created_by');
+    const colCreatedDate = findCol('created_date');
+    const colUpdatedBy = findCol('updated_by');
+    const colUpdatedDate = findCol('updated_date');
+    const colLog = findCol('logs') || findCol('log');
+
+    if (tableName === 'comment') {
+      if (!data.comment_by) data.comment_by = userEmail;
+      if (!data.comment_date) data.comment_date = new Date().toISOString();
+    }
+
+    // We let the database trigger handle created_date, updated_date, and logs.
+    if (colCreatedBy && !data[colCreatedBy]) data[colCreatedBy] = userEmail;
+    if (colUpdatedBy && !data[colUpdatedBy]) data[colUpdatedBy] = userEmail;
+
+    const keys = Object.keys(data).filter(k => dbCols.includes(k));
+    const values = keys.map(k => data[k]);
+    const placeholders = keys.map((_, i) => `$${i + 1}`).join(', ');
+
+    const result = await client.query(
+      `INSERT INTO "${tableName}" ("${keys.join('", "')}") VALUES (${placeholders}) RETURNING *`,
+      values
+    );
+
+    if (tableName === 'request') {
+      const reqId = result.rows[0].request_id;
+      const commentText = req.body.comment;
+      const fileText = req.body.file;
+      if ((commentText && commentText.trim()) || (fileText && fileText.trim())) {
+        const commId = uuidv4();
+        await client.query(
+          `INSERT INTO "comment" ("comment_id", "request", "comment", "file", "comment_by", "comment_date", "created_by", "created_date") 
+           VALUES ($1, $2, $3, $4, $5, CURRENT_TIMESTAMP, $5, CURRENT_TIMESTAMP)`,
+          [commId, reqId, commentText || null, fileText || null, userEmail]
+        );
+      }
+    }
+
+    await client.query('COMMIT');
+    if (['action_rules', 'exception_rules', 'column_permissions'].includes(tableName)) {
+      clearPermissionCache();
+    }
+
+    let responseData = result.rows[0];
+    if (tableName === 'request') {
+      RequestModel.enrichRequest(responseData);
+      try {
+        const pRes = await client.query('SELECT elements, approval_level FROM policy_and_program WHERE policy_id::text = $1', [responseData.request_type]);
+        if (pRes.rows.length > 0) {
+          responseData.policy_elements = pRes.rows[0].elements;
+          responseData.policy_approval_level = pRes.rows[0].approval_level;
+          if (!responseData.approval_level) {
+            responseData.approval_level = pRes.rows[0].approval_level;
+          }
+        }
+      } catch (errPolicy) {
+        console.error('Error fetching policy elements in POST:', errPolicy);
+      }
+    }
+    broadcastSSE('db_change', { action: 'insert', table: tableName, record: responseData });
+    triggerNotifications(tableName, null, responseData);
+    res.json(responseData);
+  } catch (err) {
+    await client.query('ROLLBACK');
+    console.error('POST Error:', err);
+    res.status(500).json({ error: err.message });
+  } finally {
+    client.release();
+  }
+});
+
+// PUT /api/table/:tableName/:id
+router.put('/:tableName/:id', async (req, res) => {
+  const { tableName, id } = req.params;
+  if (tableName === 'cms_tenant_info') {
+    return res.status(403).json({ error: 'Access denied: cms_tenant_info is read-only from the CRC app.' });
+  }
+  const user = getUserFromReq(req);
+  const viewName = req.query.view || tableName;
+  const isAllowed = await checkPermission('action_rules', `edit_${tableName}`, user, viewName);
+  if (!isAllowed) {
+    return res.status(403).json({ error: 'Access denied: You do not have permission to edit records.' });
+  }
+
+  const { pk: queryPk } = req.query;
+  const pk = queryPk || getPrimaryKey(tableName);
+  const data = { ...req.body };
+  
+  // Validate incoming data using Zod schema (if defined for the table)
+  const validationErrors = validateTableData(tableName, data, true);
+  if (validationErrors) {
+    return res.status(400).json({ error: 'Dữ liệu không hợp lệ', details: validationErrors });
+  }
+  
+  const dbCols = await getTableColumns(tableName);
+  if (queryPk && !dbCols.includes(queryPk)) {
+    return res.status(400).json({ error: 'Invalid primary key column name' });
+  }
+  const hasIdCol = dbCols.includes('id');
+  const userEmail = req.user && req.user.email ? req.user.email : 'system';
+
+  const findCol = (name) => dbCols.find(c => c.toLowerCase().replace(/\s+/g, '_') === name);
+  const colCreatedBy = findCol('created_by');
+  const colCreatedDate = findCol('created_date');
+  const colUpdatedBy = findCol('updated_by');
+  const colUpdatedDate = findCol('updated_date');
+  const colLog = findCol('log');
+
+  // Fetch old record for logging and permission check
+  let oldRecord = null;
+  let oldLog = '';
+  const requestChildren = ['expense', 'payment', 'invoice', 'mtr', 'service', 'asset'];
+  if (colLog || colUpdatedBy || requestChildren.includes(tableName) || tableName === 'request') {
+    try {
+      let query = `SELECT * FROM "${tableName}" WHERE (${pk} = $1`;
+      if (hasIdCol && pk !== 'id') {
+        query += ` OR id = $1`;
+      }
+      query += `)`;
+      if (dbCols.includes('deleted_at')) {
+        query += ` AND deleted_at IS NULL`;
+      }
+      const oldRes = await pool.query(query, [id]);
+      if (oldRes.rows.length > 0) {
+        oldRecord = oldRes.rows[0];
+        oldLog = (colLog && oldRecord[colLog]) ? oldRecord[colLog] : '';
+      }
+    } catch (e) {}
+  }
+
+  if (requestChildren.includes(tableName) && oldRecord) {
+    const userRole = req.user && req.user.role ? req.user.role : '';
+    const reqId = data.request || oldRecord.request;
+    try {
+      await validateRequestChildPermissions(tableName, reqId, userEmail, userRole);
+    } catch (authErr) {
+      return res.status(403).json({ error: authErr.message });
+    }
+  }
+
+  // Enforce payment edit restrictions to Draft status only
+  if (tableName === 'payment' && oldRecord) {
+    const oldStatus = (oldRecord.payment_status || 'Draft').toLowerCase();
+    if (oldStatus !== 'draft') {
+      return res.status(400).json({ error: 'Chỉ có thể chỉnh sửa thanh toán ở trạng thái Draft.' });
+    }
+  }
+
+  // Enforce status and user authorization restrictions for request edits
+  if (tableName === 'request' && oldRecord) {
+    const oldStatus = (oldRecord.sr_status || 'Draft').toLowerCase();
+    const oldTier1Status = (oldRecord.tier_1_status || 'Not started yet').toLowerCase();
+    
+    const isDraftOrRejected = ['draft', 'rejected'].includes(oldStatus);
+    const isPendingApproval = ['submit', 'submitted', 'pending approval'].includes(oldStatus);
+    const isTier1Approved = oldTier1Status.startsWith('approved');
+    const isEditableStatus = isDraftOrRejected || (isPendingApproval && !isTier1Approved);
+
+    if (!isEditableStatus) {
+      return res.status(400).json({ error: 'Chỉ có thể chỉnh sửa yêu cầu ở trạng thái Draft hoặc Pending Approval (khi chưa có cấp nào duyệt).' });
+    }
+
+    const userRole = req.user && req.user.role ? req.user.role : '';
+    if (userRole.toUpperCase() !== 'SUPER ADMIN') {
+      const creator = oldRecord.sr_creater;
+      const requester = oldRecord.requester;
+      // sr_owner is TEXT[] — normalize to array
+      const srOwnerArr = Array.isArray(oldRecord.sr_owner)
+        ? oldRecord.sr_owner.map(s => s.toLowerCase())
+        : (oldRecord.sr_owner ? [oldRecord.sr_owner.toLowerCase()] : []);
+      const policyLead = oldRecord.policy_lead;
+      
+      const isAuthorizedUser = (
+        userEmail.toLowerCase() === (creator || '').toLowerCase() ||
+        userEmail.toLowerCase() === (requester || '').toLowerCase() ||
+        srOwnerArr.includes(userEmail.toLowerCase()) ||
+        userEmail.toLowerCase() === (policyLead || '').toLowerCase()
+      );
+
+      if (!isAuthorizedUser) {
+        return res.status(403).json({ error: 'Bạn không có quyền chỉnh sửa yêu cầu này.' });
+      }
+    }
+  }
+
+  // Validate request type restrictions on update
+  if (tableName === 'request') {
+    const currentRequester = data.requester !== undefined ? data.requester : (oldRecord ? oldRecord.requester : null);
+    const currentRequestType = data.request_type !== undefined ? data.request_type : (oldRecord ? oldRecord.request_type : null);
+    if (currentRequester && currentRequestType) {
+      try {
+        await validateRequestTypeRestrictions(currentRequester, currentRequestType);
+      } catch (err) {
+        return res.status(400).json({ error: err.message });
+      }
+    }
+  }
+
+  if (tableName === 'request' && oldRecord) {
+    if (data.sr_status === 'Submit' || data.sr_status === 'Submitted') {
+      data.sr_status = 'Pending Approval';
+    }
+    const oldStatus = (oldRecord.sr_status || 'Draft').toLowerCase();
+    const newStatus = (data.sr_status || '').toLowerCase();
+    if (['draft', 'rejected'].includes(oldStatus)) {
+      if (newStatus === 'pending approval') {
+        data.tier_1_status = 'Pending Approval';
+        data.tier_2_status = 'Not started yet';
+        data.tier_3_status = 'Not started yet';
+        data.sr_submitted_date = new Date();
+
+        const tzTimeStr = new Date().toISOString();
+        const submitLog = { timestamp: tzTimeStr, user: userEmail, action: 'submitted request' };
+        
+        let currentLogs = [];
+        try {
+          currentLogs = typeof oldRecord.log === 'string' ? JSON.parse(oldRecord.log) : (oldRecord.log || []);
+        } catch (e) {
+          currentLogs = [];
+        }
+        currentLogs.push(submitLog);
+        data.log = JSON.stringify(currentLogs);
+      } else {
+        const tzTimeStr = new Date().toISOString();
+        const editLog = { timestamp: tzTimeStr, user: userEmail, action: 'updated request' };
+        let currentLogs = [];
+        try {
+          currentLogs = typeof oldRecord.log === 'string' ? JSON.parse(oldRecord.log) : (oldRecord.log || []);
+        } catch (e) {
+          currentLogs = [];
+        }
+        currentLogs.push(editLog);
+        data.log = JSON.stringify(currentLogs);
+      }
+      const fullData = { ...oldRecord, ...data };
+      await RequestModel.resolveApprovals(fullData, pool);
+      const resolvedFields = [
+        'tier_1_approval', 'tier_1_status', 'tier_1_update_date',
+        'tier_2_approval', 'tier_2_status', 'tier_2_update_date',
+        'tier_3_approval', 'tier_3_status', 'tier_3_update_date',
+        'policy_lead', 'sr_owner', 'approval_flow', 'approval_level'
+      ];
+      resolvedFields.forEach(f => {
+        if (fullData[f] !== undefined) {
+          data[f] = fullData[f];
+        }
+      });
+    }
+  }
+
+  // Normalize elements and sr_owner to array if present
+  if (tableName === 'request') {
+    if (data.elements !== undefined && data.elements !== null) {
+      if (Array.isArray(data.elements)) {
+        data.elements = data.elements.map(s => s.trim().replace(/^\[|\]$/g, '').toUpperCase()).filter(Boolean);
+      } else if (typeof data.elements === 'string') {
+        data.elements = data.elements.split(',').map(s => s.trim().replace(/^\[|\]$/g, '').toUpperCase()).filter(Boolean);
+      }
+    }
+    if (data.sr_owner !== undefined && data.sr_owner !== null) {
+      if (Array.isArray(data.sr_owner)) {
+        data.sr_owner = data.sr_owner.map(s => s.trim().replace(/^\[|\]$/g, '').toLowerCase()).filter(Boolean);
+      } else if (typeof data.sr_owner === 'string') {
+        data.sr_owner = data.sr_owner.split(',').map(s => s.trim().replace(/^\[|\]$/g, '').toLowerCase()).filter(Boolean);
+      }
+    }
+  }
+
+  // Prevent overriding creation fields
+  if (colCreatedBy) delete data[colCreatedBy];
+  if (colCreatedDate) delete data[colCreatedDate];
+
+  if (colUpdatedBy) data[colUpdatedBy] = userEmail;
+  // Let the DB trigger handle updated_date and diff logs
+
+  const keys = Object.keys(data).filter(k => dbCols.includes(k));
+  const values = keys.map(k => data[k]);
+  
+  const setString = keys.map((key, i) => `"${key}" = $${i + 1}`).join(', ');
+  values.push(id);
+  
+  try {
+    let whereClause = `${pk} = $${values.length}`;
+    if (hasIdCol && pk !== 'id') {
+      whereClause = `(${whereClause} OR id = $${values.length})`;
+    }
+    if (dbCols.includes('deleted_at')) {
+      whereClause = `(${whereClause}) AND deleted_at IS NULL`;
+    }
+    const result = await pool.query(
+      `UPDATE "${tableName}" SET ${setString} WHERE ${whereClause} RETURNING *`,
+      values
+    );
+    if (result.rows.length === 0) return res.status(404).json({ error: 'Record not found' });
+
+    // Automation: Data Change Trigger for Request (Payment / Invoice)
+    if (tableName === 'request') {
+       const updatedRecord = RequestModel.enrichRequest(result.rows[0]);
+       const oldApproval = oldRecord ? RequestModel.enrichRequest(oldRecord).approval_status : null;
+       const newApproval = updatedRecord.approval_status;
+       
+       if (newApproval === 'Approved' && oldApproval !== 'Approved') {
+          const requestType = updatedRecord.request_type;
+          if (requestType === '5') {
+             try {
+                await pool.query(
+                  `UPDATE "payment" SET payment_status = 'Ready for payment', updated_by = $2 WHERE payment_request = $1`,
+                  [updatedRecord.request_id, userEmail]
+                );
+             } catch (e) { console.error('[Automation Error] Payment update failed:', e); }
+          } else if (requestType === '12') {
+             try {
+                await pool.query(
+                  `UPDATE "invoice" SET invoice_status = 'Ready to issue', updated_by = $2 WHERE invoice_request = $1`,
+                  [updatedRecord.request_id, userEmail]
+                );
+             } catch (e) { console.error('[Automation Error] Invoice update failed:', e); }
+          }
+       }
+    }
+
+     if (tableName === 'request') {
+       const reqId = result.rows[0].request_id;
+       const commentText = req.body.comment;
+       const fileText = req.body.file;
+       if ((commentText && commentText.trim()) || (fileText && fileText.trim())) {
+         const commId = uuidv4();
+         await pool.query(
+           `INSERT INTO "comment" ("comment_id", "request", "comment", "file", "comment_by", "comment_date", "created_by", "created_date") 
+            VALUES ($1, $2, $3, $4, $5, CURRENT_TIMESTAMP, $5, CURRENT_TIMESTAMP)`,
+           [commId, reqId, commentText || null, fileText || null, userEmail]
+         );
+       }
+     }
+
+    if (['action_rules', 'exception_rules', 'column_permissions'].includes(tableName)) {
+      clearPermissionCache();
+    }
+    let responseData = result.rows[0];
+    if (tableName === 'request') {
+      RequestModel.enrichRequest(responseData);
+      try {
+        const pRes = await pool.query('SELECT elements, approval_level FROM policy_and_program WHERE policy_id::text = $1', [responseData.request_type]);
+        if (pRes.rows.length > 0) {
+          responseData.policy_elements = pRes.rows[0].elements;
+          responseData.policy_approval_level = pRes.rows[0].approval_level;
+          if (!responseData.approval_level) {
+            responseData.approval_level = pRes.rows[0].approval_level;
+          }
+        }
+      } catch (errPolicy) {
+        console.error('Error fetching policy elements in PUT:', errPolicy);
+      }
+    }
+    broadcastSSE('db_change', { action: 'update', table: tableName, record: responseData });
+    triggerNotifications(tableName, oldRecord, responseData);
+    res.json(responseData);
+  } catch (err) {
+    console.error('PUT Error:', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// DELETE /api/table/:tableName/:id
+router.delete('/:tableName/:id', async (req, res) => {
+  const { tableName, id } = req.params;
+  if (tableName === 'cms_tenant_info') {
+    return res.status(403).json({ error: 'Access denied: cms_tenant_info is read-only from the CRC app.' });
+  }
+  const user = getUserFromReq(req);
+  const viewName = req.query.view || tableName;
+  const isAllowed = await checkPermission('action_rules', `delete_${tableName}`, user, viewName);
+  if (!isAllowed) {
+    return res.status(403).json({ error: 'Access denied: You do not have permission to delete records.' });
+  }
+
+  const pk = getPrimaryKey(tableName);
+  const dbCols = await getTableColumns(tableName);
+  const hasIdCol = dbCols.includes('id');
+  const userEmail = req.user && req.user.email ? req.user.email : '';
+  const userRole = req.user && req.user.role ? req.user.role : '';
+
+  try {
+    if (tableName === 'request') {
+      const checkRes = await pool.query('SELECT sr_status FROM "request" WHERE request_id = $1 AND deleted_at IS NULL', [id]);
+      if (checkRes.rows.length > 0) {
+        const srStatus = (checkRes.rows[0].sr_status || '').toLowerCase();
+        if (srStatus !== 'draft' && srStatus !== 'cancelled') {
+          return res.status(400).json({ error: 'Chỉ có thể xóa yêu cầu ở trạng thái Draft hoặc Cancelled.' });
+        }
+      }
+    }
+    if (tableName === 'payment') {
+      const checkRes = await pool.query('SELECT payment_status FROM "payment" WHERE payment_id = $1 AND deleted_at IS NULL', [id]);
+      if (checkRes.rows.length > 0) {
+        const payStatus = (checkRes.rows[0].payment_status || 'Draft').toLowerCase();
+        if (payStatus !== 'draft') {
+          return res.status(400).json({ error: 'Chỉ có thể xóa thanh toán ở trạng thái Draft.' });
+        }
+      }
+    }
+    const requestChildren = ['expense', 'payment', 'invoice', 'mtr', 'service', 'asset'];
+    if (requestChildren.includes(tableName)) {
+      let selectQuery = `SELECT request FROM "${tableName}" WHERE (${pk} = $1`;
+      if (hasIdCol && pk !== 'id') {
+        selectQuery += ` OR id = $1`;
+      }
+      selectQuery += `)`;
+      if (dbCols.includes('deleted_at')) {
+        selectQuery += ` AND deleted_at IS NULL`;
+      }
+      const existingRes = await pool.query(selectQuery, [id]);
+      if (existingRes.rows.length > 0) {
+        const reqId = existingRes.rows[0].request;
+        try {
+          await validateRequestChildPermissions(tableName, reqId, userEmail, userRole);
+        } catch (authErr) {
+          return res.status(403).json({ error: authErr.message });
+        }
+      }
+    }
+    let query;
+    if (dbCols.includes('deleted_at')) {
+      let statusColToUpdate = null;
+      if (dbCols.includes('sr_status')) statusColToUpdate = 'sr_status';
+      else if (dbCols.includes('payment_status')) statusColToUpdate = 'payment_status';
+      else if (dbCols.includes('invoice_status')) statusColToUpdate = 'invoice_status';
+      else if (dbCols.includes('account_status')) statusColToUpdate = 'account_status';
+      else if (dbCols.includes('status')) statusColToUpdate = 'status';
+      else if (dbCols.includes('subscription_status')) statusColToUpdate = 'subscription_status';
+      else if (dbCols.includes('billing_status')) statusColToUpdate = 'billing_status';
+
+      if (statusColToUpdate) {
+        query = `UPDATE "${tableName}" SET deleted_at = CURRENT_TIMESTAMP, "${statusColToUpdate}" = 'Deleted' WHERE (${pk} = $1`;
+      } else {
+        query = `UPDATE "${tableName}" SET deleted_at = CURRENT_TIMESTAMP WHERE (${pk} = $1`;
+      }
+      if (hasIdCol && pk !== 'id') {
+        query += ` OR id = $1`;
+      }
+      query += `) AND deleted_at IS NULL RETURNING *`;
+    } else {
+      query = `DELETE FROM "${tableName}" WHERE ${pk} = $1 RETURNING *`;
+      if (hasIdCol && pk !== 'id') {
+        query = `DELETE FROM "${tableName}" WHERE ${pk} = $1 OR id = $1 RETURNING *`;
+      }
+    }
+    const result = await pool.query(query, [id]);
+    if (['action_rules', 'exception_rules', 'column_permissions'].includes(tableName)) {
+      clearPermissionCache();
+    }
+    if (result.rows.length > 0) {
+      broadcastSSE('db_change', { action: 'delete', table: tableName, id: id, record: result.rows[0] });
+    }
+    res.json({ message: 'Deleted successfully' });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// POST /api/table/:tableName/bulk-delete
+router.post('/:tableName/bulk-delete', async (req, res) => {
+  const { tableName } = req.params;
+  if (tableName === 'cms_tenant_info') {
+    return res.status(403).json({ error: 'Access denied: cms_tenant_info is read-only from the CRC app.' });
+  }
+  const user = getUserFromReq(req);
+  const viewName = req.query.view || tableName;
+  const isAllowed = await checkPermission('action_rules', `delete_${tableName}`, user, viewName);
+  if (!isAllowed) {
+    return res.status(403).json({ error: 'Access denied: You do not have permission to delete records.' });
+  }
+
+  const { ids, pk: customPk } = req.body;
+  const pk = customPk || getPrimaryKey(tableName);
+  const dbCols = await getTableColumns(tableName);
+  if (customPk && !dbCols.includes(customPk)) {
+    return res.status(400).json({ error: 'Invalid primary key column name' });
+  }
+  const hasIdCol = dbCols.includes('id');
+
+  if (!Array.isArray(ids) || ids.length === 0) {
+    return res.status(400).json({ error: 'Expected an array of IDs' });
+  }
+
+  try {
+    if (tableName === 'request') {
+      const checkRes = await pool.query('SELECT request_id, sr_status FROM "request" WHERE request_id = ANY($1) AND deleted_at IS NULL', [ids]);
+      const invalidRequests = checkRes.rows.filter(r => {
+        const st = (r.sr_status || '').toLowerCase();
+        return st !== 'draft' && st !== 'cancelled';
+      });
+      if (invalidRequests.length > 0) {
+        return res.status(400).json({ 
+          error: 'Chỉ có thể xóa yêu cầu ở trạng thái Draft hoặc Cancelled.', 
+          details: invalidRequests.map(r => r.request_id) 
+        });
+      }
+    }
+    if (tableName === 'payment') {
+      const checkRes = await pool.query('SELECT payment_id, payment_status FROM "payment" WHERE payment_id = ANY($1) AND deleted_at IS NULL', [ids]);
+      const invalidPayments = checkRes.rows.filter(r => {
+        const st = (r.payment_status || 'Draft').toLowerCase();
+        return st !== 'draft';
+      });
+      if (invalidPayments.length > 0) {
+        return res.status(400).json({ 
+          error: 'Chỉ có thể xóa thanh toán ở trạng thái Draft.', 
+          details: invalidPayments.map(r => r.payment_id) 
+        });
+      }
+    }
+    let query;
+    if (dbCols.includes('deleted_at')) {
+      let statusColToUpdate = null;
+      if (dbCols.includes('sr_status')) statusColToUpdate = 'sr_status';
+      else if (dbCols.includes('payment_status')) statusColToUpdate = 'payment_status';
+      else if (dbCols.includes('invoice_status')) statusColToUpdate = 'invoice_status';
+      else if (dbCols.includes('account_status')) statusColToUpdate = 'account_status';
+      else if (dbCols.includes('status')) statusColToUpdate = 'status';
+      else if (dbCols.includes('subscription_status')) statusColToUpdate = 'subscription_status';
+      else if (dbCols.includes('billing_status')) statusColToUpdate = 'billing_status';
+
+      if (statusColToUpdate) {
+        query = `UPDATE "${tableName}" SET deleted_at = CURRENT_TIMESTAMP, "${statusColToUpdate}" = 'Deleted' WHERE (${pk} = ANY($1)`;
+      } else {
+        query = `UPDATE "${tableName}" SET deleted_at = CURRENT_TIMESTAMP WHERE (${pk} = ANY($1)`;
+      }
+      if (hasIdCol && pk !== 'id') {
+        query += ` OR id = ANY($1)`;
+      }
+      query += `) AND deleted_at IS NULL`;
+    } else {
+      query = `DELETE FROM "${tableName}" WHERE ${pk} = ANY($1)`;
+      if (hasIdCol && pk !== 'id') {
+        query += ` OR id = ANY($1)`;
+      }
+    }
+    await pool.query(query, [ids]);
+    if (['action_rules', 'exception_rules', 'column_permissions'].includes(tableName)) {
+      clearPermissionCache();
+    }
+    res.json({ message: `Successfully deleted ${ids.length} records from ${tableName}` });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+async function validateRequestTypeRestrictions(requesterEmail, requestType, client = pool) {
+  if (!requestType) return;
+  const policyRes = await client.query(
+    `SELECT company_id, department_id, policy_name 
+     FROM policy_and_program 
+     WHERE policy_id::text = $1`, 
+    [requestType]
+  );
+  if (policyRes.rows.length === 0) return;
+  const policy = policyRes.rows[0];
+  const policyComp = policy.company_id;
+  const policyDept = policy.department_id;
+  if (!policyComp && !policyDept) return;
+  const empRes = await client.query(
+    `SELECT company_id, department_id 
+     FROM employee 
+     WHERE email = $1`, 
+    [requesterEmail]
+  );
+  if (empRes.rows.length === 0) {
+    throw new Error(`Không tìm thấy thông tin nhân viên: ${requesterEmail}`);
+  }
+  const emp = empRes.rows[0];
+  if (policyComp && String(policyComp).trim()) {
+    if (!emp.company_id || String(emp.company_id).trim() !== String(policyComp).trim()) {
+      throw new Error(`Nhân viên không thuộc công ty được cấu hình cho quy trình "${policy.policy_name}"`);
+    }
+  }
+  if (policyDept && String(policyDept).trim()) {
+    if (!emp.department_id || String(emp.department_id).trim() !== String(policyDept).trim()) {
+      throw new Error(`Nhân viên không thuộc phòng ban được cấu hình cho quy trình "${policy.policy_name}"`);
+    }
+  }
+}
+
+async function validateRequestChildPermissions(tableName, requestId, userEmail, userRole, client = pool) {
+  const requestChildren = ['expense', 'payment', 'invoice', 'mtr', 'service', 'asset'];
+  if (!requestChildren.includes(tableName)) return;
+
+  if (userRole && userRole.toUpperCase() === 'SUPER ADMIN') return;
+
+  if (!requestId) {
+    throw new Error('Yêu cầu ID Request để thực hiện thao tác trên bảng con.');
+  }
+
+  const res = await client.query(
+    `SELECT process_status, sr_owner, policy_lead FROM request WHERE request_id = $1`,
+    [requestId]
+  );
+  if (res.rows.length === 0) {
+    throw new Error('Không tìm thấy Request tương ứng.');
+  }
+
+  const req = res.rows[0];
+  const status = (req.process_status || '').toLowerCase();
+  if (status !== 'processing' && status !== 'completed') {
+    throw new Error('Bảng con chỉ cho phép thêm/sửa/xóa khi trạng thái Request là Processing hoặc Completed.');
+  }
+
+  const email = (userEmail || '').toLowerCase();
+  // sr_owner is TEXT[] — check if email is in the array
+  const srOwnerArr = Array.isArray(req.sr_owner)
+    ? req.sr_owner.map(s => s.toLowerCase())
+    : (req.sr_owner ? [req.sr_owner.toLowerCase()] : []);
+  const policyLead = (req.policy_lead || '').toLowerCase();
+
+  if (!srOwnerArr.includes(email) && email !== policyLead) {
+    throw new Error('Chỉ có SR Owner hoặc Policy Lead của Request này mới được phép thao tác thêm/sửa/xóa bảng con.');
+  }
+}
+
+// POST /api/table/:tableName/:id/restore
+router.post('/:tableName/:id/restore', async (req, res) => {
+  const { tableName, id } = req.params;
+  const user = getUserFromReq(req);
+  if (!user.role || user.role.toUpperCase() !== 'SUPER ADMIN') {
+    return res.status(403).json({ error: 'Access denied: Only Super Admin can restore records.' });
+  }
+
+  const pk = getPrimaryKey(tableName);
+  const dbCols = await getTableColumns(tableName);
+  const hasIdCol = dbCols.includes('id');
+
+  if (!dbCols.includes('deleted_at')) {
+    return res.status(400).json({ error: 'This table does not support soft-delete/restore.' });
+  }
+
+    try {
+    let query;
+    let statusColToUpdate = null;
+    let restoreStatusVal = 'Draft';
+
+    if (dbCols.includes('sr_status')) { statusColToUpdate = 'sr_status'; restoreStatusVal = 'Draft'; }
+    else if (dbCols.includes('payment_status')) { statusColToUpdate = 'payment_status'; restoreStatusVal = 'Draft'; }
+    else if (dbCols.includes('invoice_status')) { statusColToUpdate = 'invoice_status'; restoreStatusVal = 'Draft'; }
+    else if (dbCols.includes('account_status')) { statusColToUpdate = 'account_status'; restoreStatusVal = 'Open'; }
+    else if (dbCols.includes('status')) {
+      statusColToUpdate = 'status';
+      if (tableName === 'employee') restoreStatusVal = 'Active';
+      else if (tableName === 'mtr') restoreStatusVal = 'Pending';
+      else if (tableName === 'service') restoreStatusVal = 'Active';
+      else if (tableName === 'asset') restoreStatusVal = 'Active';
+      else if (tableName === 'oppotunity') restoreStatusVal = 'Active';
+      else restoreStatusVal = 'Active';
+    }
+    else if (dbCols.includes('subscription_status')) { statusColToUpdate = 'subscription_status'; restoreStatusVal = 'Active'; }
+    else if (dbCols.includes('billing_status')) { statusColToUpdate = 'billing_status'; restoreStatusVal = 'Active'; }
+
+    if (statusColToUpdate) {
+      query = `UPDATE "${tableName}" SET deleted_at = NULL, "${statusColToUpdate}" = '${restoreStatusVal}' WHERE (${pk} = $1`;
+    } else {
+      query = `UPDATE "${tableName}" SET deleted_at = NULL WHERE (${pk} = $1`;
+    }
+    if (hasIdCol && pk !== 'id') {
+      query += ` OR id = $1`;
+    }
+    query += `) AND deleted_at IS NOT NULL RETURNING *`;
+    const result = await pool.query(query, [id]);
+    if (result.rows.length === 0) return res.status(404).json({ error: 'Record not found or already active' });
+
+    broadcastSSE('db_change', { action: 'insert', table: tableName, id: id, record: result.rows[0] });
+    res.json({ message: 'Restored successfully', record: result.rows[0] });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// POST /api/table/:tableName/bulk-restore
+router.post('/:tableName/bulk-restore', async (req, res) => {
+  const { tableName } = req.params;
+  const user = getUserFromReq(req);
+  if (!user.role || user.role.toUpperCase() !== 'SUPER ADMIN') {
+    return res.status(403).json({ error: 'Access denied: Only Super Admin can restore records.' });
+  }
+
+  const { ids, pk: customPk } = req.body;
+  const pk = customPk || getPrimaryKey(tableName);
+  const dbCols = await getTableColumns(tableName);
+  if (customPk && !dbCols.includes(customPk)) {
+    return res.status(400).json({ error: 'Invalid primary key column name' });
+  }
+  const hasIdCol = dbCols.includes('id');
+
+  if (!Array.isArray(ids) || ids.length === 0) {
+    return res.status(400).json({ error: 'Expected an array of IDs' });
+  }
+
+  if (!dbCols.includes('deleted_at')) {
+    return res.status(400).json({ error: 'This table does not support soft-delete/restore.' });
+  }
+
+    try {
+    let query;
+    let statusColToUpdate = null;
+    let restoreStatusVal = 'Draft';
+
+    if (dbCols.includes('sr_status')) { statusColToUpdate = 'sr_status'; restoreStatusVal = 'Draft'; }
+    else if (dbCols.includes('payment_status')) { statusColToUpdate = 'payment_status'; restoreStatusVal = 'Draft'; }
+    else if (dbCols.includes('invoice_status')) { statusColToUpdate = 'invoice_status'; restoreStatusVal = 'Draft'; }
+    else if (dbCols.includes('account_status')) { statusColToUpdate = 'account_status'; restoreStatusVal = 'Open'; }
+    else if (dbCols.includes('status')) {
+      statusColToUpdate = 'status';
+      if (tableName === 'employee') restoreStatusVal = 'Active';
+      else if (tableName === 'mtr') restoreStatusVal = 'Pending';
+      else if (tableName === 'service') restoreStatusVal = 'Active';
+      else if (tableName === 'asset') restoreStatusVal = 'Active';
+      else if (tableName === 'oppotunity') restoreStatusVal = 'Active';
+      else restoreStatusVal = 'Active';
+    }
+    else if (dbCols.includes('subscription_status')) { statusColToUpdate = 'subscription_status'; restoreStatusVal = 'Active'; }
+    else if (dbCols.includes('billing_status')) { statusColToUpdate = 'billing_status'; restoreStatusVal = 'Active'; }
+
+    if (statusColToUpdate) {
+      query = `UPDATE "${tableName}" SET deleted_at = NULL, "${statusColToUpdate}" = '${restoreStatusVal}' WHERE (${pk} = ANY($1)`;
+    } else {
+      query = `UPDATE "${tableName}" SET deleted_at = NULL WHERE (${pk} = ANY($1)`;
+    }
+    if (hasIdCol && pk !== 'id') {
+      query += ` OR id = ANY($1)`;
+    }
+    query += `) AND deleted_at IS NOT NULL RETURNING *`;
+    const result = await pool.query(query, [ids]);
+    
+    // Broadcast for each restored record
+    result.rows.forEach(row => {
+      const idVal = row[pk] || row.id;
+      broadcastSSE('db_change', { action: 'insert', table: tableName, id: idVal, record: row });
+    });
+
+    res.json({ message: `Successfully restored ${result.rows.length} records from ${tableName}` });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+module.exports = router;

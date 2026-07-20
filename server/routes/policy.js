@@ -1,0 +1,153 @@
+const express = require('express');
+const router = express.Router();
+const pool = require('../db');
+const { v4: uuidv4 } = require('uuid');
+const { broadcastSSE } = require('../helpers/sseHelper');
+
+// GET all
+router.get('/', async (req, res) => {
+  const { search, ...filters } = req.query;
+  const isSuperAdmin = req.user && req.user.role && req.user.role.toUpperCase() === 'SUPER ADMIN';
+  try {
+    let whereClauses = isSuperAdmin ? [] : ['p.deleted_at IS NULL'];
+    let values = [];
+    let valIdx = 1;
+
+    for (const [key, value] of Object.entries(filters)) {
+      if (['page', 'limit', 'slice', 'summary'].includes(key)) continue;
+      whereClauses.push(`p.${key} = $${valIdx}`);
+      values.push(value);
+      valIdx++;
+    }
+
+    if (search) {
+      whereClauses.push(`"POLICY_AND_PROGRAM"::text ILIKE $${valIdx}`);
+      values.push(`%${search}%`);
+      valIdx++;
+    }
+
+    const whereStr = whereClauses.length > 0 ? `WHERE ${whereClauses.join(' AND ')}` : '';
+
+    const query = `
+      SELECT p.*,
+        t1.full_name AS tier1_name,
+        t2.full_name AS tier2_name,
+        t3.full_name AS tier3_name,
+        sr.full_name AS sr_owner_name
+      FROM POLICY_AND_PROGRAM p
+      LEFT JOIN EMPLOYEE t1 ON p.tier1_approval = t1.email
+      LEFT JOIN EMPLOYEE t2 ON p.tier2_approval = t2.email
+      LEFT JOIN EMPLOYEE t3 ON p.tier3_approval = t3.email
+      LEFT JOIN EMPLOYEE sr ON p.sr_owner = sr.email
+      ${whereStr}
+      ORDER BY p.policy_name
+    `;
+
+    const result = await pool.query(query, values);
+    res.json(result.rows);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+router.get('/:id', async (req, res) => {
+  const isSuperAdmin = req.user && req.user.role && req.user.role.toUpperCase() === 'SUPER ADMIN';
+  try {
+    let query = `
+      SELECT p.*,
+        t1.full_name AS tier1_name,
+        t2.full_name AS tier2_name,
+        t3.full_name AS tier3_name,
+        sr.full_name AS sr_owner_name
+      FROM POLICY_AND_PROGRAM p
+      LEFT JOIN EMPLOYEE t1 ON p.tier1_approval = t1.email
+      LEFT JOIN EMPLOYEE t2 ON p.tier2_approval = t2.email
+      LEFT JOIN EMPLOYEE t3 ON p.tier3_approval = t3.email
+      LEFT JOIN EMPLOYEE sr ON p.sr_owner = sr.email
+      WHERE p.policy_id = $1
+    `;
+    if (!isSuperAdmin) {
+      query += ` AND p.deleted_at IS NULL`;
+    }
+    const result = await pool.query(query, [req.params.id]);
+    if (result.rows.length === 0) return res.status(404).json({ error: 'Not found' });
+    res.json(result.rows[0]);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// POST create
+router.post('/', async (req, res) => {
+  const {
+    policy_type, policy_name, description, procedure_file, procedure_link,
+    tier1_approval, tier2_approval, tier3_approval, approval_level,
+    policy_lead, sr_owner, elements, company_id, department_id
+  } = req.body;
+  const id = uuidv4();
+  try {
+    const result = await pool.query(
+      `INSERT INTO POLICY_AND_PROGRAM (
+        policy_id, policy_type, policy_name, description, procedure_file, procedure_link,
+        tier1_approval, tier2_approval, tier3_approval, approval_level, policy_lead, sr_owner, elements,
+        company_id, department_id
+      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING *`,
+      [id, policy_type, policy_name, description, procedure_file, procedure_link,
+       tier1_approval || null, tier2_approval || null, tier3_approval || null,
+       approval_level, policy_lead, sr_owner || null, elements,
+       company_id || null, department_id || null]
+    );
+    broadcastSSE('db_change', { action: 'insert', table: 'policy_and_program', record: result.rows[0] });
+    res.status(201).json(result.rows[0]);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+router.put('/:id', async (req, res) => {
+  const {
+    policy_type, policy_name, description, procedure_file, procedure_link,
+    tier1_approval, tier2_approval, tier3_approval, approval_level,
+    policy_lead, sr_owner, elements, company_id, department_id
+  } = req.body;
+  const isSuperAdmin = req.user && req.user.role && req.user.role.toUpperCase() === 'SUPER ADMIN';
+  try {
+    let query = `UPDATE POLICY_AND_PROGRAM SET
+        policy_type=$1, policy_name=$2, description=$3, procedure_file=$4, procedure_link=$5,
+        tier1_approval=$6, tier2_approval=$7, tier3_approval=$8, approval_level=$9,
+        policy_lead=$10, sr_owner=$11, elements=$12, company_id=$13, department_id=$14
+       WHERE policy_id=$15`;
+    if (!isSuperAdmin) {
+      query += ` AND deleted_at IS NULL`;
+    }
+    query += ` RETURNING *`;
+    const result = await pool.query(
+      query,
+      [policy_type, policy_name, description, procedure_file, procedure_link,
+       tier1_approval || null, tier2_approval || null, tier3_approval || null,
+       approval_level, policy_lead, sr_owner || null, elements,
+       company_id || null, department_id || null, req.params.id]
+    );
+    if (result.rows.length === 0) return res.status(404).json({ error: 'Not found' });
+    broadcastSSE('db_change', { action: 'update', table: 'policy_and_program', record: result.rows[0] });
+    res.json(result.rows[0]);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// DELETE
+router.delete('/:id', async (req, res) => {
+  try {
+    const result = await pool.query('UPDATE POLICY_AND_PROGRAM SET deleted_at = CURRENT_TIMESTAMP WHERE policy_id = $1 AND deleted_at IS NULL RETURNING *', [req.params.id]);
+    if (result.rows.length > 0) {
+      broadcastSSE('db_change', { action: 'delete', table: 'policy_and_program', id: req.params.id, record: result.rows[0] });
+    }
+    res.json({ message: 'Deleted successfully' });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+module.exports = router;
+

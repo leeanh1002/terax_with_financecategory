@@ -1,0 +1,372 @@
+diff --git a/public/app.js b/public/app.js
+index 6a79ebc..c6d1433 100644
+--- a/public/app.js
++++ b/public/app.js
+@@ -3220,8 +3220,9 @@ async function openDetailInternal(moduleKey, pkVal, force = false, silent = fals
+           });
+ 
+           // Re-load inline finance summary if present
+-          if (document.getElementById('inline-finance-summary')) {
+-            loadFinanceSummary(moduleKey, pkVal, 'inline-finance-summary');
++          const inlineSummary = content.querySelector('#inline-finance-summary');
++          if (inlineSummary) {
++            loadFinanceSummary(moduleKey, pkVal, inlineSummary);
+           }
+ 
+           const newScrollEl = content.querySelector('.detail-scroll');
+@@ -3354,8 +3355,9 @@ async function openDetailInternal(moduleKey, pkVal, force = false, silent = fals
+     }
+     // Auto-load inline Finance summary for request modules
+     const isRequestModule = ['request', 'my_request', 'my_approval', 'my_task', 'my_team'].includes(moduleKey);
+-    if (isRequestModule && content.querySelector('#inline-finance-summary')) {
+-      loadFinanceSummary(moduleKey, pkVal, 'inline-finance-summary');
++    const inlineSummary = content.querySelector('#inline-finance-summary');
++    if (isRequestModule && inlineSummary) {
++      loadFinanceSummary(moduleKey, pkVal, inlineSummary);
+     }
+   } catch (err) {
+     if (!silent) {
+@@ -4343,7 +4345,7 @@ function buildDetailViewHTML(moduleKey, record) {
+       allChildren.forEach((childKey, idx) => {
+         if (childKey === 'finance') {
+           html += `
+-            <button class="detail-tab" onclick="switchTab('finance')" id="tab-btn-finance" style="display:inline-flex; align-items:center; gap:4px; white-space:nowrap;">Finance</button>
++            <button class="detail-tab" onclick="switchTab(this, 'finance')" id="tab-btn-finance" style="display:inline-flex; align-items:center; gap:4px; white-space:nowrap;">Finance</button>
+           `;
+           return;
+         }
+@@ -4351,7 +4353,7 @@ function buildDetailViewHTML(moduleKey, record) {
+         if (!childMod) return;
+         const label = typeof t === 'function' ? t('module.' + childKey + '.title', childMod.label) : childMod.label;
+         html += `
+-          <button class="detail-tab ${idx === 0 ? 'active' : ''}" onclick="switchTab('${childKey}')" id="tab-btn-${childKey}" style="display:inline-flex; align-items:center; gap:4px; white-space:nowrap;">
++          <button class="detail-tab ${idx === 0 ? 'active' : ''}" onclick="switchTab(this, '${childKey}')" id="tab-btn-${childKey}" style="display:inline-flex; align-items:center; gap:4px; white-space:nowrap;">
+             ${label} <span id="tab-count-${childKey}" style="font-size:11px; font-weight:700; color:#F97316;"></span>
+           </button>
+         `;
+@@ -4424,25 +4426,34 @@ function buildDetailViewHTML(moduleKey, record) {
+   }
+ }
+ 
+-window.switchTab = function(childKey) {
+-  document.querySelectorAll('.detail-tab').forEach(el => el.classList.remove('active'));
+-  document.querySelectorAll('.tab-pane').forEach(el => el.style.display = 'none');
++window.switchTab = function(btnOrKey, childKey) {
++  let btn = null;
++  let key = childKey;
++  if (typeof btnOrKey === 'string') {
++    key = btnOrKey;
++  } else {
++    btn = btnOrKey;
++  }
++
++  const container = btn ? (btn.closest('.detail-view-2') || document) : (document.getElementById('content') || document);
++  container.querySelectorAll('.detail-tab').forEach(el => el.classList.remove('active'));
++  container.querySelectorAll('.tab-pane').forEach(el => el.style.display = 'none');
+   
+-  const tabBtn = document.getElementById('tab-btn-' + childKey);
++  const tabBtn = container.querySelector('#tab-btn-' + key) || (btn && btn.id === 'tab-btn-' + key ? btn : null);
+   if (tabBtn) tabBtn.classList.add('active');
+   
+-  const tabPane = document.getElementById('tab-pane-' + childKey);
++  const tabPane = container.querySelector('#tab-pane-' + key);
+   if (tabPane) tabPane.style.display = 'flex';
+ 
+   // Finance tab: lazy load on first click
+-  if (childKey === 'finance') {
+-    const contentEl = document.getElementById('finance-summary-content');
++  if (key === 'finance') {
++    const contentEl = container.querySelector('#finance-summary-content');
+     if (contentEl && contentEl.querySelector('.finance-loaded')) return; // already loaded
+     if (typeof currentRecord !== 'undefined' && currentRecord && typeof currentModule !== 'undefined' && currentModule) {
+       const mod = MODULES[currentModule];
+       if (mod && mod.pk) {
+         const pkVal = currentRecord[mod.pk];
+-        if (pkVal) loadFinanceSummary(currentModule, pkVal);
++        if (pkVal) loadFinanceSummary(currentModule, pkVal, contentEl);
+       }
+     }
+   }
+@@ -4452,8 +4463,14 @@ window.switchTab = function(childKey) {
+ // FINANCE SUMMARY TAB
+ // ============================================================
+ async function loadFinanceSummary(parentModuleKey, pkVal, targetId) {
+-  targetId = targetId || 'finance-summary-content';
+-  const container = document.getElementById(targetId);
++  let container;
++  if (targetId && typeof targetId !== 'string') {
++    container = targetId;
++  } else {
++    const contentPane = document.getElementById('content');
++    const tid = targetId || 'finance-summary-content';
++    container = contentPane ? contentPane.querySelector('#' + tid) : document.getElementById(tid);
++  }
+   if (!container) return;
+ 
+   container.innerHTML = `<div style="color:#9CA3AF; font-size:12px; padding:8px 0;">Loading...</div>`;
+@@ -4819,7 +4836,22 @@ async function loadChildTable(childKey, parentKey, parentPkVal) {
+   }
+   const normalizedParentKey = ['my_request', 'my_approval', 'my_task', 'my_team'].includes(parentKey) ? 'my_request' : parentKey;
+   const mod = MODULES[childKey];
+-  const contentPane = document.getElementById('content');
++  const targetPath = parentPkVal ? `${parentKey}/${parentPkVal}` : parentKey;
++  const targetPaneId = 'pane-' + targetPath.replace(/[^a-zA-Z0-9_-]/g, '-');
++  let contentPane = document.getElementById(targetPaneId);
++  if (!contentPane) {
++    const activePane = document.getElementById('content');
++    if (activePane) {
++      const activeHash = activePane.dataset.hash || '';
++      const activePath = activeHash.split('&')[0];
++      if (activePath === targetPath) {
++        contentPane = activePane;
++      }
++    }
++  }
++  if (!contentPane) {
++    contentPane = document.getElementById('content');
++  }
+   if (!contentPane) return;
+   const container = contentPane.querySelector(`#child-table-container-${childKey}`);
+   if (!container) return;
+@@ -5107,9 +5139,9 @@ async function loadChildTable(childKey, parentKey, parentPkVal) {
+     
+     container.innerHTML = html;
+     
+-    const tabBtn = document.getElementById(`tab-btn-${childKey}`);
++    const tabBtn = contentPane.querySelector(`#tab-btn-${childKey}`);
+     if (tabBtn) {
+-      const countBadge = document.getElementById(`tab-count-${childKey}`);
++      const countBadge = contentPane.querySelector(`#tab-count-${childKey}`);
+       if (countBadge) {
+         countBadge.textContent = combinedEntries.length > 0 ? combinedEntries.length : '';
+       } else {
+@@ -5118,7 +5150,7 @@ async function loadChildTable(childKey, parentKey, parentPkVal) {
+       }
+     }
+     
+-    const sumSpan = document.getElementById(`child-sum-${childKey}`);
++    const sumSpan = contentPane.querySelector(`#child-sum-${childKey}`);
+     if (sumSpan) {
+       sumSpan.innerHTML = `<span style="opacity:0.7;font-weight:normal;font-size:12px;">(${combinedEntries.length} records)</span>`;
+     }
+@@ -5197,7 +5229,7 @@ async function loadChildTable(childKey, parentKey, parentPkVal) {
+         getSelectOptions('employee').then(opts => {
+           empOpts = opts;
+           // Re-render comment names once employees arrive (if container still exists)
+-          const cont = document.querySelector(`#child-table-container-comment`);
++          const cont = contentPane.querySelector(`#child-table-container-comment`);
+           if (cont && opts.length > 0) {
+             loadChildTable('comment', parentKey, parentPkVal);
+           }
+@@ -5217,10 +5249,10 @@ async function loadChildTable(childKey, parentKey, parentPkVal) {
+     
+     // Update count in tab header button and sum span
+     const count = data.length;
+-    const tabBtn = document.getElementById(`tab-btn-${childKey}`);
++    const tabBtn = contentPane.querySelector(`#tab-btn-${childKey}`);
+     if (tabBtn) {
+       // For Detail View 2: update the dedicated count badge span
+-      const countBadge = document.getElementById(`tab-count-${childKey}`);
++      const countBadge = contentPane.querySelector(`#tab-count-${childKey}`);
+       if (countBadge) {
+         countBadge.textContent = count > 0 ? count : '';
+       } else {
+@@ -5229,7 +5261,7 @@ async function loadChildTable(childKey, parentKey, parentPkVal) {
+       }
+     }
+ 
+-    const sumSpan = document.getElementById(`child-sum-${childKey}`);
++    const sumSpan = contentPane.querySelector(`#child-sum-${childKey}`);
+     if (sumSpan) {
+       const modLabel = typeof t === 'function' ? t('module.' + childKey + '.title', mod.label) : mod.label;
+       sumSpan.innerHTML = `<span style="font-size:13px; color:#94A3B8; font-weight:400;">${modLabel} <span style="font-weight:600; color:#64748B;">(${count})</span></span>`;
+@@ -5265,7 +5297,7 @@ async function loadChildTable(childKey, parentKey, parentPkVal) {
+     }
+ 
+     if (childKey === 'comment') {
+-      const activeContainer = document.getElementById('child-table-container-comment');
++      const activeContainer = container;
+       if (activeContainer) {
+         if (window.innerWidth <= 900) {
+           activeContainer.style.setProperty('overflow', 'visible', 'important');
+@@ -5280,7 +5312,7 @@ async function loadChildTable(childKey, parentKey, parentPkVal) {
+         }
+       }
+       window.inlineEmpOpts = empOpts;
+-      window.selectedInlineTags = [];
++      contentPane.selectedInlineTags = [];
+       
+       const empMap = {};
+       empOpts.forEach(o => { if (o.email) empMap[o.email] = o.full_name || o.email.split('@')[0]; });
+@@ -5480,10 +5512,10 @@ async function loadChildTable(childKey, parentKey, parentPkVal) {
+            <div style="display:flex; gap:8px; align-items:center; justify-content:space-between; flex-wrap:wrap;">
+               <div style="display:flex; gap:8px; align-items:center;">
+                  <input type="file" id="inline-comment-file" style="display:none;" onchange="handleInlineFileChange(this)">
+-                 <button onclick="document.getElementById('inline-comment-file').click()" style="display:inline-flex; align-items:center; gap:5px; padding:8px 16px; height:40px; border:1px solid #E5E7EB; border-radius:8px; background:#FFFFFF; color:#475569; font-size:13px; font-weight:500; cursor:pointer; font-family:inherit; transition:all 0.2s; white-space:nowrap; box-sizing:border-box;" onmouseover="this.style.borderColor='#F97316'; this.style.color='#F97316';" onmouseout="this.style.borderColor='#E5E7EB'; this.style.color='#475569';"><span class="material-symbols-rounded" style="font-size:15px;">attach_file</span>${t('btn.attach_file', 'Attach File')}</button>
++                 <button onclick="this.closest('.inline-comment-box').querySelector('#inline-comment-file').click()" style="display:inline-flex; align-items:center; gap:5px; padding:8px 16px; height:40px; border:1px solid #E5E7EB; border-radius:8px; background:#FFFFFF; color:#475569; font-size:13px; font-weight:500; cursor:pointer; font-family:inherit; transition:all 0.2s; white-space:nowrap; box-sizing:border-box;" onmouseover="this.style.borderColor='#F97316'; this.style.color='#F97316';" onmouseout="this.style.borderColor='#E5E7EB'; this.style.color='#475569';"><span class="material-symbols-rounded" style="font-size:15px;">attach_file</span>${t('btn.attach_file', 'Attach File')}</button>
+                  <input type="hidden" id="inline-comment-file-b64">
+                  <span id="inline-file-name" style="font-size:11px; color:#9CA3AF; max-width:100px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;"></span>
+-                 <button onclick="const r=document.getElementById('inline-link-row'); r.style.display = r.style.display==='none'?'flex':'none';" style="display:inline-flex; align-items:center; gap:5px; padding:8px 16px; height:40px; border:1px solid #E5E7EB; border-radius:8px; background:#FFFFFF; color:#475569; font-size:13px; font-weight:500; cursor:pointer; font-family:inherit; transition:all 0.2s; white-space:nowrap; box-sizing:border-box;" onmouseover="this.style.borderColor='#F97316'; this.style.color='#F97316';" onmouseout="this.style.borderColor='#E5E7EB'; this.style.color='#475569';"><span class="material-symbols-rounded" style="font-size:15px;">link</span>Attached Link</button>
++                 <button onclick="const r=this.closest('.inline-comment-box').querySelector('#inline-link-row'); r.style.display = r.style.display==='none'?'flex':'none';" style="display:inline-flex; align-items:center; gap:5px; padding:8px 16px; height:40px; border:1px solid #E5E7EB; border-radius:8px; background:#FFFFFF; color:#475569; font-size:13px; font-weight:500; cursor:pointer; font-family:inherit; transition:all 0.2s; white-space:nowrap; box-sizing:border-box;" onmouseover="this.style.borderColor='#F97316'; this.style.color='#F97316';" onmouseout="this.style.borderColor='#E5E7EB'; this.style.color='#475569';"><span class="material-symbols-rounded" style="font-size:15px;">link</span>Attached Link</button>
+               </div>
+               <button onclick="window.submitInlineComment('${parentKey}', '${parentPkVal}')" style="display:inline-flex; align-items:center; gap:6px; padding:8px 20px; height:40px; border:none; border-radius:8px; background:#F97316; color:#FFFFFF; font-size:14px; font-weight:600; cursor:pointer; font-family:inherit; transition:background 0.2s; flex-shrink:0; box-sizing:border-box;" onmouseover="this.style.background='#EA580C'" onmouseout="this.style.background='#F97316'">${typeof t === 'function' ? t('btn.send', 'Send') : 'Send'} <span class="material-symbols-rounded" style="font-size:15px;">send</span></button>
+            </div>
+@@ -5495,7 +5527,7 @@ async function loadChildTable(childKey, parentKey, parentPkVal) {
+         </div>
+       `;
+       html += '</div>'; // End flex container
+-      const activeContainerComment = document.getElementById('child-table-container-comment');
++      const activeContainerComment = container;
+       if (activeContainerComment) {
+          activeContainerComment.innerHTML = html;
+          setTimeout(() => {
+@@ -5505,33 +5537,39 @@ async function loadChildTable(childKey, parentKey, parentPkVal) {
+       }
+ 
+       window.addInlineTag = function(email, fullName) {
+-        if (!window.selectedInlineTags) window.selectedInlineTags = [];
+-        if (!window.selectedInlineTags.includes(email)) {
+-          window.selectedInlineTags.push(email);
++        const contentPane = document.getElementById('content');
++        if (!contentPane) return;
++        if (!contentPane.selectedInlineTags) contentPane.selectedInlineTags = [];
++        if (!contentPane.selectedInlineTags.includes(email)) {
++          contentPane.selectedInlineTags.push(email);
+           window.renderSelectedTags();
+         }
+-        const searchInput = document.getElementById('tag-search-input');
++        const searchInput = contentPane.querySelector('#tag-search-input');
+         if (searchInput) searchInput.value = '';
+-        const dropdown = document.getElementById('tag-search-dropdown');
++        const dropdown = contentPane.querySelector('#tag-search-dropdown');
+         if (dropdown) dropdown.style.display = 'none';
+       };
+ 
+       window.removeInlineTag = function(email) {
+-        if (!window.selectedInlineTags) window.selectedInlineTags = [];
+-        window.selectedInlineTags = window.selectedInlineTags.filter(e => e !== email);
++        const contentPane = document.getElementById('content');
++        if (!contentPane) return;
++        if (!contentPane.selectedInlineTags) contentPane.selectedInlineTags = [];
++        contentPane.selectedInlineTags = contentPane.selectedInlineTags.filter(e => e !== email);
+         window.renderSelectedTags();
+       };
+ 
+       window.renderSelectedTags = function() {
+-        const container = document.getElementById('selected-tags-chips');
++        const contentPane = document.getElementById('content');
++        if (!contentPane) return;
++        const container = contentPane.querySelector('#selected-tags-chips');
+         if (!container) return;
+         
+-        if (!window.selectedInlineTags || window.selectedInlineTags.length === 0) {
++        if (!contentPane.selectedInlineTags || contentPane.selectedInlineTags.length === 0) {
+           container.innerHTML = '';
+           return;
+         }
+         
+-        container.innerHTML = window.selectedInlineTags.map(email => {
++        container.innerHTML = contentPane.selectedInlineTags.map(email => {
+           const name = (window.inlineEmpOpts || []).find(o => o.email === email)?.full_name || email.split('@')[0];
+           return `
+             <span class="modern-tag-chip">
+@@ -5545,8 +5583,10 @@ async function loadChildTable(childKey, parentKey, parentPkVal) {
+       if (!window.hasTagClickOutsideListener) {
+         window.hasTagClickOutsideListener = true;
+         document.addEventListener('click', (e) => {
+-          const dropdown = document.getElementById('tag-search-dropdown');
+-          const input = document.getElementById('tag-search-input');
++          const contentPane = document.getElementById('content');
++          if (!contentPane) return;
++          const dropdown = contentPane.querySelector('#tag-search-dropdown');
++          const input = contentPane.querySelector('#tag-search-input');
+           if (dropdown && e.target !== dropdown && e.target !== input && !dropdown.contains(e.target)) {
+             dropdown.style.display = 'none';
+           }
+@@ -5554,7 +5594,9 @@ async function loadChildTable(childKey, parentKey, parentPkVal) {
+       }
+ 
+       window.filterInlineTags = function(query) {
+-        const dropdown = document.getElementById('tag-search-dropdown');
++        const contentPane = document.getElementById('content');
++        if (!contentPane) return;
++        const dropdown = contentPane.querySelector('#tag-search-dropdown');
+         if (!dropdown) return;
+         
+         if (!query) {
+@@ -5580,11 +5622,18 @@ async function loadChildTable(childKey, parentKey, parentPkVal) {
+       };
+ 
+       window.submitInlineComment = async function(parentKey, parentPkVal) {
+-        const text = document.getElementById('inline-comment-text').value;
+-        const link = document.getElementById('inline-comment-link').value;
+-        const file = document.getElementById('inline-comment-file-b64').value;
++        const contentPane = document.getElementById('content');
++        if (!contentPane) return;
++        const textEl = contentPane.querySelector('#inline-comment-text');
++        const linkEl = contentPane.querySelector('#inline-comment-link');
++        const fileEl = contentPane.querySelector('#inline-comment-file-b64');
++        const nameEl = contentPane.querySelector('#inline-file-name');
++        
++        const text = textEl ? textEl.value : '';
++        const link = linkEl ? linkEl.value : '';
++        const file = fileEl ? fileEl.value : '';
+         
+-        const tags = window.selectedInlineTags || [];
++        const tags = contentPane.selectedInlineTags || [];
+         
+         if (!text && !file && !link) {
+            showToast(t('toast.empty_comment', 'Please enter a comment or attach a file/link'), 'error');
+@@ -5605,11 +5654,11 @@ async function loadChildTable(childKey, parentKey, parentPkVal) {
+         try {
+            await apiPost('/table/comment', body);
+            showToast(t('toast.comment_sent', 'Comment sent!'), 'success');
+-           document.getElementById('inline-comment-text').value = '';
+-           document.getElementById('inline-comment-link').value = '';
+-           document.getElementById('inline-comment-file-b64').value = '';
+-           document.getElementById('inline-file-name').textContent = '';
+-           window.selectedInlineTags = [];
++           if (textEl) textEl.value = '';
++           if (linkEl) linkEl.value = '';
++           if (fileEl) fileEl.value = '';
++           if (nameEl) nameEl.textContent = '';
++           contentPane.selectedInlineTags = [];
+            if (typeof window.renderSelectedTags === 'function') window.renderSelectedTags();
+            await loadChildTable('comment', parentKey, parentPkVal);
+         } catch (err) {
+@@ -5619,8 +5668,9 @@ async function loadChildTable(childKey, parentKey, parentPkVal) {
+ 
+       window.handleInlineFileChange = function(input) {
+          const file = input.files[0];
+-         const nameSpan = document.getElementById('inline-file-name');
+-         const b64Input = document.getElementById('inline-comment-file-b64');
++         const contentPane = document.getElementById('content');
++         const nameSpan = contentPane ? contentPane.querySelector('#inline-file-name') : null;
++         const b64Input = contentPane ? contentPane.querySelector('#inline-comment-file-b64') : null;
+          if (file) {
+             if (file.size > 5 * 1024 * 1024) {
+                showToast(typeof t === 'function' ? t('toast.file_too_large', 'File too large! Max size is 5MB.') : 'File too large! Max size is 5MB.', 'error');
+@@ -5666,7 +5716,8 @@ async function loadChildTable(childKey, parentKey, parentPkVal) {
+       };
+ 
+       window.replyToComment = function(authorEmail, commentId, pKey, pPkVal) {
+-         const text = document.getElementById('inline-comment-text');
++         const contentPane = document.getElementById('content');
++         const text = contentPane ? contentPane.querySelector('#inline-comment-text') : null;
+          if (text) {
+             const mention = `@${authorEmail.split('@')[0]} `;
+             if (!text.value.includes(mention)) {
+@@ -5839,11 +5890,11 @@ async function loadChildTable(childKey, parentKey, parentPkVal) {
+                `;
+             }
+         }
+-        const activeContainer = document.getElementById(`child-table-container-${childKey}`);
++        const activeContainer = container;
+         if (activeContainer) activeContainer.innerHTML = html;
+       }
+   } catch (err) {
+-    const activeContainer = document.getElementById(`child-table-container-${childKey}`);
++    const activeContainer = container;
+     if (activeContainer) activeContainer.innerHTML = `<div style="padding:20px;text-align:center;color:#ef4444;font-size:12px;">${t('detail.failed_load', 'Failed to load records:')} ${err.message}</div>`;
+   }
+ }
