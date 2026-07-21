@@ -20,9 +20,14 @@ echo -e "${BLUE}================================================================
 
 echo -e "\n📦 ${BLUE}[Buoc 1/2] Build lai Docker Image tu code moi...${NC}"
 docker build -t crc-dev-app:latest /opt/app/dev/crc_app
+docker build -t crc-web-app:latest /opt/app/dev/crc_app
 
-echo -e "\n🚀 ${BLUE}[Buoc 2/2] Khoi dong lai Pod trong K8s...${NC}"
+echo -e "\n🚀 ${BLUE}[Buoc 2/2] Khoi dong lai ca 2 Pod trong K8s (crc-dev-deployment & crc-app-deployment)...${NC}"
 kubectl rollout restart deployment/crc-dev-deployment
 kubectl rollout status deployment/crc-dev-deployment
 
-echo -e "\n${GREEN}✅ HOAN TAT: Da build image crc-dev-app:latest va rollout restart deployment/crc-dev-deployment thanh cong!${NC}"
+kubectl rollout restart deployment/crc-app-deployment
+kubectl rollout status deployment/crc-app-deployment
+
+echo -e "\n${GREEN}✅ HOAN TAT: Da build va rollout restart ca 2 deployment (Port 5221 & Port 5222 / dev.terax.ai) thanh cong!${NC}"
+
