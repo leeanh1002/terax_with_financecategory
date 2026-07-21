@@ -18,7 +18,7 @@ const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
   max: 30, // Tối đa 30 kết nối đồng thời từ 1 instance Node.js
   idleTimeoutMillis: 30000, // Đóng kết nối nhàn rỗi sau 30 giây
-  connectionTimeoutMillis: 2000, // Timeout nếu không kết nối được sau 2 giây
+  connectionTimeoutMillis: 10000, // Timeout nếu không kết nối được sau 10 giây
   ssl: needsSSL ? { rejectUnauthorized: false } : false
 });
 
@@ -28,7 +28,7 @@ module.exports = pool;
 pool.query(`
   DO $$
   BEGIN
-    IF EXISTS (SELECT FROM pg_tables WHERE schemaname = 'public' AND tablename = 'request_detail') THEN
+    IF EXISTS (SELECT FROM pg_tables WHERE schemaname = current_schema() AND tablename = 'request_detail') THEN
       ALTER TABLE request_detail RENAME TO "comment";
     END IF;
     IF EXISTS (SELECT FROM information_schema.columns WHERE table_name = 'comment' AND column_name = 'to') THEN
@@ -131,7 +131,7 @@ pool.query(`
     END IF;
 
     -- Migrate cms_tenant_info domain if it exists
-    IF EXISTS (SELECT FROM pg_tables WHERE schemaname = 'public' AND tablename = 'cms_tenant_info') THEN
+    IF EXISTS (SELECT FROM pg_tables WHERE schemaname = current_schema() AND tablename = 'cms_tenant_info') THEN
       UPDATE cms_tenant_info 
       SET tenant_domain = REPLACE(tenant_domain, 'rqc.terax.ai', 'dev.terax.ai')
       WHERE tenant_domain LIKE '%rqc.terax.ai%';
@@ -490,18 +490,18 @@ pool.query(`
           FROM information_schema.columns c
           JOIN information_schema.tables t ON c.table_name = t.table_name AND c.table_schema = t.table_schema
           WHERE c.column_name = 'log' 
-            AND c.table_schema = 'public' 
+            AND c.table_schema = current_schema() 
             AND t.table_type = 'BASE TABLE'
       ) LOOP
           t_name := r.table_name;
           
           SELECT data_type INTO col_type
           FROM information_schema.columns
-          WHERE table_schema = 'public' AND table_name = t_name AND column_name = 'log';
+          WHERE table_schema = current_schema() AND table_name = t_name AND column_name = 'log';
           
           IF col_type = 'text' OR col_type = 'character varying' THEN
-              SELECT EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name=t_name AND column_name='created_date') INTO has_created_date;
-              SELECT EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name=t_name AND column_name='created_by') INTO has_created_by;
+              SELECT EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema() AND table_name=t_name AND column_name='created_date') INTO has_created_date;
+              SELECT EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema() AND table_name=t_name AND column_name='created_by') INTO has_created_by;
               
               IF has_created_date THEN
                   c_date_expr := 'created_date';
@@ -516,11 +516,11 @@ pool.query(`
               END IF;
 
               -- 1. Create a temporary log_new column
-              EXECUTE format('ALTER TABLE ONLY public.%I ADD COLUMN log_new jsonb DEFAULT %L', t_name, '[]'::jsonb);
+              EXECUTE format('ALTER TABLE ONLY %I ADD COLUMN log_new jsonb DEFAULT %L', t_name, '[]'::jsonb);
               
               -- 2. Migrate data
               EXECUTE format('
-                  UPDATE public.%I
+                  UPDATE %I
                   SET log_new = COALESCE((
                       SELECT jsonb_agg(
                           CASE 
@@ -552,9 +552,9 @@ pool.query(`
               '');
               
               -- 3. Swap columns
-              EXECUTE format('ALTER TABLE ONLY public.%I DROP COLUMN log', t_name);
-              EXECUTE format('ALTER TABLE ONLY public.%I RENAME COLUMN log_new TO log', t_name);
-              EXECUTE format('ALTER TABLE ONLY public.%I ALTER COLUMN log SET DEFAULT %L::jsonb', t_name, '[]'::jsonb);
+              EXECUTE format('ALTER TABLE ONLY %I DROP COLUMN log', t_name);
+              EXECUTE format('ALTER TABLE ONLY %I RENAME COLUMN log_new TO log', t_name);
+              EXECUTE format('ALTER TABLE ONLY %I ALTER COLUMN log SET DEFAULT %L::jsonb', t_name, '[]'::jsonb);
           END IF;
       END LOOP;
   END $$;
@@ -644,11 +644,11 @@ pool.query(`
       FOR r IN (
           SELECT table_name 
           FROM information_schema.columns 
-          WHERE column_name = 'log' AND table_schema = 'public'
+          WHERE column_name = 'log' AND table_schema = current_schema()
           INTERSECT
           SELECT table_name 
           FROM information_schema.columns 
-          WHERE column_name = 'updated_date' AND table_schema = 'public'
+          WHERE column_name = 'updated_date' AND table_schema = current_schema()
       ) LOOP
           EXECUTE format('DROP TRIGGER IF EXISTS trg_audit_log ON %I', r.table_name);
           EXECUTE format('CREATE TRIGGER trg_audit_log BEFORE INSERT OR UPDATE ON %I FOR EACH ROW EXECUTE FUNCTION audit_log_trigger()', r.table_name);
@@ -665,15 +665,15 @@ pool.query(`
       FOR r IN (
           SELECT table_name 
           FROM information_schema.tables 
-          WHERE table_schema = 'public' AND table_type = 'BASE TABLE'
+          WHERE table_schema = current_schema() AND table_type = 'BASE TABLE'
             AND table_name NOT IN ('pg_stat_statements', 'push_subscriptions')
       ) LOOP
           t_name := r.table_name;
           IF NOT EXISTS (
               SELECT 1 FROM information_schema.columns 
-              WHERE table_schema = 'public' AND table_name = t_name AND column_name = 'deleted_at'
+              WHERE table_schema = current_schema() AND table_name = t_name AND column_name = 'deleted_at'
           ) THEN
-              EXECUTE format('ALTER TABLE public.%I ADD COLUMN deleted_at TIMESTAMP DEFAULT NULL', t_name);
+              EXECUTE format('ALTER TABLE %I ADD COLUMN deleted_at TIMESTAMP DEFAULT NULL', t_name);
           END IF;
       END LOOP;
   END $$;
@@ -717,12 +717,12 @@ pool.query(`
               IF val_to_match IS NOT NULL THEN
                   SELECT EXISTS (
                       SELECT 1 FROM information_schema.columns 
-                      WHERE table_schema = 'public' AND table_name = child_table_name AND column_name = 'deleted_at'
+                      WHERE table_schema = current_schema() AND table_name = child_table_name AND column_name = 'deleted_at'
                   ) INTO has_deleted_at_col;
                   
                   IF has_deleted_at_col THEN
                       EXECUTE format(
-                          'UPDATE public.%I SET deleted_at = $1 WHERE %I = $2 AND deleted_at IS NULL',
+                          'UPDATE %I SET deleted_at = $1 WHERE %I = $2 AND deleted_at IS NULL',
                           child_table_name, child_col_name
                       ) USING NEW.deleted_at, val_to_match;
                   END IF;
@@ -738,12 +738,12 @@ pool.query(`
                   LOOP
                       SELECT EXISTS (
                           SELECT 1 FROM information_schema.columns 
-                          WHERE table_schema = 'public' AND table_name = child_table_name AND column_name = 'deleted_at'
+                          WHERE table_schema = current_schema() AND table_name = child_table_name AND column_name = 'deleted_at'
                       ) INTO has_deleted_at_col;
                       
                       IF has_deleted_at_col THEN
                           EXECUTE format(
-                              'UPDATE public.%I SET deleted_at = $1 WHERE request = $2 AND deleted_at IS NULL',
+                              'UPDATE %I SET deleted_at = $1 WHERE request = $2 AND deleted_at IS NULL',
                               child_table_name
                           ) USING NEW.deleted_at, val_to_match;
                       END IF;
@@ -778,12 +778,12 @@ pool.query(`
               IF val_to_match IS NOT NULL THEN
                   SELECT EXISTS (
                       SELECT 1 FROM information_schema.columns 
-                      WHERE table_schema = 'public' AND table_name = child_table_name AND column_name = 'deleted_at'
+                      WHERE table_schema = current_schema() AND table_name = child_table_name AND column_name = 'deleted_at'
                   ) INTO has_deleted_at_col;
                   
                   IF has_deleted_at_col THEN
                       EXECUTE format(
-                          'UPDATE public.%I SET deleted_at = NULL WHERE %I = $1 AND deleted_at IS NOT NULL',
+                          'UPDATE %I SET deleted_at = NULL WHERE %I = $1 AND deleted_at IS NOT NULL',
                           child_table_name, child_col_name
                       ) USING val_to_match;
                   END IF;
@@ -799,12 +799,12 @@ pool.query(`
                   LOOP
                       SELECT EXISTS (
                           SELECT 1 FROM information_schema.columns 
-                          WHERE table_schema = 'public' AND table_name = child_table_name AND column_name = 'deleted_at'
+                          WHERE table_schema = current_schema() AND table_name = child_table_name AND column_name = 'deleted_at'
                       ) INTO has_deleted_at_col;
                       
                       IF has_deleted_at_col THEN
                           EXECUTE format(
-                              'UPDATE public.%I SET deleted_at = NULL WHERE request = $1 AND deleted_at IS NOT NULL',
+                              'UPDATE %I SET deleted_at = NULL WHERE request = $1 AND deleted_at IS NOT NULL',
                               child_table_name
                           ) USING val_to_match;
                       END IF;
@@ -824,10 +824,10 @@ pool.query(`
       FOR r IN (
           SELECT table_name 
           FROM information_schema.columns 
-          WHERE column_name = 'deleted_at' AND table_schema = 'public'
+          WHERE column_name = 'deleted_at' AND table_schema = current_schema()
       ) LOOP
-          EXECUTE format('DROP TRIGGER IF EXISTS trg_cascade_soft_delete ON public.%I', r.table_name);
-          EXECUTE format('CREATE TRIGGER trg_cascade_soft_delete AFTER UPDATE ON public.%I FOR EACH ROW EXECUTE FUNCTION cascade_soft_delete_trigger()', r.table_name);
+          EXECUTE format('DROP TRIGGER IF EXISTS trg_cascade_soft_delete ON %I', r.table_name);
+          EXECUTE format('CREATE TRIGGER trg_cascade_soft_delete AFTER UPDATE ON %I FOR EACH ROW EXECUTE FUNCTION cascade_soft_delete_trigger()', r.table_name);
       END LOOP;
   END $$;
 `).then(async () => {
@@ -946,7 +946,7 @@ async function seedDefaultPermissions() {
   const colsRes = await pool.query(
     `SELECT table_name, column_name
      FROM information_schema.columns
-     WHERE table_schema = 'public'
+     WHERE table_schema = current_schema()
        AND table_name NOT IN (${placeholders})
      ORDER BY table_name, ordinal_position`,
     EXCLUDED_TABLES

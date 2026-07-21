@@ -4153,12 +4153,15 @@ window.executeAction = async function(actionId, moduleKey, pkVal) {
       console.warn('Could not fetch MTRs for payment:', e);
     }
 
-    // Build danh sách options cho dropdown MTR
-    const mtrOptions = mtrList.map(m => ({
-      value: m.transaction_id,
-      label: `${m.transaction_id} | ${m.transaction_type || ''} | ${formatNumber(m.amount) || ''} ${m.currency || ''} | ${m.transaction_date ? m.transaction_date.slice(0, 10) : 'No date'}`,
-      transaction_date: m.transaction_date
-    }));
+    // Build danh sách options cho dropdown MTR (bổ sung Tên Account ở đầu để dễ tìm kiếm)
+    const mtrOptions = mtrList.map(m => {
+      const accName = m.account_name || m.account || '';
+      return {
+        value: m.transaction_id,
+        label: `${accName} | ${m.transaction_id} | ${m.transaction_type || ''} | ${formatNumber(m.amount) || ''} ${m.currency || ''} | ${m.transaction_date ? m.transaction_date.slice(0, 10) : 'No date'}`,
+        transaction_date: m.transaction_date
+      };
+    });
 
     // Hiện modal chọn MTR + payment_date
     const result = await showPaymentPaidModal(mtrOptions, currentRecord);

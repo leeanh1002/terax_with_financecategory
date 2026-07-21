@@ -1050,26 +1050,17 @@ router.post('/execute', async (req, res) => {
 });
 
 // GET /api/actions/payment/:paymentId/mtrs
-// Trả về danh sách MTR thuộc account của payment (lọc theo my_company)
-// Dùng cho dropdown khi user nhấn action Paid
+// Trả về danh sách MTR thuộc các account mà user được quyền quản lý (finance_control hoặc transaction_managed_by)
+// Không giới hạn theo công ty (my_company)
 router.get('/payment/:paymentId/mtrs', async (req, res) => {
   const { paymentId } = req.params;
   const user = req.user;
   if (!user) return res.status(401).json({ error: 'Unauthorized' });
 
   try {
-    // Lấy thông tin payment để biết my_company
-    const payRes = await pool.query(
-      `SELECT my_company FROM payment WHERE payment_id = $1`,
-      [paymentId]
-    );
-    if (payRes.rows.length === 0) return res.status(404).json({ error: 'Payment not found' });
-    const myCompany = payRes.rows[0].my_company;
-
-    // Lấy account thuộc my_company
+    // Lấy tất cả account từ DB
     const accRes = await pool.query(
-      `SELECT account_id, finance_control, transaction_managed_by FROM account WHERE company_entity = $1`,
-      [myCompany]
+      `SELECT account_id, account_name, finance_control, transaction_managed_by FROM account`
     );
 
     const userEmailNormalized = normalizeEmail(user.email);
@@ -1103,7 +1094,7 @@ router.get('/payment/:paymentId/mtrs', async (req, res) => {
 
     // Lấy danh sách MTR thuộc các account được phân quyền đó
     const mtrRes = await pool.query(
-      `SELECT m.transaction_id, m.account, m.description, m.amount, a.currency, m.transaction_date, m.status, m.transaction_type
+      `SELECT m.transaction_id, m.account, a.account_name, m.description, m.amount, COALESCE(a.currency, 'VND') as currency, m.transaction_date, m.status, m.transaction_type
        FROM mtr m
        LEFT JOIN account a ON m.account = a.account_id
        WHERE m.account = ANY($1)
