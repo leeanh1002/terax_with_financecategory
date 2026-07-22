@@ -155,7 +155,7 @@
           <span data-i18n="nav.reports">Reports</span>
         </a>
 
-        <a href="#" class="nav-item" id="nav-settings" style="text-decoration:none;" onclick="toggleSettingsSubmenu(event)">
+        <a href="javascript:void(0)" class="nav-item" id="nav-settings" style="text-decoration:none;" onclick="toggleSettingsSubmenu(event)">
           <span class="nav-icon material-symbols-rounded" id="icon-settings">settings</span> 
           <span data-i18n="nav.settings">Settings</span>
           <span class="material-symbols-rounded settings-arrow" style="margin-left: auto; font-size: 16px; transition: transform 0.2s;">expand_more</span>
@@ -471,7 +471,10 @@
 
     // Sidebar Settings Submenu Toggling
     function toggleSettingsSubmenu(event) {
-      if (event) event.preventDefault();
+      if (event) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
       const sidebar = document.querySelector('.sidebar');
       if (!sidebar.classList.contains('expanded')) {
         sidebar.classList.add('expanded');

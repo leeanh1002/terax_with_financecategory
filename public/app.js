@@ -1198,9 +1198,9 @@ window.closeTabPane = function(paneId, event) {
      const remainingPanes = Array.from(document.querySelectorAll('.main > .content, .main > [id^="pane-"]'));
      if (remainingPanes.length > 0) {
         const lastPane = remainingPanes[remainingPanes.length - 1];
-        window.location.hash = lastPane.dataset.hash || 'employee';
+        window.location.hash = lastPane.dataset.hash || 'my_request';
      } else {
-        window.location.hash = 'employee';
+        window.location.hash = 'my_request';
      }
   } else {
      renderTabsBar();
@@ -1270,7 +1270,7 @@ function handleHashChange() {
     if (window.setupCompleted === false) {
       window.location.hash = 'setup';
     } else {
-      window.location.hash = 'employee';
+      window.location.hash = 'my_request';
     }
     return;
   }
@@ -1282,7 +1282,7 @@ function handleHashChange() {
   // Prevent loading restricted modules if permissions map is loaded
   if (window.userPermissionsMap && window.userPermissionsMap[moduleKey] === false) {
     showToast('Access denied: You do not have permission to view this section.', 'warning');
-    const fallback = Object.keys(window.userPermissionsMap).find(k => window.userPermissionsMap[k] !== false) || 'employee';
+    const fallback = Object.keys(window.userPermissionsMap).find(k => window.userPermissionsMap[k] !== false) || 'my_request';
     window.location.hash = fallback;
     return;
   }
@@ -1441,7 +1441,7 @@ function handleHashChange() {
       }
     }
   } else {
-    window.location.hash = 'employee';
+    window.location.hash = 'my_request';
   }
 }
 
@@ -2523,15 +2523,36 @@ async function renderTableView(moduleKey, page = 1, skipFetch = false) {
     const total = currentTableTotal;
     const limit = currentTableLimit;
     const totalPages = Math.ceil(total / limit) || 1;
+
+    let pageButtonsHTML = '';
+    if (totalPages > 1) {
+      pageButtonsHTML = Array.from({ length: totalPages }).map((_, i) => {
+        const pageNum = i + 1;
+        const isActive = pageNum === currentTablePage;
+        if (totalPages > 5 && pageNum !== 1 && pageNum !== totalPages && Math.abs(pageNum - currentTablePage) > 1) {
+          if (pageNum === 2 || pageNum === totalPages - 1) {
+            return `<span style="color: #9CA3AF; padding: 0 4px;">...</span>`;
+          }
+          return '';
+        }
+        return `
+          <button class="btn" onclick="changePage('${moduleKey}', ${pageNum})" style="height: 36px !important; width: 36px !important; padding: 0 !important; display: inline-flex !important; align-items: center !important; justify-content: center !important; font-size: 13px !important; border: 1px solid ${isActive ? '#FF6A00' : '#E5E7EB'} !important; border-radius: 6px !important; background: ${isActive ? '#FFF1E8' : '#FFFFFF'} !important; color: ${isActive ? '#FF6A00' : '#374151'} !important; font-weight: ${isActive ? '600' : '500'} !important; cursor: pointer; transition: all 0.2s ease;">${pageNum}</button>
+        `;
+      }).join('');
+    }
+
+    const startRecord = (currentTablePage - 1) * limit + 1;
+    const endRecord = Math.min(currentTablePage * limit, total);
+
     const paginationHTML = currentTableTotal ? `
-      <div class="pagination-container" style="display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; border-top: 1px solid var(--border-light);">
-        <div class="pagination-info" style="font-size:12px; color: var(--text-muted);">
-          Page <strong style="color: var(--text-primary);">${formatNumber(currentTablePage)}</strong> of <strong>${formatNumber(totalPages)}</strong> 
-          <span style="margin: 0 8px;">|</span> Total <strong>${formatNumber(total)}</strong> records
+      <div class="pagination-container" style="display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; border-top: 1px solid #E5E7EB; background: #FFFFFF;">
+        <div style="font-size:13px; font-weight: 500; color: #6B7280; font-family: 'Inter', sans-serif;">
+          Showing <strong style="color: #111827;">${startRecord}-${endRecord}</strong> of <strong style="color: #111827;">${total}</strong> records
         </div>
-        <div class="pagination-controls" style="display: flex; gap: 8px;">
-          <button class="btn btn-outline btn-sm" onclick="changePage('${moduleKey}', ${currentTablePage - 1})" ${currentTablePage <= 1 ? 'disabled' : ''}>${t('table.prev', 'Prev')}</button>
-          <button class="btn btn-outline btn-sm" onclick="changePage('${moduleKey}', ${currentTablePage + 1})" ${currentTablePage >= totalPages ? 'disabled' : ''}>${t('table.next', 'Next')}</button>
+        <div class="pagination-controls" style="display: flex; gap: 8px; align-items: center; height: 48px;">
+          <button class="btn" onclick="changePage('${moduleKey}', ${currentTablePage - 1})" ${currentTablePage <= 1 ? 'disabled' : ''} style="height: 36px !important; padding: 6px 12px !important; font-size: 13px !important; border: 1px solid #E5E7EB !important; border-radius: 6px !important; background: #FFFFFF !important; color: #374151 !important; font-weight: 500 !important; cursor: pointer; transition: all 0.2s ease;">${t('table.prev', 'Prev')}</button>
+          ${pageButtonsHTML}
+          <button class="btn" onclick="changePage('${moduleKey}', ${currentTablePage + 1})" ${currentTablePage >= totalPages ? 'disabled' : ''} style="height: 36px !important; padding: 6px 12px !important; font-size: 13px !important; border: 1px solid #E5E7EB !important; border-radius: 6px !important; background: #FFFFFF !important; color: #374151 !important; font-weight: 500 !important; cursor: pointer; transition: all 0.2s ease;">${t('table.next', 'Next')}</button>
         </div>
       </div>
     ` : '';
@@ -3134,21 +3155,46 @@ function applyAllFilters(moduleKey) {
   const pagControlsEl = document.querySelector(`#view-${moduleKey} .pagination-controls`);
   
   if (isGlobalFetch && currentData.length > limit) {
-     if (pagInfoEl) {
-        pagInfoEl.innerHTML = `Page <strong style="color: var(--text-primary);">${formatNumber(renderPage)}</strong> of <strong>${formatNumber(totalPages)}</strong> | Total <strong>${formatNumber(filteredData.length)}</strong> records`;
-     }
-     if (pagControlsEl) {
-        pagControlsEl.innerHTML = `
-          <button class="btn btn-outline btn-sm" onclick="changePage('${moduleKey}', ${renderPage - 1})" ${renderPage <= 1 ? 'disabled' : ''}>${t('table.prev', 'Prev')}</button>
-          <button class="btn btn-outline btn-sm" onclick="changePage('${moduleKey}', ${renderPage + 1})" ${renderPage >= totalPages ? 'disabled' : ''}>${t('table.next', 'Next')}</button>
-        `;
-        pagControlsEl.style.display = 'flex';
-     }
+      const startRecord = (renderPage - 1) * limit + 1;
+      const endRecord = Math.min(renderPage * limit, filteredData.length);
+      
+      if (pagInfoEl) {
+         pagInfoEl.innerHTML = `Showing <strong style="color: #111827;">${startRecord}-${endRecord}</strong> of <strong style="color: #111827;">${filteredData.length}</strong> records`;
+         pagInfoEl.style.fontSize = '13px';
+         pagInfoEl.style.fontWeight = '500';
+         pagInfoEl.style.color = '#6B7280';
+         pagInfoEl.style.fontFamily = "'Inter', sans-serif";
+      }
+      if (pagControlsEl) {
+         const pageButtonsHTML = Array.from({ length: totalPages }).map((_, i) => {
+           const pageNum = i + 1;
+           const isActive = pageNum === renderPage;
+           if (totalPages > 5 && pageNum !== 1 && pageNum !== totalPages && Math.abs(pageNum - renderPage) > 1) {
+             if (pageNum === 2 || pageNum === totalPages - 1) {
+               return `<span style="color: #9CA3AF; padding: 0 4px;">...</span>`;
+             }
+             return '';
+           }
+           return `
+             <button class="btn" onclick="changePage('${moduleKey}', ${pageNum})" style="height: 36px !important; width: 36px !important; padding: 0 !important; display: inline-flex !important; align-items: center !important; justify-content: center !important; font-size: 13px !important; border: 1px solid ${isActive ? '#FF6A00' : '#E5E7EB'} !important; border-radius: 6px !important; background: ${isActive ? '#FFF1E8' : '#FFFFFF'} !important; color: ${isActive ? '#FF6A00' : '#374151'} !important; font-weight: ${isActive ? '600' : '500'} !important; cursor: pointer; transition: all 0.2s ease;">${pageNum}</button>
+           `;
+         }).join('');
+
+         pagControlsEl.innerHTML = `
+           <button class="btn" onclick="changePage('${moduleKey}', ${renderPage - 1})" ${renderPage <= 1 ? 'disabled' : ''} style="height: 36px !important; padding: 6px 12px !important; font-size: 13px !important; border: 1px solid #E5E7EB !important; border-radius: 6px !important; background: #FFFFFF !important; color: #374151 !important; font-weight: 500 !important; cursor: pointer; transition: all 0.2s ease;">${t('table.prev', 'Prev')}</button>
+           ${pageButtonsHTML}
+           <button class="btn" onclick="changePage('${moduleKey}', ${renderPage + 1})" ${renderPage >= totalPages ? 'disabled' : ''} style="height: 36px !important; padding: 6px 12px !important; font-size: 13px !important; border: 1px solid #E5E7EB !important; border-radius: 6px !important; background: #FFFFFF !important; color: #374151 !important; font-weight: 500 !important; cursor: pointer; transition: all 0.2s ease;">${t('table.next', 'Next')}</button>
+         `;
+         pagControlsEl.style.display = 'flex';
+         pagControlsEl.style.alignItems = 'center';
+         pagControlsEl.style.height = '48px';
+         pagControlsEl.style.gap = '8px';
+      }
   } else if (!serverFilteredModules.includes(moduleKey) && Object.keys(dropdownFilters).length > 0) {
-     if (pagInfoEl) pagInfoEl.innerHTML = `Filtered <strong>${filteredData.length}</strong> of <strong>${currentData.length}</strong> records`;
-     if (pagControlsEl) pagControlsEl.style.display = 'none';
+      if (pagInfoEl) pagInfoEl.innerHTML = `Filtered <strong>${filteredData.length}</strong> of <strong>${currentData.length}</strong> records`;
+      if (pagControlsEl) pagControlsEl.style.display = 'none';
   } else {
-     if (pagControlsEl) pagControlsEl.style.display = 'flex';
+      if (pagControlsEl) pagControlsEl.style.display = 'flex';
   }
   
   // 3. Faceted Search: Update Status Cards dynamically
