@@ -16,13 +16,7 @@ const authLimiter = rateLimit({
   legacyHeaders: false,
   message: { error: 'Quá nhiều yêu cầu đăng nhập. Vui lòng thử lại sau 15 phút.' }
 });
-const devLoginLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  max: 10,
-  standardHeaders: true,
-  legacyHeaders: false,
-  message: { error: 'Quá nhiều yêu cầu. Vui lòng thử lại sau 15 phút.' }
-});
+
 
 // Middleware
 app.use(cors());
@@ -41,7 +35,7 @@ app.use(express.static(path.join(__dirname, '../public')));
 
 // Public API Routes — apply rate limiters to prevent brute-force
 app.use('/api/auth/login', authLimiter);
-app.use('/api/auth/dev-login', devLoginLimiter);
+
 app.use('/api/auth', require('./routes/auth'));
 
 // SSE Endpoint (Must be after auth if we want it protected, or before if public. Let's make it protected)
@@ -105,6 +99,13 @@ app.get('*', (req, res) => {
 
 // Initialize scheduled background jobs
 require('./cron');
+
+const pool = require('./db');
+pool.query(`
+  INSERT INTO action_rules (action_id, view_name, roles, description, display_name, display)
+  VALUES ('payment_change_mtr', 'payment', '[request.sr_owner],[request.policy_lead]', 'Thay đổi MTR transaction cho payment đã thanh toán.', 'Change MTR', true)
+  ON CONFLICT (action_id) DO NOTHING
+`).catch(err => console.error('Failed to seed action rule for payment_change_mtr:', err.message));
 
 app.listen(PORT, () => {
   console.log(`✅ CRC App Server running on http://localhost:${PORT}`);

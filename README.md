@@ -13,8 +13,8 @@ Supports multi-language (vi/en/km/zh/my), role-based permissions, request approv
 
 ### 1. Clone the repo
 ```bash
-(https://github.com/daitran-maker/Terax.git)
-cd terax
+git clone https://github.com/leeanh1002/rqc_mps.git
+cd rqc_mps
 ```
 
 ### 2. Configure environment

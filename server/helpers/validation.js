@@ -2,9 +2,11 @@ const { z } = require('zod');
 
 // Schema for Employee validation
 const employeeSchema = z.object({
-  email: z.string().email('Email không đúng định dạng').min(1, 'Email là bắt buộc'),
+  employee_id: z.string().optional().nullable(),
+  username: z.string().optional().nullable(),
+  email: z.string().optional().nullable(),
   full_name: z.string().min(1, 'Họ và tên là bắt buộc'),
-  independent_id: z.string().min(1, 'Mật khẩu (independent_id) là bắt buộc').optional().nullable(),
+  independent_id: z.string().optional().nullable(),
   phone: z.string().optional().nullable(),
   gen: z.string().optional().nullable(),
   position: z.string().optional().nullable(),
@@ -31,7 +33,7 @@ const employeeSchema = z.object({
 // Schema for Request validation
 const requestSchema = z.object({
   request_type: z.string().min(1, 'Process type là bắt buộc'),
-  requester: z.string().email('Email người yêu cầu không hợp lệ').min(1, 'Requester là bắt buộc'),
+  requester: z.string().min(1, 'Requester là bắt buộc'),
   company_id: z.string().min(1, 'My company là bắt buộc'),
   description: z.string().min(1, 'Description là bắt buộc'),
   tier_1_approval: z.string().optional().nullable(),
@@ -102,7 +104,7 @@ const serviceSchema = z.object({
 // Schema for Asset validation
 const assetSchema = z.object({
   asset_name: z.string().min(1, 'Asset name là bắt buộc'),
-  type: z.string().min(1, 'Type là bắt buộc'),
+  type: z.string().min(1, 'Type me là bắt buộc'),
   status: z.string().min(1, 'Asset status là bắt buộc'),
   qty: z.union([z.number(), z.string().min(1, 'Qty là bắt buộc')]),
   current_owner: z.string().min(1, 'Current owner là bắt buộc'),
@@ -127,20 +129,11 @@ const tableSchemas = {
   asset: assetSchema
 };
 
-/**
- * Validates request data against the Zod schema for a specific table
- * @param {string} tableName - The target database table name
- * @param {Object} data - The request payload
- * @param {boolean} isUpdate - Whether the operation is an update (optional field logic)
- * @returns {Object|null} - Returns an object of errors, or null if validation passes
- */
 function validateTableData(tableName, data, isUpdate = false) {
   const schema = tableSchemas[tableName];
-  if (!schema) return null; // No schema defined for this table, bypass validation
+  if (!schema) return null;
 
-  // For updates, we can make all fields optional so clients can send partial updates
   const activeSchema = isUpdate ? schema.partial() : schema;
-
   const result = activeSchema.safeParse(data);
   if (!result.success) {
     const errorMap = {};

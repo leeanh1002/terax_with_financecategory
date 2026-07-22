@@ -89,9 +89,11 @@ const MODULES = {
     label: 'Employees',
     subtitle: 'Manage employee records',
     endpoint: '/employees',
-    pk: 'email',
+    pk: 'employee_id',
     icon: '💼',
     columns: [
+      { key: 'employee_id', label: 'Employee ID' },
+      { key: 'username', label: 'Username' },
       { key: 'full_name', label: 'Full Name' },
       { key: 'email', label: 'Email' },
       { key: 'gen', label: 'Gender' },
@@ -101,7 +103,7 @@ const MODULES = {
       { key: 'role', label: 'Role' },
       { key: 'status', label: 'Status' },
       { key: 'location_base', label: 'Location Base' },
-      { key: 'direct_manager', label: 'Direct Manager', optionsFrom: 'employee', optionValue: 'email', optionLabel: 'full_name' },
+      { key: 'direct_manager', label: 'Direct Manager', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name' },
       { key: 'start_date', label: 'Start Date' },
       { key: 'end_date', label: 'End Date' },
       { key: 'contract_type', label: 'Contract Type' },
@@ -116,6 +118,10 @@ const MODULES = {
       { key: 'sow', label: 'SOW' }
     ],
     fields: [
+      { section: 'account & login credentials' },
+      { key: 'employee_id', label: 'EMPLOYEE ID', type: 'text', createReadonly: true, editReadonly: true, placeholder: 'Auto-generated' },
+      { key: 'username', label: 'USERNAME', type: 'text', placeholder: 'username (e.g. john.doe)' },
+      { key: 'password', label: 'PASSWORD', type: 'password', placeholder: 'Set password for account' },
       { section: 'basic information' },
       { key: 'full_name', label: 'FULL NAME', type: 'text' },
       { key: 'gen', label: 'GEN', type: 'radio', options: ['Male', 'Female', 'Other'] },
@@ -130,7 +136,7 @@ const MODULES = {
       { key: 'position', label: 'POSITION', type: 'datalist' },
       { key: 'employee_level', label: 'EMPLOYEE LEVEL', type: 'datalist' },
       { key: 'department_id', label: 'DEPARMENT', type: 'select', optionsFrom: 'department', optionValue: 'department_id', optionLabel: 'department_name' },
-      { key: 'direct_manager', label: 'DIRECT MANAGER', type: 'select', optionsFrom: 'employee', optionValue: 'email', optionLabel: 'full_name' },
+      { key: 'direct_manager', label: 'DIRECT MANAGER', type: 'select', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name' },
       { key: 'contract_type', label: 'CONTACT TYPE', type: 'datalist' },
       { key: 'status', label: 'STATUS', type: 'segmented', options: ['Active', 'Inactive'], defaultValue: 'Active' },
       { key: 'role', label: 'ROLE TYPE', type: 'datalist' },
@@ -144,10 +150,12 @@ const MODULES = {
       { key: 'bank_account', label: 'BANK ACCOUNT', type: 'datalist' },
       { key: 'bank_name', label: 'BANK NAME', type: 'datalist' },
       { key: 'bank_city', label: 'BANK CITY', type: 'datalist' },
-      { key: 'avatar', label: 'Avatar', type: 'file', accept: '.png', full: true },
-      { key: 'independent_id', label: 'ID', hidden: true }
+      { key: 'avatar', label: 'Avatar', type: 'file', accept: '.png', full: true }
     ],
     detailFields: [
+      { section: 'account & login credentials' },
+      { key: 'employee_id', label: 'EMPLOYEE ID' },
+      { key: 'username', label: 'USERNAME' },
       { section: 'basic information' },
       { key: 'start_date', label: 'START DATE' },
       { key: 'gen', label: 'GEN' },
@@ -636,7 +644,7 @@ const MODULES = {
       { key: 'bank_info', label: 'BANK INFO', type: 'textarea', full: true },
       { key: 'request', label: 'REQUEST', type: 'select', optionsFrom: 'request', optionValue: 'request_id', optionLabel: 'description', hidden: true },
       { key: 'payment_request', label: 'PAYMENT REQUEST', type: 'select', optionsFrom: 'request', optionValue: 'request_id', optionLabel: 'description', hidden: true },
-      { key: 'transaction_id', label: 'MONEY TRANSACTION', type: 'select', optionsFrom: 'mtr', optionValue: 'transaction_id', optionLabel: 'transaction_id', hidden: true }
+      { key: 'transaction_id', label: 'MONEY TRANSACTION', type: 'select', optionsFrom: 'mtr', optionValue: 'transaction_id', optionLabel: 'description', hidden: true }
     ],
     detailFields: [
       { section: 'payment summary' },

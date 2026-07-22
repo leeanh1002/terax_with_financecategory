@@ -186,6 +186,35 @@ const ACTION_LOGIC = {
       return false;
     }
   },
+  'payment_change_mtr': {
+    label: 'Change MTR', color: 'var(--accent)',
+    icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle;"><path d="M17 3a2.82 2.82 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/><path d="m15 5 4 4"/></svg>`,
+    when: async (r, u) => {
+      if (!r.transaction_id && (!r.payment_status || r.payment_status.toLowerCase() !== 'paid')) return false;
+      if (!u) return false;
+      if (u.role && u.role.toUpperCase() === 'SUPER ADMIN') return true;
+      try {
+        const accRes = await pool.query(
+          `SELECT finance_control, transaction_managed_by FROM account WHERE company_entity = $1`,
+          [r.my_company]
+        );
+        const uEmailNormalized = normalizeEmail(u.email);
+        for (const row of accRes.rows) {
+          if (row.finance_control) {
+            const controls = row.finance_control.split(',').map(s => normalizeEmail(s.trim()));
+            if (controls.includes(uEmailNormalized)) return true;
+          }
+          if (row.transaction_managed_by) {
+            const managers = row.transaction_managed_by.split(',').map(s => normalizeEmail(s.trim()));
+            if (managers.includes(uEmailNormalized)) return true;
+          }
+        }
+      } catch (err) {
+        console.error('Error checking account access for payment_change_mtr:', err);
+      }
+      return false;
+    }
+  },
   'payment_ready': {
     label: 'Ready for Payment', color: 'var(--accent)',
     icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle;"><path d="M20 12V8H6a2 2 0 0 1-2-2c0-1.1.9-2 2-2h12v4"/><path d="M4 6v12a2 2 0 0 0 2 2h14v-4"/><path d="M18 12a2 2 0 0 0-2 2c0 1.1.9 2 2 2h4v-4h-4z"/><circle cx="12" cy="12" r="1"/></svg>`,
@@ -342,9 +371,9 @@ router.get('/:tableName/:recordId', async (req, res) => {
         }
       }
 
-      // --- CUSTOM ACCOUNT FINANCE_CONTROL CHECK FOR PAYMENT PAID ---
-      // payment_paid hiện với mọi status (trừ Paid), chỉ cho người quản lý account
-      if (!hasAccess && tableName === 'payment' && actionId === 'payment_paid') {
+      // --- CUSTOM ACCOUNT FINANCE_CONTROL CHECK FOR PAYMENT PAID & CHANGE MTR ---
+      // payment_paid & payment_change_mtr hiện với mọi status, chỉ cho người quản lý account
+      if (!hasAccess && tableName === 'payment' && (actionId === 'payment_paid' || actionId === 'payment_change_mtr')) {
         try {
           const accRes = await pool.query(
             `SELECT finance_control, transaction_managed_by FROM account WHERE company_entity = $1`,
@@ -1017,6 +1046,62 @@ router.post('/execute', async (req, res) => {
 
       await client.query(
         `UPDATE payment SET payment_status = 'Paid', transaction_id = $2, payment_date = $3 WHERE payment_id = $1`,
+        [record_id, transaction_id, finalPaymentDate]
+      );
+    } else if (action_id === 'payment_change_mtr') {
+      const { transaction_id, payment_date } = req.body.data || {};
+      if (!transaction_id) throw new Error("Vui lòng chọn MTR Transaction");
+
+      const isSuperAdmin = user.role && user.role.toUpperCase() === 'SUPER ADMIN';
+      if (!isSuperAdmin) {
+        const checkRes = await client.query(
+          `SELECT a.finance_control, a.transaction_managed_by 
+           FROM mtr m
+           JOIN account a ON m.account = a.account_id
+           WHERE m.transaction_id = $1`,
+          [transaction_id]
+        );
+        if (checkRes.rows.length === 0) {
+          throw new Error("MTR Transaction không hợp lệ hoặc không tồn tại.");
+        }
+        const row = checkRes.rows[0];
+        const userEmailNormalized = normalizeEmail(user.email);
+        let hasAccess = false;
+
+        if (row.finance_control && userEmailNormalized) {
+          const controls = row.finance_control.split(',').map(s => normalizeEmail(s.trim()));
+          if (controls.includes(userEmailNormalized)) {
+            hasAccess = true;
+          }
+        }
+
+        if (row.transaction_managed_by && userEmailNormalized) {
+          const managers = row.transaction_managed_by.split(',').map(s => normalizeEmail(s.trim()));
+          if (managers.includes(userEmailNormalized)) {
+            hasAccess = true;
+          }
+        }
+
+        if (!hasAccess) {
+          throw new Error("Bạn không có quyền sử dụng MTR Transaction thuộc tài khoản này.");
+        }
+      }
+
+      let finalPaymentDate = payment_date || null;
+      try {
+        const mtrRes = await client.query(
+          `SELECT transaction_date FROM mtr WHERE transaction_id = $1`,
+          [transaction_id]
+        );
+        if (mtrRes.rows.length > 0 && mtrRes.rows[0].transaction_date) {
+          finalPaymentDate = mtrRes.rows[0].transaction_date;
+        }
+      } catch (mtrErr) {
+        console.error('[payment_change_mtr] Error fetching MTR transaction_date:', mtrErr);
+      }
+
+      await client.query(
+        `UPDATE payment SET transaction_id = $2, payment_date = $3 WHERE payment_id = $1`,
         [record_id, transaction_id, finalPaymentDate]
       );
     } else if (action_id === 'payment_ready') {

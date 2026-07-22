@@ -14,6 +14,22 @@ function debounce(func, wait) {
 }
 
 // --- Authentication Check ---
+if (window.location.hash.includes('token=')) {
+  const hashParams = new URLSearchParams(window.location.hash.substring(1));
+  const token = hashParams.get('token');
+  if (token) {
+    localStorage.setItem('crc_token', token);
+    const userParam = hashParams.get('user');
+    if (userParam) {
+      try {
+        localStorage.setItem('crc_user', decodeURIComponent(userParam));
+      } catch (e) {}
+    }
+    // Clean the hash from the URL to keep it clean
+    window.history.replaceState(null, null, window.location.pathname + window.location.search);
+  }
+}
+
 if (!localStorage.getItem('crc_token')) {
   window.location.href = '/login.html';
 }
@@ -1293,7 +1309,8 @@ function handleHashChange() {
       window.appNavHistory = [hash];
       document.querySelectorAll('.main > .content, .main > [id^="pane-"]').forEach(p => {
          const pHash = p.dataset.hash || p.id.replace('pane-', '').replace(/-/, '/');
-         if (pHash.split('&')[0] !== pathForCheck) p.remove();
+         const isDetailPane = pHash.split('/')[1] !== undefined;
+         if (pHash.split('&')[0] !== pathForCheck && !isDetailPane) p.remove();
       });
   }
 
@@ -3933,7 +3950,7 @@ function showRatingModal(title) {
 // Modal chọn MTR + payment_date cho action Paid
 // mtrOptions: [{value, label, transaction_date}]
 // currentRecord: payment record hiện tại
-function showPaymentPaidModal(mtrOptions, currentRecord) {
+function showPaymentPaidModal(mtrOptions, currentRecord, isChangeMtr = false) {
   return new Promise((resolve) => {
     const today = new Date().toISOString().slice(0, 10);
     const defaultDate = (currentRecord && currentRecord.payment_date)
@@ -3948,15 +3965,19 @@ function showPaymentPaidModal(mtrOptions, currentRecord) {
     const existingModal = document.getElementById('payment-paid-modal');
     if (existingModal) existingModal.remove();
 
+    const titleText = isChangeMtr ? 'Change MTR Transaction' : 'Mark as Paid';
+    const descText = isChangeMtr ? 'Select a different MTR transaction and confirm date' : 'Select MTR transaction and confirm payment date';
+    const confirmText = isChangeMtr ? 'Confirm Change' : 'Confirm Paid';
+
     const modal = document.createElement('div');
     modal.id = 'payment-paid-modal';
     modal.className = 'modal-overlay open';
     modal.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.4);display:flex;align-items:center;justify-content:center;z-index:9999;';
     modal.innerHTML = `
-      <div style="background:#fff;border-radius:12px;padding:28px;width:520px;max-width:95vw;box-shadow:0 20px 60px rgba(0,0,0,0.2);display:flex;flex-direction:column;gap:20px;">
+      <div style="background:#fff;border-radius:12px;padding:28px;width:960px;max-width:95vw;box-shadow:0 20px 60px rgba(0,0,0,0.2);display:flex;flex-direction:column;gap:20px;">
         <div style="display:flex;flex-direction:column;border-bottom:1px solid #E5E7EB;padding-bottom:16px;">
-          <h3 style="margin:0;font-size:16px;font-weight:700;color:#111827;">Mark as Paid</h3>
-          <p style="margin:4px 0 0;font-size:12px;color:#6B7280;">Select MTR transaction and confirm payment date</p>
+          <h3 style="margin:0;font-size:16px;font-weight:700;color:#111827;">${titleText}</h3>
+          <p style="margin:4px 0 0;font-size:12px;color:#6B7280;">${descText}</p>
         </div>
         <div style="display:flex;flex-direction:column;gap:16px;">
           <div>
@@ -3975,7 +3996,7 @@ function showPaymentPaidModal(mtrOptions, currentRecord) {
         </div>
         <div style="display:flex;gap:8px;justify-content:flex-end;border-top:1px solid #E5E7EB;padding-top:16px;">
           <button id="ppm-cancel" style="padding:8px 18px;border:1px solid #D1D5DB;background:#fff;color:#374151;border-radius:6px;font-size:13px;font-weight:600;cursor:pointer;font-family:inherit;">Cancel</button>
-          <button id="ppm-confirm" style="padding:8px 18px;background:var(--accent-green,#10B981);color:#fff;border:none;border-radius:6px;font-size:13px;font-weight:600;cursor:pointer;font-family:inherit;" ${mtrOptions.length === 0 ? 'disabled style="opacity:0.5;cursor:not-allowed;"' : ''}>Confirm Paid</button>
+          <button id="ppm-confirm" style="padding:8px 18px;background:var(--accent-green,#10B981);color:#fff;border:none;border-radius:6px;font-size:13px;font-weight:600;cursor:pointer;font-family:inherit;" ${mtrOptions.length === 0 ? 'disabled style="opacity:0.5;cursor:not-allowed;"' : ''}>${confirmText}</button>
         </div>
       </div>
     `;
@@ -4143,7 +4164,7 @@ window.executeAction = async function(actionId, moduleKey, pkVal) {
     const pStatus = await showCustomPrompt("Re-update Process Status", "Please enter new process status:", "", "", fieldConfig);
     if (!pStatus) return;
     extraData.process_status = pStatus;
-  } else if (actionId === 'payment_paid') {
+  } else if (actionId === 'payment_paid' || actionId === 'payment_change_mtr') {
     // Lấy danh sách MTR thuộc account của payment này
     let mtrList = [];
     try {
@@ -4158,13 +4179,13 @@ window.executeAction = async function(actionId, moduleKey, pkVal) {
       const accName = m.account_name || m.account || '';
       return {
         value: m.transaction_id,
-        label: `${accName} | ${m.transaction_id} | ${m.transaction_type || ''} | ${formatNumber(m.amount) || ''} ${m.currency || ''} | ${m.transaction_date ? m.transaction_date.slice(0, 10) : 'No date'}`,
+        label: `${accName} | ${m.description || m.transaction_id} | ${m.transaction_type || ''} | ${formatNumber(m.amount) || ''} ${m.currency || ''} | ${m.transaction_date ? m.transaction_date.slice(0, 10) : 'No date'}`,
         transaction_date: m.transaction_date
       };
     });
 
     // Hiện modal chọn MTR + payment_date
-    const result = await showPaymentPaidModal(mtrOptions, currentRecord);
+    const result = await showPaymentPaidModal(mtrOptions, currentRecord, actionId === 'payment_change_mtr');
     if (!result) return; // User cancelled
 
     extraData.transaction_id = result.transaction_id;
@@ -6688,6 +6709,14 @@ async function renderFieldHTML(moduleKey, field, record) {
 
   if (record && record[field.key] !== null && record[field.key] !== undefined) {
     val = parseBufferVal(record[field.key]);
+    if (field.type === 'date' && val) {
+      try {
+        const d = new Date(val);
+        if (!isNaN(d.getTime())) {
+          val = d.toISOString().slice(0, 10);
+        }
+      } catch(e) {}
+    }
   } else if (!isEdit && field.defaultValue !== undefined) {
     val = typeof field.defaultValue === 'function' ? field.defaultValue() : field.defaultValue;
   }
@@ -9241,6 +9270,10 @@ window.duplicateRecord = async function(moduleKey, pkVal) {
     initialData.payment_status = 'Draft';
     delete initialData.transaction_id;
     delete initialData.payment_date;
+    delete initialData.due_date;
+    delete initialData.value;
+    delete initialData.value_in_vnd;
+    delete initialData.exchange_rate;
   }
 
   const resolvedAddKey = ['my_request', 'my_approval', 'my_task', 'my_team'].includes(moduleKey) ? 'request' : moduleKey;
@@ -9842,7 +9875,7 @@ function applyDashboardFilters(viewKey) {
 
     const fy = r._cache?.fy || getFiscalYear(r.sr_submitted_date || r.created_date);
     const sr_status = r.sr_status || 'Unknown';
-    const process_status = r.process_status || 'N/A';
+    const process_status = r.process_status || 'Unknown';
     const approval_status = r._cache?.approvalStatus || getApprovalStatusForUser(r);
     const sr_owner = r._cache?.srOwnerName || resolveEmployeeName(r.sr_owner) || 'Unknown';
     const isRated = (r.rating && typeof r.rating === 'object' && r.rating.point !== undefined && r.rating.point !== null);
@@ -9851,15 +9884,27 @@ function applyDashboardFilters(viewKey) {
     for (const [filterKey, filterValues] of Object.entries(dashboardFilters)) {
       if (filterValues.size === 0) continue;
 
-      let cardValue = '';
-      if (filterKey === 'fy') cardValue = fy;
-      else if (filterKey === 'sr_status') cardValue = sr_status;
-      else if (filterKey === 'process_status') cardValue = process_status;
-      else if (filterKey === 'approval_status') cardValue = approval_status;
-      else if (filterKey === 'sr_owner') cardValue = sr_owner;
-      else if (filterKey === 'rating_status') cardValue = rating_status;
+      if (filterKey === 'sr_owner') {
+        let owners = [];
+        if (Array.isArray(r.sr_owner)) {
+          owners = r.sr_owner;
+        } else if (typeof r.sr_owner === 'string') {
+          owners = r.sr_owner.split(',').map(s => s.trim().replace(/^\[|\]$/g, '')).filter(Boolean);
+        }
+        const ownerNames = owners.map(email => resolveEmployeeName(email) || email || 'Unknown');
+        if (owners.length === 0) ownerNames.push('Unknown');
+        const hasMatch = ownerNames.some(name => filterValues.has(name));
+        if (!hasMatch) return false;
+      } else {
+        let cardValue = '';
+        if (filterKey === 'fy') cardValue = fy;
+        else if (filterKey === 'sr_status') cardValue = sr_status;
+        else if (filterKey === 'process_status') cardValue = process_status;
+        else if (filterKey === 'approval_status') cardValue = approval_status;
+        else if (filterKey === 'rating_status') cardValue = rating_status;
 
-      if (!filterValues.has(cardValue)) return false;
+        if (!filterValues.has(cardValue)) return false;
+      }
     }
     return true;
   });
@@ -11192,6 +11237,40 @@ window.handlePaymentCompanyChange = async function() {
     }
   } catch (err) {
     console.warn('Error in handlePaymentCompanyChange:', err);
+  }
+};
+
+window.openChangePasswordModal = function() {
+  const form = document.getElementById('change-password-form');
+  if (form) form.reset();
+  const errorMsg = document.getElementById('cp-error-msg');
+  if (errorMsg) {
+    errorMsg.style.display = 'none';
+    errorMsg.textContent = '';
+  }
+  openModal('change-password-modal');
+};
+
+window.submitChangePassword = async function(event) {
+  event.preventDefault();
+  const oldPassword = document.getElementById('cp-old-password').value;
+  const newPassword = document.getElementById('cp-new-password').value;
+  const confirmPassword = document.getElementById('cp-confirm-password').value;
+  const errorMsg = document.getElementById('cp-error-msg');
+  
+  if (newPassword !== confirmPassword) {
+    errorMsg.textContent = (typeof t === 'function' ? t('toast.passwords_do_not_match', 'Mật khẩu mới không trùng khớp!') : 'Mật khẩu mới không trùng khớp!');
+    errorMsg.style.display = 'block';
+    return;
+  }
+  
+  try {
+    const res = await apiPost('/auth/change-password', { oldPassword, newPassword });
+    closeModal('change-password-modal');
+    showToast(res.message || 'Đổi mật khẩu thành công!', 'success');
+  } catch (err) {
+    errorMsg.textContent = err.message || 'Có lỗi xảy ra.';
+    errorMsg.style.display = 'block';
   }
 };
 
