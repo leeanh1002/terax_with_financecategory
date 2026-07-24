@@ -4,7 +4,7 @@ This document outlines the core architecture, established patterns, and strict g
 
 ## 1. Security & Authentication (MANDATORY)
 
-- **No Plain-Text Passwords**: The `independent_id` (which acts as a password) MUST always be hashed using `bcryptjs` before being stored or compared. Never query the database using the raw `independent_id`. Use `bcrypt.compare` in `auth.js`.
+- **No Plain-Text Passwords**: The `password` MUST always be hashed using `bcryptjs` before being stored or compared. Never query the database using the raw `password`. Use `bcrypt.compare` in `auth.js`.
 - **JWT Secrets**: `process.env.JWT_SECRET` is required. The application must crash (`throw new Error` or `process.exit(1)`) if this environment variable is missing. Do not use hardcoded fallback secrets like `'super_secret'`.
 - **XSS Prevention**: When rendering data to the DOM in Vanilla JS (`app.js`), ALL dynamic strings MUST be escaped using the `escapeHTML(str)` utility function. Never concatenate raw data directly into HTML strings.
 

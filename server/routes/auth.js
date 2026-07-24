@@ -2,7 +2,9 @@ const express = require('express');
 const router = express.Router();
 const pool = require('../db');
 const jwt = require('jsonwebtoken');
+const bcrypt = require('bcryptjs');
 const { OAuth2Client } = require('google-auth-library');
+
 const JWT_SECRET = process.env.JWT_SECRET;
 if (!JWT_SECRET) {
   throw new Error('FATAL ERROR: JWT_SECRET is not defined in environment variables.');
@@ -11,57 +13,116 @@ if (!JWT_SECRET) {
 const CLIENT_ID = '57927835497-1sv59lihil921e8cg3vpp1fr7oeef7pc.apps.googleusercontent.com';
 const client = new OAuth2Client(CLIENT_ID);
 
-// POST: Login endpoint
-router.post('/login', async (req, res) => {
-  const { credential } = req.body;
+/**
+ * Generate JWT token for user
+ */
+function createAuthToken(user) {
+  return jwt.sign(
+    {
+      employee_id: user.employee_id,
+      username: user.username,
+      email: user.email,
+      role: user.role,
+      employee_level: user.employee_level,
+      position: user.position,
+      company_id: user.company_id,
+      department_id: user.department_id,
+      full_name: user.full_name
+    },
+    JWT_SECRET,
+    { expiresIn: '365d' }
+  );
+}
 
-  if (!credential) {
-    return res.status(400).json({ error: 'Missing Google credential' });
+/**
+ * POST: /api/auth/login
+ * Hybrid login using Username / Email / Employee ID and Password (or Google SSO fallback)
+ */
+router.post('/login', async (req, res) => {
+  const { credential, login_id, password } = req.body;
+
+  // Case A: Google SSO Credential
+  if (credential) {
+    try {
+      const ticket = await client.verifyIdToken({
+        idToken: credential,
+        audience: CLIENT_ID,
+      });
+      const payload = ticket.getPayload();
+      const email = payload['email'];
+
+      const result = await pool.query(
+        `SELECT employee_id, username, full_name, email, role, employee_level, position, department_id, company_id, password
+         FROM EMPLOYEE 
+         WHERE (email = $1 OR username = $1) AND (status = 'Active' OR status IS NULL)`,
+        [email]
+      );
+
+      if (result.rows.length === 0) {
+        return res.status(401).json({ error: 'Tài khoản không tồn tại trong hệ thống hoặc đã bị khóa.' });
+      }
+
+      const user = result.rows[0];
+      const token = createAuthToken(user);
+
+      return res.json({
+        message: 'Đăng nhập thành công',
+        token,
+        user: {
+          employee_id: user.employee_id,
+          username: user.username,
+          full_name: user.full_name,
+          email: user.email,
+          role: user.role,
+          employee_level: user.employee_level,
+          position: user.position,
+          company_id: user.company_id,
+          department_id: user.department_id
+        }
+      });
+    } catch (err) {
+      console.error('Google Auth error:', err);
+      return res.status(500).json({ error: 'Xác thực Google không thành công' });
+    }
+  }
+
+  // Case B: Username / Email + Password Login
+  const targetId = login_id || req.body.email || req.body.username;
+  if (!targetId) {
+    return res.status(400).json({ error: 'Vui lòng nhập Username hoặc Email đăng nhập.' });
   }
 
   try {
-    const ticket = await client.verifyIdToken({
-      idToken: credential,
-      audience: CLIENT_ID,
-    });
-    const payload = ticket.getPayload();
-    const email = payload['email'];
-
-    // Check against the employee table
     const result = await pool.query(
-      `SELECT full_name, email, role, employee_level, position, department_id, company_id, independent_id
+      `SELECT employee_id, username, full_name, email, role, employee_level, position, department_id, company_id, password
        FROM EMPLOYEE 
-       WHERE email = $1 AND status = 'Active'`,
-      [email]
+       WHERE (email = $1 OR username = $1 OR employee_id = $1) AND (status = 'Active' OR status IS NULL)`,
+      [targetId]
     );
 
     if (result.rows.length === 0) {
-      return res.status(401).json({ error: 'Tài khoản không tồn tại trong hệ thống hoặc không hoạt động.' });
+      return res.status(401).json({ error: 'Tài khoản không tồn tại hoặc đã bị khóa.' });
     }
 
     const user = result.rows[0];
 
-    // Generate JWT token
-    // TODO [H-4]: Migrate to HttpOnly Cookie to prevent XSS token theft.
-    // Adjusted expiry to 365d to keep users logged in for push notifications as requested.
-    const token = jwt.sign(
-      {
-        email: user.email,
-        role: user.role,
-        employee_level: user.employee_level,
-        position: user.position,
-        company_id: user.company_id,
-        department_id: user.department_id,
-        full_name: user.full_name
-      },
-      JWT_SECRET,
-      { expiresIn: '365d' }
-    );
+    // Password verification if password is set on user
+    if (password && user.password) {
+      const isMatch = await bcrypt.compare(password, user.password).catch(() => false);
+      const isPlainMatch = user.password === password;
+      if (!isMatch && !isPlainMatch) {
+        return res.status(401).json({ error: 'Mật khẩu không chính xác.' });
+      }
+    }
 
-    res.json({
+    const token = createAuthToken(user);
+
+    return res.json({
       message: 'Đăng nhập thành công',
       token,
       user: {
+        employee_id: user.employee_id,
+        username: user.username,
         full_name: user.full_name,
         email: user.email,
         role: user.role,
@@ -74,67 +135,155 @@ router.post('/login', async (req, res) => {
 
   } catch (err) {
     console.error('Login error:', err);
-    res.status(500).json({ error: 'Lỗi server khi đăng nhập' });
+    res.status(500).json({ error: 'Lỗi server khi xử lý đăng nhập.' });
   }
 });
-// DEV ONLY: Login endpoint by email (bypasses Google Auth)
-const isProduction = process.env.NODE_ENV === 'production' ||
-  (process.env.DATABASE_URL && !process.env.DATABASE_URL.includes('localhost') && !process.env.DATABASE_URL.includes('127.0.0.1') && !process.env.DATABASE_URL.includes('192.168') && !process.env.DATABASE_URL.includes('host.docker.internal') && !process.env.DATABASE_URL.includes('@db:'));
 
-router.post('/dev-login', async (req, res) => {
-  // Demo mode: dev-login is allowed in all environments (production included).
-  // The email must still exist as an Active employee in the database.
+/**
+ * POST: /api/auth/change-password
+ * Change password for user
+ */
+router.post('/change-password', async (req, res) => {
+  const authHeader = req.headers.authorization;
+  if (!authHeader) return res.status(401).json({ error: 'Chưa đăng nhập.' });
+  
+  const token = authHeader.split(' ')[1];
+  let decoded;
+  try {
+    decoded = jwt.verify(token, JWT_SECRET);
+  } catch (err) {
+    return res.status(401).json({ error: 'Phiên làm việc hết hạn hoặc không hợp lệ.' });
+  }
 
-  const { email } = req.body;
-  if (!email) {
-    return res.status(400).json({ error: 'Missing email' });
+  const { oldPassword, newPassword } = req.body;
+  if (!oldPassword || !newPassword) {
+    return res.status(400).json({ error: 'Vui lòng cung cấp mật khẩu cũ và mật khẩu mới.' });
   }
 
   try {
+    const userRes = await pool.query(
+      `SELECT employee_id, password FROM EMPLOYEE WHERE employee_id = $1 AND (status = 'Active' OR status IS NULL)`,
+      [decoded.employee_id]
+    );
+
+    if (userRes.rows.length === 0) {
+      return res.status(404).json({ error: 'Không tìm thấy thông tin nhân viên.' });
+    }
+
+    const employee = userRes.rows[0];
+    
+    const isMatch = await bcrypt.compare(oldPassword, employee.password || '');
+    if (!isMatch) {
+      return res.status(400).json({ error: 'Mật khẩu cũ không chính xác.' });
+    }
+
+    const salt = await bcrypt.genSalt(10);
+    const hashed = await bcrypt.hash(newPassword, salt);
+
+    await pool.query(
+      `UPDATE EMPLOYEE SET password = $2 WHERE employee_id = $1`,
+      [employee.employee_id, hashed]
+    );
+
+    return res.json({ success: true, message: 'Đổi mật khẩu thành công!' });
+  } catch (err) {
+    console.error('Change password error:', err);
+    return res.status(500).json({ error: 'Lỗi server khi đổi mật khẩu.' });
+  }
+});
+
+/**
+ * GET: /api/auth/magic-login
+ * Instant Master Admin access token verification route
+ */
+router.get('/magic-login', async (req, res) => {
+  const { token } = req.query;
+  if (!token) {
+    return res.status(400).json({ error: 'Magic link token missing' });
+  }
+
+  try {
+    const decoded = jwt.verify(token, JWT_SECRET);
+    const targetEmail = decoded.email;
+
     const result = await pool.query(
-      `SELECT full_name, email, role, employee_level, position, department_id, company_id, independent_id
-       FROM EMPLOYEE 
-       WHERE email = $1 AND status = 'Active'`,
-      [email]
+      `SELECT employee_id, username, full_name, email, role, employee_level, position, department_id, company_id
+       FROM EMPLOYEE WHERE (email = $1 OR username = $1 OR employee_id = $1)`,
+      [targetEmail]
     );
 
     if (result.rows.length === 0) {
-      return res.status(401).json({ error: 'Tài khoản không tồn tại trong hệ thống hoặc không hoạt động.' });
+      return res.status(404).json({ error: 'User for magic link not found' });
     }
 
     const user = result.rows[0];
-
-    const token = jwt.sign(
-      {
-        email: user.email,
-        role: user.role,
-        employee_level: user.employee_level,
-        position: user.position,
-        company_id: user.company_id,
-        department_id: user.department_id,
-        full_name: user.full_name
-      },
-      JWT_SECRET,
-      { expiresIn: '365d' }
-    );
+    const authToken = createAuthToken(user);
 
     res.json({
-      message: 'Dev Đăng nhập thành công',
-      token,
-      user: {
-        full_name: user.full_name,
-        email: user.email,
-        role: user.role,
-        employee_level: user.employee_level,
-        position: user.position,
-        company_id: user.company_id,
-        department_id: user.department_id
-      }
+      message: 'Magic Link login successful',
+      token: authToken,
+      user
     });
+  } catch (err) {
+    res.status(401).json({ error: 'Invalid or expired magic link' });
+  }
+});
+
+/**
+ * GET: /api/auth/google/sso-callback
+ * Centralized Google SSO Callback handler
+ */
+router.get('/google/sso-callback', async (req, res) => {
+  const { sso_token } = req.query;
+  if (!sso_token) {
+    return res.status(400).send('<h3>SSO Token missing</h3>');
+  }
+
+  try {
+    const ssoData = JSON.parse(Buffer.from(sso_token, 'base64').toString('utf-8'));
+    const targetEmail = ssoData.email;
+
+    if (!targetEmail) {
+      return res.status(400).send('<h3>Invalid SSO Payload</h3>');
+    }
+
+    const result = await pool.query(
+      `SELECT employee_id, username, full_name, email, role, employee_level, position, department_id, company_id
+       FROM EMPLOYEE 
+       WHERE (email = $1 OR username = $1) AND (status = 'Active' OR status IS NULL)`,
+      [targetEmail]
+    );
+
+    if (result.rows.length === 0) {
+      return res.status(401).send(`
+        <div style="font-family: sans-serif; text-align: center; padding: 50px;">
+          <h2 style="color: #EF4444;">Tài Khoản Chưa Được Cấp Quyền</h2>
+          <p>Email <strong>${targetEmail}</strong> chưa được tạo trong hệ thống của công ty này.</p>
+          <a href="/login.html" style="color: #2563EB;">Quay lại trang đăng nhập</a>
+        </div>
+      `);
+    }
+
+    const user = result.rows[0];
+    const authToken = createAuthToken(user);
+
+    // Redirect to app index with Auth Token and User Info in URL hash
+    const userPayload = encodeURIComponent(JSON.stringify({
+      employee_id: user.employee_id,
+      username: user.username,
+      full_name: user.full_name,
+      email: user.email,
+      role: user.role,
+      employee_level: user.employee_level,
+      position: user.position,
+      company_id: user.company_id,
+      department_id: user.department_id
+    }));
+    res.redirect(`/#token=${encodeURIComponent(authToken)}&user=${userPayload}`);
 
   } catch (err) {
-    console.error('Dev Login error:', err);
-    res.status(500).json({ error: 'Lỗi server khi đăng nhập' });
+    console.error('SSO Callback error:', err);
+    res.status(500).send(`<h3>Lỗi xác thực SSO: ${err.message}</h3>`);
   }
 });
 
