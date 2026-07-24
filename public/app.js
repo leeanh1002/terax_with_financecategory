@@ -14,6 +14,22 @@ function debounce(func, wait) {
 }
 
 // --- Authentication Check ---
+if (window.location.hash.includes('token=')) {
+  const hashParams = new URLSearchParams(window.location.hash.substring(1));
+  const token = hashParams.get('token');
+  if (token) {
+    localStorage.setItem('crc_token', token);
+    const userParam = hashParams.get('user');
+    if (userParam) {
+      try {
+        localStorage.setItem('crc_user', decodeURIComponent(userParam));
+      } catch (e) {}
+    }
+    // Clean the hash from the URL to keep it clean
+    window.history.replaceState(null, null, window.location.pathname + window.location.search);
+  }
+}
+
 if (!localStorage.getItem('crc_token')) {
   window.location.href = '/login.html';
 }
@@ -202,10 +218,12 @@ async function apiFetch(endpoint, method = 'GET', body = null) {
 
   if (isJson) {
     if (res.status === 403) {
-      throw new Error(json.error || 'Access denied (403)');
+      const msg = json.error_code ? (typeof t === 'function' ? t(json.error_code, json.error) : json.error) : (json.error || 'Access denied (403)');
+      throw new Error(msg);
     }
     if (!res.ok) {
-      throw new Error(json.error || 'Request failed');
+      const msg = json.error_code ? (typeof t === 'function' ? t(json.error_code, json.error) : json.error) : (json.error || 'Request failed');
+      throw new Error(msg);
     }
     return json;
   } else {
@@ -967,6 +985,16 @@ async function prefetchLookups(moduleKey, dataArr = typeof currentData !== 'unde
 function resolveLookupValue(moduleKey, fieldKey, val) {
   if (val === null || val === undefined || val === '') return val;
 
+  if (fieldKey === 'roles') {
+    if (typeof val === 'string') {
+      return val.split(',')
+        .map(v => v.trim().replace(/^\[|\]$/g, ''))
+        .filter(Boolean)
+        .join(', ');
+    }
+    return val;
+  }
+
   const mod = MODULES[moduleKey];
   if (mod && mod.pk === fieldKey) return val;
 
@@ -1027,7 +1055,7 @@ function resolveLookupValue(moduleKey, fieldKey, val) {
     // 1. Employee Lookups (by Email)
     if (
       ['direct_manager', 'tier_1_approval', 'tier_2_approval', 'tier_3_approval', 
-       'sr_owner', 'policy_lead', 'requester', 'sr_creater', 'created_by', 
+       'sr_owner', 'sr_coordinator', 'policy_lead', 'requester', 'sr_creater', 'created_by', 
        'updated_by', 'comment_by', 'employee'].includes(fieldKey) ||
       (typeof val === 'string' && val.includes('@'))
     ) {
@@ -1135,7 +1163,7 @@ function resolveLookupValue(moduleKey, fieldKey, val) {
           str = str.replace(new RegExp(`{{${k}}}`, 'gi'), mk);
         }
         return str;
-      } else if (refMod && refMod.displayName) {
+      } else if (refMod && refMod.displayName && (!fieldDef || !fieldDef.optionLabel)) {
         return refMod.displayName(match);
       } else if (labelKey) {
         let ol = match[labelKey];
@@ -1183,9 +1211,9 @@ window.closeTabPane = function(paneId, event) {
      const remainingPanes = Array.from(document.querySelectorAll('.main > .content, .main > [id^="pane-"]'));
      if (remainingPanes.length > 0) {
         const lastPane = remainingPanes[remainingPanes.length - 1];
-        window.location.hash = lastPane.dataset.hash || 'employee';
+        window.location.hash = lastPane.dataset.hash || 'my_request';
      } else {
-        window.location.hash = 'employee';
+        window.location.hash = 'my_request';
      }
   } else {
      renderTabsBar();
@@ -1255,7 +1283,7 @@ function handleHashChange() {
     if (window.setupCompleted === false) {
       window.location.hash = 'setup';
     } else {
-      window.location.hash = 'employee';
+      window.location.hash = 'my_request';
     }
     return;
   }
@@ -1267,7 +1295,7 @@ function handleHashChange() {
   // Prevent loading restricted modules if permissions map is loaded
   if (window.userPermissionsMap && window.userPermissionsMap[moduleKey] === false) {
     showToast('Access denied: You do not have permission to view this section.', 'warning');
-    const fallback = Object.keys(window.userPermissionsMap).find(k => window.userPermissionsMap[k] !== false) || 'employee';
+    const fallback = Object.keys(window.userPermissionsMap).find(k => window.userPermissionsMap[k] !== false) || 'my_request';
     window.location.hash = fallback;
     return;
   }
@@ -1294,7 +1322,8 @@ function handleHashChange() {
       window.appNavHistory = [hash];
       document.querySelectorAll('.main > .content, .main > [id^="pane-"]').forEach(p => {
          const pHash = p.dataset.hash || p.id.replace('pane-', '').replace(/-/, '/');
-         if (pHash.split('&')[0] !== pathForCheck) p.remove();
+         const isDetailPane = pHash.split('/')[1] !== undefined;
+         if (pHash.split('&')[0] !== pathForCheck && !isDetailPane) p.remove();
       });
   }
 
@@ -1425,7 +1454,7 @@ function handleHashChange() {
       }
     }
   } else {
-    window.location.hash = 'employee';
+    window.location.hash = 'my_request';
   }
 }
 
@@ -1927,6 +1956,27 @@ function buildDropdownFiltersHTML(moduleKey) {
          data.forEach(r => { const val = r.status || 'Inactive'; statusCounts[val] = (statusCounts[val] || 0) + 1; });
       }
       filterGroups.push({ key: 'status', label: 'Status', values: statusCounts });
+
+      const seatCounts = {};
+      if (originalFacetedSummary[moduleKey] && originalFacetedSummary[moduleKey].app_user_enabled) {
+         for (const k of Object.keys(originalFacetedSummary[moduleKey].app_user_enabled)) {
+            const name = k === 'true' ? 'Enabled' : 'Disabled';
+            seatCounts[name] = originalFacetedSummary[moduleKey].app_user_enabled[k] || 0;
+         }
+      }
+      if (currentFacetedSummary && currentFacetedSummary.app_user_enabled) {
+         for (const k of Object.keys(seatCounts)) seatCounts[k] = 0;
+         for (const [k, v] of Object.entries(currentFacetedSummary.app_user_enabled)) {
+            const name = k === 'true' ? 'Enabled' : 'Disabled';
+            seatCounts[name] = v;
+         }
+      } else {
+         data.forEach(r => {
+            const val = r.app_user_enabled === true || r.app_user_enabled === 'true' ? 'Enabled' : 'Disabled';
+            seatCounts[val] = (seatCounts[val] || 0) + 1;
+         });
+      }
+      filterGroups.push({ key: 'app_user_enabled', label: 'App User Access', values: seatCounts });
     }
 
   } else if (moduleKey === 'payment') {
@@ -2571,7 +2621,7 @@ window.toggleMobileFilterSidebarCollapse = function(moduleKey, btnEl) {
 
   const btn = sidebar.querySelector('#dv-filter-collapse-btn');
   if (btn) {
-    btn.textContent = isCollapsed ? 'expand_more' : 'expand_less';
+btn.textContent = isCollapsed ? 'expand_more' : 'expand_less';
   }
 };
 
@@ -2584,6 +2634,48 @@ async function renderTableView(moduleKey, page = 1, skipFetch = false) {
   const mod = MODULES[moduleKey];
   const meta = getModuleMeta(moduleKey);
   const content = document.getElementById('content');
+
+  let seatWidgetHTML = '';
+  if (moduleKey === 'employee') {
+    try {
+      const summary = await apiGet('/employees/seat-summary');
+      if (summary) {
+        const limitStr = summary.seat_limit === -1 ? (typeof t === 'function' ? t('seat.unlimited', 'Unlimited') : 'Unlimited') : summary.seat_limit;
+        const isOver = summary.seat_limit !== -1 && summary.seat_count >= summary.seat_limit;
+        const statusColor = isOver ? '#EF4444' : '#10B981';
+        const bgColor = isOver ? '#FEF2F2' : '#ECFDF5';
+        const borderColor = isOver ? '#FCA5A5' : '#A7F3D0';
+        const progressPercent = summary.seat_limit > 0 ? Math.min(100, Math.round((summary.seat_count / summary.seat_limit) * 100)) : 0;
+        
+        seatWidgetHTML = `
+          <div class="seat-summary-banner" style="margin: 16px 24px 0 24px; padding: 16px; background: ${bgColor}; border: 1px solid ${borderColor}; border-radius: 12px; display: flex; align-items: center; justify-content: space-between; font-family: 'Inter', sans-serif; flex-shrink: 0;">
+            <div style="display: flex; align-items: center; gap: 12px;">
+              <div style="width: 48px; height: 48px; border-radius: 10px; background: ${isOver ? '#FEE2E2' : '#D1FAE5'}; display: flex; align-items: center; justify-content: center;">
+                <span class="material-symbols-rounded" style="color: ${statusColor}; font-size: 24px;">group</span>
+              </div>
+              <div>
+                <h4 style="margin: 0 0 4px 0; font-size: 14px; font-weight: 600; color: #1F2937;">${t('seat.banner_title', 'App Access Seat Status')}</h4>
+                <p style="margin: 0; font-size: 12px; color: #4B5563;">
+                  ${t('seat.current_plan', 'Plan')}: <strong>${summary.plan_name || 'Starter'}</strong> | 
+                  ${t('seat.usage', 'Usage')}: <strong style="color: ${statusColor};">${summary.seat_count}</strong> / <strong>${limitStr}</strong>
+                </p>
+              </div>
+            </div>
+            ${summary.seat_limit > 0 ? `
+            <div style="display: flex; flex-direction: column; align-items: flex-end; gap: 6px; width: 180px;">
+              <div style="width: 100%; background: #E5E7EB; height: 8px; border-radius: 4px; overflow: hidden;">
+                <div style="width: ${progressPercent}%; background: ${statusColor}; height: 100%; border-radius: 4px; transition: width 0.3s ease;"></div>
+              </div>
+              <span style="font-size: 11px; color: #6B7280; font-weight: 500;">${progressPercent}% ${t('seat.used_label', 'Used')}</span>
+            </div>
+            ` : ''}
+          </div>
+        `;
+      }
+    } catch (err) {
+      console.warn('Failed to load seat summary widget:', err);
+    }
+  }
 
   try {
     if (!skipFetch) {
@@ -2672,15 +2764,36 @@ async function renderTableView(moduleKey, page = 1, skipFetch = false) {
     const total = currentTableTotal;
     const limit = currentTableLimit;
     const totalPages = Math.ceil(total / limit) || 1;
+
+    let pageButtonsHTML = '';
+    if (totalPages > 1) {
+      pageButtonsHTML = Array.from({ length: totalPages }).map((_, i) => {
+        const pageNum = i + 1;
+        const isActive = pageNum === currentTablePage;
+        if (totalPages > 5 && pageNum !== 1 && pageNum !== totalPages && Math.abs(pageNum - currentTablePage) > 1) {
+          if (pageNum === 2 || pageNum === totalPages - 1) {
+            return `<span style="color: #9CA3AF; padding: 0 4px;">...</span>`;
+          }
+          return '';
+        }
+        return `
+          <button class="btn" onclick="changePage('${moduleKey}', ${pageNum})" style="height: 36px !important; width: 36px !important; padding: 0 !important; display: inline-flex !important; align-items: center !important; justify-content: center !important; font-size: 13px !important; border: 1px solid ${isActive ? '#FF6A00' : '#E5E7EB'} !important; border-radius: 6px !important; background: ${isActive ? '#FFF1E8' : '#FFFFFF'} !important; color: ${isActive ? '#FF6A00' : '#374151'} !important; font-weight: ${isActive ? '600' : '500'} !important; cursor: pointer; transition: all 0.2s ease;">${pageNum}</button>
+        `;
+      }).join('');
+    }
+
+    const startRecord = (currentTablePage - 1) * limit + 1;
+    const endRecord = Math.min(currentTablePage * limit, total);
+
     const paginationHTML = currentTableTotal ? `
-      <div class="pagination-container" style="display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; border-top: 1px solid var(--border-light);">
-        <div class="pagination-info" style="font-size:12px; color: var(--text-muted);">
-          Page <strong style="color: var(--text-primary);">${formatNumber(currentTablePage)}</strong> of <strong>${formatNumber(totalPages)}</strong> 
-          <span style="margin: 0 8px;">|</span> Total <strong>${formatNumber(total)}</strong> records
+      <div class="pagination-container" style="display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; border-top: 1px solid #E5E7EB; background: #FFFFFF;">
+        <div style="font-size:13px; font-weight: 500; color: #6B7280; font-family: 'Inter', sans-serif;">
+          Showing <strong style="color: #111827;">${startRecord}-${endRecord}</strong> of <strong style="color: #111827;">${total}</strong> records
         </div>
-        <div class="pagination-controls" style="display: flex; gap: 8px;">
-          <button class="btn btn-outline btn-sm" onclick="changePage('${moduleKey}', ${currentTablePage - 1})" ${currentTablePage <= 1 ? 'disabled' : ''}>${t('table.prev', 'Prev')}</button>
-          <button class="btn btn-outline btn-sm" onclick="changePage('${moduleKey}', ${currentTablePage + 1})" ${currentTablePage >= totalPages ? 'disabled' : ''}>${t('table.next', 'Next')}</button>
+        <div class="pagination-controls" style="display: flex; gap: 8px; align-items: center; height: 48px;">
+          <button class="btn" onclick="changePage('${moduleKey}', ${currentTablePage - 1})" ${currentTablePage <= 1 ? 'disabled' : ''} style="height: 36px !important; padding: 6px 12px !important; font-size: 13px !important; border: 1px solid #E5E7EB !important; border-radius: 6px !important; background: #FFFFFF !important; color: #374151 !important; font-weight: 500 !important; cursor: pointer; transition: all 0.2s ease;">${t('table.prev', 'Prev')}</button>
+          ${pageButtonsHTML}
+          <button class="btn" onclick="changePage('${moduleKey}', ${currentTablePage + 1})" ${currentTablePage >= totalPages ? 'disabled' : ''} style="height: 36px !important; padding: 6px 12px !important; font-size: 13px !important; border: 1px solid #E5E7EB !important; border-radius: 6px !important; background: #FFFFFF !important; color: #374151 !important; font-weight: 500 !important; cursor: pointer; transition: all 0.2s ease;">${t('table.next', 'Next')}</button>
         </div>
       </div>
     ` : '';
@@ -2708,6 +2821,9 @@ async function renderTableView(moduleKey, page = 1, skipFetch = false) {
 
     <!-- KPI Status Cards (full width, at top) -->
     ${statusCardsHTML ? `<div class="dv-status-cards-outer" style="flex-shrink:0; padding:16px 24px 8px 24px; border-bottom:1px solid #E5E7EB; background:#F8FAFC;">${statusCardsHTML}</div>` : ''}
+
+    <!-- User Seat Banner (if employee module) -->
+    ${seatWidgetHTML}
 
     <!-- Search Header (full width, below KPI cards) -->
     <div class="dv-search-header" style="padding:12px 24px; display:flex; gap:12px; align-items:center; border-bottom:1px solid #E5E7EB; background:#ffffff; flex-shrink:0; height:72px;">
@@ -3280,21 +3396,46 @@ function applyAllFilters(moduleKey) {
   const pagControlsEl = document.querySelector(`#view-${moduleKey} .pagination-controls`);
   
   if (isGlobalFetch && currentData.length > limit) {
-     if (pagInfoEl) {
-        pagInfoEl.innerHTML = `Page <strong style="color: var(--text-primary);">${formatNumber(renderPage)}</strong> of <strong>${formatNumber(totalPages)}</strong> | Total <strong>${formatNumber(filteredData.length)}</strong> records`;
-     }
-     if (pagControlsEl) {
-        pagControlsEl.innerHTML = `
-          <button class="btn btn-outline btn-sm" onclick="changePage('${moduleKey}', ${renderPage - 1})" ${renderPage <= 1 ? 'disabled' : ''}>${t('table.prev', 'Prev')}</button>
-          <button class="btn btn-outline btn-sm" onclick="changePage('${moduleKey}', ${renderPage + 1})" ${renderPage >= totalPages ? 'disabled' : ''}>${t('table.next', 'Next')}</button>
-        `;
-        pagControlsEl.style.display = 'flex';
-     }
+      const startRecord = (renderPage - 1) * limit + 1;
+      const endRecord = Math.min(renderPage * limit, filteredData.length);
+      
+      if (pagInfoEl) {
+         pagInfoEl.innerHTML = `Showing <strong style="color: #111827;">${startRecord}-${endRecord}</strong> of <strong style="color: #111827;">${filteredData.length}</strong> records`;
+         pagInfoEl.style.fontSize = '13px';
+         pagInfoEl.style.fontWeight = '500';
+         pagInfoEl.style.color = '#6B7280';
+         pagInfoEl.style.fontFamily = "'Inter', sans-serif";
+      }
+      if (pagControlsEl) {
+         const pageButtonsHTML = Array.from({ length: totalPages }).map((_, i) => {
+           const pageNum = i + 1;
+           const isActive = pageNum === renderPage;
+           if (totalPages > 5 && pageNum !== 1 && pageNum !== totalPages && Math.abs(pageNum - renderPage) > 1) {
+             if (pageNum === 2 || pageNum === totalPages - 1) {
+               return `<span style="color: #9CA3AF; padding: 0 4px;">...</span>`;
+             }
+             return '';
+           }
+           return `
+             <button class="btn" onclick="changePage('${moduleKey}', ${pageNum})" style="height: 36px !important; width: 36px !important; padding: 0 !important; display: inline-flex !important; align-items: center !important; justify-content: center !important; font-size: 13px !important; border: 1px solid ${isActive ? '#FF6A00' : '#E5E7EB'} !important; border-radius: 6px !important; background: ${isActive ? '#FFF1E8' : '#FFFFFF'} !important; color: ${isActive ? '#FF6A00' : '#374151'} !important; font-weight: ${isActive ? '600' : '500'} !important; cursor: pointer; transition: all 0.2s ease;">${pageNum}</button>
+           `;
+         }).join('');
+
+         pagControlsEl.innerHTML = `
+           <button class="btn" onclick="changePage('${moduleKey}', ${renderPage - 1})" ${renderPage <= 1 ? 'disabled' : ''} style="height: 36px !important; padding: 6px 12px !important; font-size: 13px !important; border: 1px solid #E5E7EB !important; border-radius: 6px !important; background: #FFFFFF !important; color: #374151 !important; font-weight: 500 !important; cursor: pointer; transition: all 0.2s ease;">${t('table.prev', 'Prev')}</button>
+           ${pageButtonsHTML}
+           <button class="btn" onclick="changePage('${moduleKey}', ${renderPage + 1})" ${renderPage >= totalPages ? 'disabled' : ''} style="height: 36px !important; padding: 6px 12px !important; font-size: 13px !important; border: 1px solid #E5E7EB !important; border-radius: 6px !important; background: #FFFFFF !important; color: #374151 !important; font-weight: 500 !important; cursor: pointer; transition: all 0.2s ease;">${t('table.next', 'Next')}</button>
+         `;
+         pagControlsEl.style.display = 'flex';
+         pagControlsEl.style.alignItems = 'center';
+         pagControlsEl.style.height = '48px';
+         pagControlsEl.style.gap = '8px';
+      }
   } else if (!serverFilteredModules.includes(moduleKey) && Object.keys(dropdownFilters).length > 0) {
-     if (pagInfoEl) pagInfoEl.innerHTML = `Filtered <strong>${filteredData.length}</strong> of <strong>${currentData.length}</strong> records`;
-     if (pagControlsEl) pagControlsEl.style.display = 'none';
+      if (pagInfoEl) pagInfoEl.innerHTML = `Filtered <strong>${filteredData.length}</strong> of <strong>${currentData.length}</strong> records`;
+      if (pagControlsEl) pagControlsEl.style.display = 'none';
   } else {
-     if (pagControlsEl) pagControlsEl.style.display = 'flex';
+      if (pagControlsEl) pagControlsEl.style.display = 'flex';
   }
   
   // 3. Faceted Search: Update Status Cards dynamically
@@ -3534,7 +3675,7 @@ async function openDetailInternal(moduleKey, pkVal, force = false, silent = fals
           childModules.forEach(ck => {
              const c = content.querySelector(`#child-table-container-${ck}`);
              if (c) {
-                if (!force && childHTMLs[ck]) {
+                if (!force && childHTMLs[ck] && !childHTMLs[ck].includes('Loading...')) {
                    c.innerHTML = childHTMLs[ck];
                 } else {
                    loadChildTable(ck, moduleKey, pkVal);
@@ -3640,10 +3781,12 @@ async function openDetailInternal(moduleKey, pkVal, force = false, silent = fals
             } else if (actionColor.includes('green')) {
               btnClass += ' btn-custom-action-success';
             }
+            const actionIdKey = act.action_id || act.id;
+            const translatedLabel = (typeof t === 'function') ? t('action.' + actionIdKey, act.label || act.display_name || act.name) : (act.label || act.display_name || act.name);
             return `
-              <button class="${btnClass}" onclick="executeAction('${act.action_id || act.id}', '${moduleKey}', '${pkVal}')">
+              <button class="${btnClass}" onclick="executeAction('${actionIdKey}', '${moduleKey}', '${pkVal}')">
                 ${act.icon && act.icon.startsWith('<svg') ? act.icon : `<span class="material-symbols-rounded">${act.icon || 'play_circle'}</span>`}
-                <span>${act.label || act.display_name || act.name}</span>
+                <span>${translatedLabel}</span>
               </button>
             `;
           }).join('');
@@ -4096,7 +4239,7 @@ function showRatingModal(title) {
 // Modal chọn MTR + payment_date cho action Paid
 // mtrOptions: [{value, label, transaction_date}]
 // currentRecord: payment record hiện tại
-function showPaymentPaidModal(mtrOptions, currentRecord) {
+function showPaymentPaidModal(mtrOptions, currentRecord, isChangeMtr = false) {
   return new Promise((resolve) => {
     const today = new Date().toISOString().slice(0, 10);
     const defaultDate = (currentRecord && currentRecord.payment_date)
@@ -4111,15 +4254,19 @@ function showPaymentPaidModal(mtrOptions, currentRecord) {
     const existingModal = document.getElementById('payment-paid-modal');
     if (existingModal) existingModal.remove();
 
+    const titleText = isChangeMtr ? 'Change MTR Transaction' : 'Mark as Paid';
+    const descText = isChangeMtr ? 'Select a different MTR transaction and confirm date' : 'Select MTR transaction and confirm payment date';
+    const confirmText = isChangeMtr ? 'Confirm Change' : 'Confirm Paid';
+
     const modal = document.createElement('div');
     modal.id = 'payment-paid-modal';
     modal.className = 'modal-overlay open';
     modal.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.4);display:flex;align-items:center;justify-content:center;z-index:9999;';
     modal.innerHTML = `
-      <div style="background:#fff;border-radius:12px;padding:28px;width:520px;max-width:95vw;box-shadow:0 20px 60px rgba(0,0,0,0.2);display:flex;flex-direction:column;gap:20px;">
+      <div style="background:#fff;border-radius:12px;padding:28px;width:960px;max-width:95vw;box-shadow:0 20px 60px rgba(0,0,0,0.2);display:flex;flex-direction:column;gap:20px;">
         <div style="display:flex;flex-direction:column;border-bottom:1px solid #E5E7EB;padding-bottom:16px;">
-          <h3 style="margin:0;font-size:16px;font-weight:700;color:#111827;">Mark as Paid</h3>
-          <p style="margin:4px 0 0;font-size:12px;color:#6B7280;">Select MTR transaction and confirm payment date</p>
+          <h3 style="margin:0;font-size:16px;font-weight:700;color:#111827;">${titleText}</h3>
+          <p style="margin:4px 0 0;font-size:12px;color:#6B7280;">${descText}</p>
         </div>
         <div style="display:flex;flex-direction:column;gap:16px;">
           <div>
@@ -4138,7 +4285,7 @@ function showPaymentPaidModal(mtrOptions, currentRecord) {
         </div>
         <div style="display:flex;gap:8px;justify-content:flex-end;border-top:1px solid #E5E7EB;padding-top:16px;">
           <button id="ppm-cancel" style="padding:8px 18px;border:1px solid #D1D5DB;background:#fff;color:#374151;border-radius:6px;font-size:13px;font-weight:600;cursor:pointer;font-family:inherit;">Cancel</button>
-          <button id="ppm-confirm" style="padding:8px 18px;background:var(--accent-green,#10B981);color:#fff;border:none;border-radius:6px;font-size:13px;font-weight:600;cursor:pointer;font-family:inherit;" ${mtrOptions.length === 0 ? 'disabled style="opacity:0.5;cursor:not-allowed;"' : ''}>Confirm Paid</button>
+          <button id="ppm-confirm" style="padding:8px 18px;background:var(--accent-green,#10B981);color:#fff;border:none;border-radius:6px;font-size:13px;font-weight:600;cursor:pointer;font-family:inherit;" ${mtrOptions.length === 0 ? 'disabled style="opacity:0.5;cursor:not-allowed;"' : ''}>${confirmText}</button>
         </div>
       </div>
     `;
@@ -4265,7 +4412,8 @@ window.executeAction = async function(actionId, moduleKey, pkVal) {
       };
     }
     // Normalize currentRecord.elements to "[X], [Y]" format regardless of how it was stored
-    let rawElements = (currentRecord && currentRecord.elements) ? currentRecord.elements : '';
+    const recordHasElements = currentRecord && currentRecord.elements && (!Array.isArray(currentRecord.elements) || currentRecord.elements.length > 0);
+    let rawElements = recordHasElements ? currentRecord.elements : '';
     if (!rawElements && currentRecord && currentRecord.request_type) {
       if (!selectCache['policy'] || !selectCache['policy'].isFullList) {
         await getSelectOptions('policy').catch(() => {});
@@ -4297,8 +4445,9 @@ window.executeAction = async function(actionId, moduleKey, pkVal) {
     const elements = await showCustomPrompt("Elements", "Please select elements:", defaultValue, "", fieldConfig);
     if (!elements) return;
     extraData.elements = elements;
-  } else if (actionId === 'ACT-REQUEST-03' || actionId === 'ACT-REQUEST-03-RE') {
-    const ratingObj = await showRatingModal(actionId === 'ACT-REQUEST-03' ? "Rate Request" : "Rate Request Again");
+  } else if (actionId === 'ACT-REQUEST-03' || actionId === 'ACT-REQUEST-03-RE' || actionId === 'ACT-SUPPORT-03' || actionId === 'ACT-SUPPORT-03-RE') {
+    const isNew = actionId === 'ACT-REQUEST-03' || actionId === 'ACT-SUPPORT-03';
+    const ratingObj = await showRatingModal(isNew ? "Rate Request" : "Rate Request Again");
     if (!ratingObj) return;
     extraData.rating = ratingObj;
   } else if (actionId === 'ACT-REQUEST-04') {
@@ -4306,7 +4455,7 @@ window.executeAction = async function(actionId, moduleKey, pkVal) {
     const pStatus = await showCustomPrompt("Re-update Process Status", "Please enter new process status:", "", "", fieldConfig);
     if (!pStatus) return;
     extraData.process_status = pStatus;
-  } else if (actionId === 'payment_paid') {
+  } else if (actionId === 'payment_paid' || actionId === 'payment_change_mtr') {
     // Lấy danh sách MTR thuộc account của payment này
     let mtrList = [];
     try {
@@ -4316,15 +4465,18 @@ window.executeAction = async function(actionId, moduleKey, pkVal) {
       console.warn('Could not fetch MTRs for payment:', e);
     }
 
-    // Build danh sách options cho dropdown MTR
-    const mtrOptions = mtrList.map(m => ({
-      value: m.transaction_id,
-      label: `${m.transaction_id} | ${m.transaction_type || ''} | ${formatNumber(m.amount) || ''} ${m.currency || ''} | ${m.transaction_date ? m.transaction_date.slice(0, 10) : 'No date'}`,
-      transaction_date: m.transaction_date
-    }));
+    // Build danh sách options cho dropdown MTR (bổ sung Tên Account ở đầu để dễ tìm kiếm)
+    const mtrOptions = mtrList.map(m => {
+      const accName = m.account_name || m.account || '';
+      return {
+        value: m.transaction_id,
+        label: `${accName} | ${m.description || m.transaction_id} | ${m.transaction_type || ''} | ${formatNumber(m.amount) || ''} ${m.currency || ''} | ${m.transaction_date ? m.transaction_date.slice(0, 10) : 'No date'}`,
+        transaction_date: m.transaction_date
+      };
+    });
 
     // Hiện modal chọn MTR + payment_date
-    const result = await showPaymentPaidModal(mtrOptions, currentRecord);
+    const result = await showPaymentPaidModal(mtrOptions, currentRecord, actionId === 'payment_change_mtr');
     if (!result) return; // User cancelled
 
     extraData.transaction_id = result.transaction_id;
@@ -4388,7 +4540,7 @@ function buildDetailViewHTML(moduleKey, record) {
   if (mod.fields) mod.fields.forEach(c => { if(c.key) resolvedRecord[c.key] = resolveLookupValue(moduleKey, c.key, record[c.key]); });
   
   const displayName = mod.displayName ? mod.displayName(resolvedRecord) : pkVal;
-  const hasSidebar = mod.children && mod.children.includes('comment');
+  const hasSidebar = mod.children && (mod.children.includes('comment') || mod.children.includes('ticket_comment'));
 
   // All modules use Detail View 2 — legacy view removed
   if (true) {
@@ -4463,13 +4615,25 @@ function buildDetailViewHTML(moduleKey, record) {
         buildStatusColumn('Status', record.sr_status || 'Draft'),
         buildStatusColumn('Process', record.process_status || 'Not started yet')
       ];
+
       statusGridHTML = `
         <div style="display: flex; justify-content: space-between; align-items: stretch; gap: 8px; width: 100%; border: 1px solid #E5E7EB; border-radius: 8px; padding: 12px 16px; background: #F8FAFC;">
           ${cols.join('<div style="width: 1px; background: #E5E7EB; margin: 0 8px;"></div>')}
         </div>
       `;
+    } else if (activeViewName === 'support') {
+      const processLabel = (typeof t === 'function') ? t('col.process_status', 'Process Status') : 'Process Status';
+      const cols = [
+        buildStatusColumn(processLabel, record.process_status || 'Processing')
+      ];
+      statusGridHTML = `
+        <div style="display: flex; justify-content: space-between; align-items: stretch; gap: 8px; width: 100%; border: 1px solid #E5E7EB; border-radius: 8px; padding: 12px 16px; background: #F8FAFC;">
+          ${cols.join('')}
+        </div>
+      `;
     } else if (activeViewName === 'payment') {
       const cols = [
+        buildStatusColumn('SR Status', record.sr_status || 'Draft'),
         buildStatusColumn('Payment Status', record.payment_status || 'Pending'),
         buildStatusColumn('Transfer Status', record.transfer_status || 'Not started yet')
       ];
@@ -4496,9 +4660,14 @@ function buildDetailViewHTML(moduleKey, record) {
     }
 
     const allChildren = [];
-    if (hasSidebar && pkVal !== 'VIRTUAL_OPPORTUNITY') allChildren.push('comment');
-    if (mod.children) {
-      let childrenToPush = mod.children.filter(k => k !== 'comment');
+    if (hasSidebar && pkVal !== 'VIRTUAL_OPPORTUNITY') {
+      if (mod.children && mod.children.includes('ticket_comment')) allChildren.push('ticket_comment');
+      else allChildren.push('comment');
+    }
+    if (record && record.is_support) {
+      // Support tickets only show comment/chat tab
+    } else if (mod.children) {
+      let childrenToPush = mod.children.filter(k => k !== 'comment' && k !== 'ticket_comment');
       const pStatus = (record.process_status || '').trim().toLowerCase();
       const isStatusAllowed = ['processing', 'completed'].includes(pStatus);
       
@@ -4521,10 +4690,7 @@ function buildDetailViewHTML(moduleKey, record) {
       
       childrenToPush = childrenToPush.filter(childKey => {
         if (childKey === 'logs') return true;
-        // For request-related dashboards, child tables are only allowed if process status is processing or completed
-        if (['request', 'my_request', 'my_approval', 'my_task', 'my_team'].includes(activeViewName) && !isStatusAllowed) return false;
-        
-        if (elementsVal) {
+        if (elementsVal && activeElements.length > 0) {
           if (childKey === 'expense') return activeElements.includes('EXPENSE');
           if (childKey === 'payment') return activeElements.includes('PAYMENT');
           if (childKey === 'service') return activeElements.includes('SERVICE');
@@ -4542,7 +4708,7 @@ function buildDetailViewHTML(moduleKey, record) {
       }
     }
 
-    const fieldsSource = mod.detailFields || mod.fields || [];
+    const fieldsSource = (mod && (mod.detailFields || mod.fields)) ? (mod.detailFields || mod.fields) : [];
     const rows = [];
     let currentSectionIndex = -1;
     let sectionHasFields = false;
@@ -4674,6 +4840,12 @@ function buildDetailViewHTML(moduleKey, record) {
       if ((fieldCfg && fieldCfg.hidden) || (colCfg && colCfg.hidden && !isExplicitDetailField) || !isColumnAllowed(moduleKey, row.key)) return '';
 
       let val = record[row.key];
+      if (row.key === 'elements' && moduleKey === 'request') {
+        const isEmpty = !val || (Array.isArray(val) && val.length === 0);
+        if (isEmpty) {
+          val = record.policy_elements || '';
+        }
+      }
       if (row.key === 'request_id') {
         val = window.getFormattedRequestCode(record);
       } else if (row.key === 'non_standard') {
@@ -4792,7 +4964,7 @@ function buildDetailViewHTML(moduleKey, record) {
         }
         
         let linkIcon = '';
-        if (fieldCfg && fieldCfg.optionsFrom && record[row.key] && fieldCfg.optionsFrom !== 'employee' && fieldCfg.optionsFrom !== 'employee_active') {
+        if (fieldCfg && fieldCfg.optionsFrom && record[row.key] && fieldCfg.optionsFrom !== 'employee' && fieldCfg.optionsFrom !== 'employee_active' && fieldCfg.optionsFrom !== 'helpdesk_policy') {
           const rawId = record[row.key];
           linkIcon = `<span class="material-symbols-rounded" style="cursor:pointer; color:#2563EB; font-size:16px; margin-left:6px; vertical-align:middle; transition: opacity 0.2s;" onmouseover="this.style.opacity=0.8" onmouseout="this.style.opacity=1" onclick="openDetailView('${fieldCfg.optionsFrom}', '${rawId}')" title="View Details">chevron_right</span>`;
         }
@@ -4947,7 +5119,7 @@ function buildDetailViewHTML(moduleKey, record) {
       }
     }
 
-    const isReqMod = ['request', 'my_request', 'my_approval', 'my_task', 'my_team'].includes(moduleKey);
+    const isReqMod = ['request', 'my_request', 'my_approval', 'my_task', 'my_team'].includes(moduleKey) && !(record && record.is_support);
     if (isReqMod) {
       html += `
         <!-- SECTION TITLE ABOVE CARD -->
@@ -4961,6 +5133,85 @@ function buildDetailViewHTML(moduleKey, record) {
         </div> <!-- Close detail-left -->
       `;
     } else {
+      if (moduleKey === 'cms_tenant_info') {
+        html += `
+          <!-- SECTION TITLE ABOVE CARD -->
+          <div style="font-size: 14px; font-weight: 600; color: #374151; margin: 24px 0 12px 0; display: flex; align-items: center; gap: 6px; text-transform: uppercase; letter-spacing: 0.3px;">
+            <span>${t('seat.user_seats_title', 'Danh sách người dùng login (User Seats)')}</span>
+          </div>
+          <!-- SECTION VALUE CARD CONTAINER -->
+          <div class="section-card" style="border: 1px solid #E5E7EB; border-radius: 8px; padding: 16px; background: #FFFFFF; display: flex; flex-direction: column; width: 100%; box-sizing: border-box; margin-bottom: 24px; box-shadow: 0 1px 3px rgba(0,0,0,0.02);">
+            <div id="tenant-user-seats-container" style="overflow-x: auto; width: 100%;">
+              <div style="color:#9CA3AF; font-size:12px; padding: 8px 0;">Loading...</div>
+            </div>
+          </div>
+        `;
+        
+        setTimeout(async () => {
+          try {
+            const res = await apiGet('/employees/tenant-seats');
+            const container = document.getElementById('tenant-user-seats-container');
+            if (!container) return;
+            
+            if (!res.data || res.data.length === 0) {
+              container.innerHTML = `<div style="color:#9CA3AF; font-style:italic; font-size:13px; padding: 8px 0;">${t('seat.no_active_users', 'Chưa có người dùng hoạt động đăng ký')}</div>`;
+              return;
+            }
+            
+            let tableHtml = `
+              <table style="width:100%; border-collapse:collapse; font-size:13px; text-align:left;">
+                <thead>
+                  <tr style="border-bottom:2px solid #E5E7EB; color:#4B5563; font-weight:600;">
+                    <th style="padding:10px 8px;">Email</th>
+                    <th style="padding:10px 8px;">Username</th>
+                    <th style="padding:10px 8px;">Tên đầy đủ</th>
+                    <th style="padding:10px 8px;">Trạng thái</th>
+                    <th style="padding:10px 8px;">Đăng nhập cuối</th>
+                    <th style="padding:10px 8px; text-align:center;">Thao tác</th>
+                  </tr>
+                </thead>
+                <tbody>
+            `;
+            
+            res.data.forEach(u => {
+              const lastLogin = u.last_login_at ? formatDateTime(u.last_login_at) : t('seat.no_login_yet', 'Chưa login');
+              const statusLabel = u.is_active ? t('seat.status_active', 'Bật') : t('seat.status_inactive', 'Tắt');
+              const badgeStyles = u.is_active 
+                ? 'background: #ECFDF5; color: #10B981; border: 1px solid rgba(16, 185, 129, 0.2);' 
+                : 'background: #FEF2F2; color: #EF4444; border: 1px solid rgba(239, 68, 68, 0.2);';
+                
+              tableHtml += `
+                <tr style="border-bottom:1px solid #F3F4F6;">
+                  <td style="padding:10px 8px;"><code>${escapeHTML(u.email || 'N/A')}</code></td>
+                  <td style="padding:10px 8px;"><code>${escapeHTML(u.username || 'N/A')}</code></td>
+                  <td style="padding:10px 8px;">${escapeHTML(u.full_name || 'N/A')}</td>
+                  <td style="padding:10px 8px;">
+                    <span style="display:inline-flex; align-items:center; padding: 2px 6px; border-radius: 4px; font-size: 11px; font-weight: 600; ${badgeStyles}">${escapeHTML(statusLabel)}</span>
+                  </td>
+                  <td style="padding:10px 8px;">${lastLogin}</td>
+                  <td style="padding:10px 8px; text-align:center;">
+                    <button class="btn btn-outline btn-sm" style="background:#FEF2F2; color:#EF4444; border:1px solid #FCA5A5; font-size:11px; padding:2px 8px;" onclick="window.releaseTenantUserSeat('${escapeHTML(u.email || u.username)}')">
+                      ${t('seat.release_action', 'Giải phóng')}
+                    </button>
+                  </td>
+                </tr>
+              `;
+            });
+            
+            tableHtml += `
+                </tbody>
+              </table>
+            `;
+            container.innerHTML = tableHtml;
+          } catch (err) {
+            console.error('Failed to load user seats:', err);
+            const container = document.getElementById('tenant-user-seats-container');
+            if (container) {
+              container.innerHTML = `<div style="color:#EF4444; font-size:12px;">Failed to load user seats: ${escapeHTML(err.message)}</div>`;
+            }
+          }
+        }, 50);
+      }
       html += `</div> <!-- Close detail-left -->`;
     }
 
@@ -5017,10 +5268,11 @@ function buildDetailViewHTML(moduleKey, record) {
 
         const childMod = MODULES[childKey];
         if (!childMod) continue;
-        const isComment = childKey === 'comment';
+        const isComment = childKey === 'comment' || childKey === 'ticket_comment';
         
         // Correctly resolve parent foreign key for nested entities
-        const foreignKey = ['my_request', 'my_approval', 'my_task', 'my_team', 'request'].includes(moduleKey) ? 'request' : moduleKey;
+        let foreignKey = ['my_request', 'my_approval', 'my_task', 'my_team', 'request'].includes(moduleKey) ? 'request' : moduleKey;
+        if (childKey === 'ticket_comment') foreignKey = 'ticket';
         const initialDataStr = encodeURI(JSON.stringify({ [foreignKey]: pkVal }));
         const displayStyle = childKey === allChildren[0] ? 'flex' : 'none';
         
@@ -5881,6 +6133,9 @@ async function loadChildTable(childKey, parentKey, parentPkVal) {
   else if (parentKey === 'operation_program') {
     if (childKey === 'expense') fkCol = 'expense';
   }
+  else if (parentKey === 'ticket' || parentKey === 'support' || childKey === 'ticket_comment') {
+    fkCol = 'ticket';
+  }
 
   try {
     let data = [];
@@ -5894,11 +6149,13 @@ async function loadChildTable(childKey, parentKey, parentPkVal) {
       lastRes = res;
       const allPol = res.data && Array.isArray(res.data) ? res.data : (Array.isArray(res) ? res : []);
       data = allPol.filter(r => (r.policy_name || '').toUpperCase().startsWith('OPPORTUNITY') && String(r.policy_id) !== 'VIRTUAL_OPPORTUNITY');
-    } else if (childKey === 'comment') {
+    } else if (childKey === 'comment' || childKey === 'ticket_comment') {
       // Fetch comment data; use employee cache if warm (instant), else render immediately
       // with email fallback and silently re-render names when employee data arrives
-      const url = (fkCol && fkVal)
-        ? `${mod.endpoint}?${fkCol}=${fkVal}&slice=${normalizedParentKey}&summary=false&limit=1000`
+      let queryCol = fkCol;
+      if (childKey === 'ticket_comment') queryCol = 'ticket';
+      const url = (queryCol && fkVal)
+        ? `${mod.endpoint}?${queryCol}=${fkVal}&slice=${normalizedParentKey}&summary=false&limit=1000`
         : `${mod.endpoint}?slice=${normalizedParentKey}&summary=false&limit=1000`;
       const res = await apiGet(url);
       lastRes = res;
@@ -5910,9 +6167,9 @@ async function loadChildTable(childKey, parentKey, parentPkVal) {
         getSelectOptions('employee').then(opts => {
           empOpts = opts;
           // Re-render comment names once employees arrive (if container still exists)
-          const cont = contentPane.querySelector(`#child-table-container-comment`);
+          const cont = contentPane.querySelector(`#child-table-container-${childKey}`);
           if (cont && opts.length > 0) {
-            loadChildTable('comment', parentKey, parentPkVal);
+            loadChildTable(childKey, parentKey, parentPkVal);
           }
         }).catch(() => {});
       }
@@ -5972,13 +6229,13 @@ async function loadChildTable(childKey, parentKey, parentPkVal) {
         childTbody.innerHTML = buildTableRows(childKey, data);
     }
 
-    if (childKey !== 'comment' && data.length === 0) {
+    if (childKey !== 'comment' && childKey !== 'ticket_comment' && data.length === 0) {
       const activeContainer = contentPane.querySelector(`#child-table-container-${childKey}`);
       if (activeContainer) activeContainer.innerHTML = `<div style="padding:20px;text-align:center;color:var(--text-muted);font-size:11px;">${typeof t === 'function' ? t('detail.no_related', 'No related records found.') : 'No related records found.'}</div>`;
       return;
     }
 
-    if (childKey === 'comment') {
+    if (childKey === 'comment' || childKey === 'ticket_comment') {
       const activeContainer = contentPane.querySelector(`#child-table-container-${childKey}`) || container;
       if (activeContainer) {
         if (window.innerWidth <= 900) {
@@ -6083,10 +6340,10 @@ async function loadChildTable(childKey, parentKey, parentPkVal) {
             gap: 8px;
         }
         </style>
-        <div class="comments-wrapper" style="display:flex; flex-direction:column; position:relative; background: var(--bg-default); width:100%;">
+        <div class="comments-wrapper" style="display:flex; flex-direction:column; position:relative; background: var(--bg-default); width:100%; height:100%;">
       `;
 
-      html += '<div class="comments-stream" style="padding: 12px; display:flex; flex-direction:column; gap:8px;">';
+      html += '<div class="comments-stream" style="padding: 12px; display:flex; flex-direction:column; gap:8px; flex:1; overflow-y:auto;">';
       if (data.length === 0) {
          html += `<div style="padding:40px 20px; text-align:center; color:var(--text-muted); font-size:11px; flex:1; display:flex; flex-direction:column; justify-content:center; align-items:center;">
            <span class="material-symbols-rounded" style="font-size:29px; opacity:0.5; margin-bottom:8px;">forum</span>
@@ -6132,11 +6389,27 @@ async function loadChildTable(childKey, parentKey, parentPkVal) {
             
             const formattedDate = formatDateTime(cmt.created_date) || date;
 
+            const requesterEmail = currentRecord ? (currentRecord.requester || currentRecord.sr_creater || currentRecord.created_by) : null;
+            const isDevComment = (childKey === 'ticket_comment') && (
+               (cmt.created_by === 'IT support' || cmt.comment_by === 'IT support') ||
+               (cmt.logs && cmt.logs.origin === 'helpdesk') ||
+               (requesterEmail && cmt.created_by !== requesterEmail && cmt.comment_by !== requesterEmail)
+            );
+            const displayAuthorInitial = (authorName === 'IT support') ? 'IT' : authorInitial;
+            const cardBg = (childKey === 'ticket_comment') ? (isDevComment ? '#FFEDD5' : '#F8FAFC') : '#FFFFFF';
+            const cardBorder = (childKey === 'ticket_comment') ? (isDevComment ? '#FDBA74' : '#E2E8F0') : '#E5E7EB';
+            const cardAlign = (childKey === 'ticket_comment') ? (isDevComment ? 'flex-end' : 'flex-start') : 'flex-start';
+            const cardWidth = (childKey === 'ticket_comment') ? 'fit-content' : '100%';
+            const cardMinWidth = (childKey === 'ticket_comment') ? '320px' : 'none';
+            const cardMaxWidth = (childKey === 'ticket_comment') ? '85%' : '100%';
+            const cardPadding = (childKey === 'ticket_comment') ? '12px 16px' : '16px';
+            const cardShadow = (childKey === 'ticket_comment') ? '0 1px 2px rgba(0,0,0,0.04)' : 'none';
+
             html += `
-              <div class="comment-card ${isMyComment ? 'my-comment' : ''}" data-comment-id="${cmt.comment_id}" style="margin-bottom:8px; background:#FFFFFF; padding:12px 16px; border-radius:8px; border:1px solid #E5E7EB; box-shadow:0 1px 2px rgba(0,0,0,0.04);">
-                <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:8px;">
+              <div class="comment-card ${isMyComment ? 'my-comment' : ''}" data-comment-id="${cmt.comment_id}" style="margin-bottom:8px; background:${cardBg}; padding:${cardPadding}; border-radius:12px; border:1px solid ${cardBorder}; box-shadow:${cardShadow}; max-width:${cardMaxWidth}; align-self:${cardAlign}; width:${cardWidth}; min-width:${cardMinWidth};">
+                <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:8px; gap:20px;">
                   <div style="display:flex; align-items:center; gap:10px;">
-                    <div style="width:32px; height:32px; border-radius:50%; background:#F97316; color:#fff; display:flex; align-items:center; justify-content:center; font-size:12px; font-weight:700; flex-shrink:0; letter-spacing:0.5px;">${authorInitial}</div>
+                    <div style="width:32px; height:32px; border-radius:50%; background:#F97316; color:#fff; display:flex; align-items:center; justify-content:center; font-size:12px; font-weight:700; flex-shrink:0; letter-spacing:0.5px;">${displayAuthorInitial}</div>
                     <div style="display:flex; flex-direction:column; gap:1px;">
                       <span style="font-size:13px; font-weight:600; color:#111827; line-height:1.3;">${escapeHTML(authorName)}</span>
                       <span style="font-size:11px; color:#9CA3AF; font-weight:400;">${formattedDate}</span>
@@ -6144,7 +6417,7 @@ async function loadChildTable(childKey, parentKey, parentPkVal) {
                   </div>
                   <div style="display:flex; gap:4px; margin-top:2px;">
                     <button style="padding:3px 6px; border:none; background:transparent; cursor:pointer; color:#9CA3AF; border-radius:4px; transition:color 0.2s;" onmouseover="this.style.color='#6B7280'" onmouseout="this.style.color='#9CA3AF'" onclick="window.replyToComment(this, '${cmt.comment_by || authorName}', '${cmt.comment_id}', '${parentKey}', '${parentPkVal}')" title="${t('btn.reply', 'Reply')}"><span class="material-symbols-rounded" style="font-size:16px;">reply</span></button>
-                    ${(authUser.email === cmt.comment_by) ? `<button style="padding:3px 6px; border:none; background:transparent; cursor:pointer; color:#9CA3AF; border-radius:4px; transition:color 0.2s;" onmouseover="this.style.color='#EF4444'" onmouseout="this.style.color='#9CA3AF'" onclick="confirmDelete('comment', '${cmt.comment_id}', t('msg.this_comment', 'this comment'))" title="${t('btn.delete', 'Delete')}"><span class="material-symbols-rounded" style="font-size:16px;">delete</span></button>` : ''}
+                    ${(authUser.email === cmt.comment_by) ? `<button style="padding:3px 6px; border:none; background:transparent; cursor:pointer; color:#9CA3AF; border-radius:4px; transition:color 0.2s;" onmouseover="this.style.color='#EF4444'" onmouseout="this.style.color='#9CA3AF'" onclick="confirmDelete('${childKey}', '${cmt.comment_id}', t('msg.this_comment', 'this comment'))" title="${t('btn.delete', 'Delete')}"><span class="material-symbols-rounded" style="font-size:16px;">delete</span></button>` : ''}
                   </div>
                 </div>
                 ${toTags}
@@ -6188,7 +6461,7 @@ async function loadChildTable(childKey, parentKey, parentPkVal) {
                  <span id="inline-file-name" style="font-size:11px; color:#9CA3AF; max-width:100px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;"></span>
                  <button onclick="const r=this.closest('.inline-comment-box').querySelector('#inline-link-row'); r.style.display = r.style.display==='none'?'flex':'none';" style="display:inline-flex; align-items:center; gap:5px; padding:8px 16px; height:40px; border:1px solid #E5E7EB; border-radius:8px; background:#FFFFFF; color:#475569; font-size:13px; font-weight:500; cursor:pointer; font-family:inherit; transition:all 0.2s; white-space:nowrap; box-sizing:border-box;" onmouseover="this.style.borderColor='#F97316'; this.style.color='#F97316';" onmouseout="this.style.borderColor='#E5E7EB'; this.style.color='#475569';"><span class="material-symbols-rounded" style="font-size:15px;">link</span>Attached Link</button>
               </div>
-              <button onclick="window.submitInlineComment(this, '${parentKey}', '${parentPkVal}')" style="display:inline-flex; align-items:center; gap:6px; padding:8px 20px; height:40px; border:none; border-radius:8px; background:#F97316; color:#FFFFFF; font-size:14px; font-weight:600; cursor:pointer; font-family:inherit; transition:background 0.2s; flex-shrink:0; box-sizing:border-box;" onmouseover="this.style.background='#EA580C'" onmouseout="this.style.background='#F97316'">${typeof t === 'function' ? t('btn.send', 'Send') : 'Send'} <span class="material-symbols-rounded" style="font-size:15px;">send</span></button>
+              <button onclick="window.submitInlineComment(this, '${parentKey}', '${parentPkVal}', '${childKey}')" style="display:inline-flex; align-items:center; gap:6px; padding:8px 20px; height:40px; border:none; border-radius:8px; background:#F97316; color:#FFFFFF; font-size:14px; font-weight:600; cursor:pointer; font-family:inherit; transition:background 0.2s; flex-shrink:0; box-sizing:border-box;" onmouseover="this.style.background='#EA580C'" onmouseout="this.style.background='#F97316'">${typeof t === 'function' ? t('btn.send', 'Send') : 'Send'} <span class="material-symbols-rounded" style="font-size:15px;">send</span></button>
            </div>
            <!-- Link input row (hidden by default) -->
            <div id="inline-link-row" style="display:none; align-items:center; gap:8px;">
@@ -6455,7 +6728,7 @@ window.filterInlineTags = function(inputEl) {
   dropdown.style.display = 'block';
 };
 
-window.submitInlineComment = async function(btn, parentKey, parentPkVal) {
+window.submitInlineComment = async function(btn, parentKey, parentPkVal, childKey = 'comment') {
   const commentBox = btn.closest('.inline-comment-box');
   if (!commentBox) return;
   
@@ -6476,7 +6749,8 @@ window.submitInlineComment = async function(btn, parentKey, parentPkVal) {
   }
   
   let dbCol = parentKey;
-  if (['my_request', 'my_approval', 'my_task', 'my_team'].includes(parentKey)) dbCol = 'request';
+  if (['my_request', 'my_approval', 'my_task', 'my_team', 'request'].includes(parentKey)) dbCol = 'request';
+  else if (parentKey === 'support' || parentKey === 'ticket') dbCol = 'ticket';
   
   const body = {
      [dbCol]: parentPkVal,
@@ -6487,7 +6761,7 @@ window.submitInlineComment = async function(btn, parentKey, parentPkVal) {
   };
   
   try {
-     await apiPost('/table/comment', body);
+     await apiPost('/table/' + childKey, body);
      showToast(typeof t === 'function' ? t('toast.comment_sent', 'Comment sent!') : 'Comment sent!', 'success');
      if (textEl) textEl.value = '';
      if (linkEl) linkEl.value = '';
@@ -6497,7 +6771,7 @@ window.submitInlineComment = async function(btn, parentKey, parentPkVal) {
      window.renderSelectedTags(commentBox);
      
      // Reload the child table in the correct pane
-     loadChildTable('comment', parentKey, parentPkVal);
+     loadChildTable(childKey, parentKey, parentPkVal);
   } catch (err) {
      showToast(err.message, 'error');
   }
@@ -6747,7 +7021,11 @@ async function openAddModal(moduleKey, initialData = null) {
     }
   }
 
-  document.getElementById('form-modal-title').textContent = `${t('form.add_title', 'Add')} ${getModuleMeta(moduleKey).title}`;
+  if (moduleKey === 'support') {
+    document.getElementById('form-modal-title').textContent = 'New Support Ticket';
+  } else {
+    document.getElementById('form-modal-title').textContent = `${t('form.add_title', 'Add')} ${getModuleMeta(moduleKey).title}`;
+  }
   const body = await buildFormHTML(moduleKey, initialData);
   document.getElementById('form-modal-body').innerHTML = body;
   initializeSearchableDropdowns(document.getElementById('form-modal-body'));
@@ -6761,9 +7039,9 @@ async function openAddModal(moduleKey, initialData = null) {
   initFormRealtimeValidation(moduleKey);
   initFormNumericFormatting(moduleKey);
 
-  if (['request', 'my_request', 'my_approval', 'my_task', 'my_team'].includes(moduleKey)) {
+  if (['request', 'my_request', 'my_approval', 'my_task', 'my_team', 'support'].includes(moduleKey)) {
     await handleRequestCompanyChange();
-    await handleRequestTypeChange('request_type');
+    await handleRequestTypeChange(moduleKey === 'support' ? 'ticket_type' : 'request_type');
     await initProcessDescriptionAndVisibility();
   }
 
@@ -6839,6 +7117,14 @@ async function renderFieldHTML(moduleKey, field, record) {
 
   if (record && record[field.key] !== null && record[field.key] !== undefined) {
     val = parseBufferVal(record[field.key]);
+    if (field.type === 'date' && val) {
+      try {
+        const d = new Date(val);
+        if (!isNaN(d.getTime())) {
+          val = d.toISOString().slice(0, 10);
+        }
+      } catch(e) {}
+    }
   } else if (!isEdit && field.defaultValue !== undefined) {
     val = typeof field.defaultValue === 'function' ? field.defaultValue() : field.defaultValue;
   }
@@ -7988,7 +8274,7 @@ async function doDelete(moduleKey, pkVal) {
       } else {
         // We deleted a child record (like a comment)
         if (currentRecord) {
-           if (moduleKey === 'comment') {
+           if (moduleKey === 'comment' || moduleKey === 'ticket_comment') {
               const cmtEl = document.querySelector(`[data-comment-id="${pkVal}"]`);
               if (cmtEl) {
                  cmtEl.style.transition = 'opacity 0.3s ease';
@@ -8336,66 +8622,15 @@ function handleRealTimeUpdate(payload) {
   updateSyncStatus(`${t('sync.synced_at', 'Live synced at')} ${timeStr}`);
 
   // Handle Comment Stream (Smooth UI Injection)
-  if (table === 'comment' && action === 'insert') {
-    const parentId = record.request; // ID of the parent request
+  if ((table === 'comment' || table === 'ticket_comment') && action === 'insert') {
+    const parentId = record.ticket || record.request; // ID of the parent request/ticket
     
     // Resolve the actual module because currentModule might be a dashboard view (e.g. 'my_request')
     const actualModule = (['my_request', 'my_approval', 'my_task', 'my_team'].includes(currentModule)) ? 'request' : currentModule;
     const pkField = MODULES[actualModule] ? MODULES[actualModule].pk : null;
 
     if (currentView === 'detail' && currentRecord && pkField && String(currentRecord[pkField]) === String(parentId)) {
-       // Append comment only if it doesn't already exist
-       const stream = document.querySelector('.comments-stream');
-       if (stream && !stream.querySelector(`[data-comment-id="${record.comment_id}"]`)) {
-          // Pre-fetch employee map from localStorage or just use basic UI for live injection
-          const author = record.created_by || 'System';
-          const authorInitial = author.substring(0,1).toUpperCase();
-          const date = new Date().toLocaleString();
-          const content = escapeHTML(record.comment || '');
-          let attachmentsHtml = '';
-          if (record.file || record.link) {
-             attachmentsHtml += `<div style="margin-top:10px; display:flex; flex-direction:column; gap:6px;">`;
-             if (record.file) {
-                if (String(record.file).startsWith('data:image')) {
-                   attachmentsHtml += `<div style="border:1px solid var(--border); border-radius:6px; overflow:hidden; display:inline-block; max-width:100%;"><img src="${record.file}" style="width:100%; height:auto; display:block;" /></div>`;
-                } else {
-                   const downloadFileName = (currentRecord.sr_id || parentId || currentModule) + '_attachment_' + (record.comment_id || '');
-                   attachmentsHtml += `<a href="${record.file}" download="${downloadFileName}" style="display:inline-flex; align-items:center; gap:6px; padding:6px 12px; background:var(--bg-hover); border:1px solid var(--border); border-radius:6px; font-size:10px; color:var(--text); text-decoration:none;"><span class="material-symbols-rounded" style="font-size:13px;">attach_file</span> ${downloadFileName}</a>`;
-                }
-             }
-             if (record.link) {
-                attachmentsHtml += `<a href="${record.link}" target="_blank" style="display:inline-flex; align-items:center; gap:6px; padding:6px 12px; background:var(--bg-hover); border:1px solid var(--border); border-radius:6px; font-size:11px; color:var(--accent); text-decoration:none; word-break:break-all;">🔗 ${escapeHTML(record.link)}</a>`;
-             }
-             attachmentsHtml += `</div>`;
-          }
-          let toTags = '';
-          if (record.tag) {
-             const toArr = Array.isArray(record.tag) ? record.tag : (typeof record.tag === 'string' ? record.tag.split(',') : []);
-             if (toArr.length > 0) {
-                const tagHtml = toArr.map(email => `<span style="display:inline-block; padding:2px 8px; background:rgba(2, 132, 199, 0.1); color:#0284c7; border-radius:12px; font-size:8px; font-weight:700; margin-right:4px;">@${escapeHTML(email.trim().split('@')[0])}</span>`).join('');
-                toTags = `<div style="margin-bottom:8px; display:flex; align-items:center; flex-wrap:wrap;">${tagHtml}</div>`;
-             }
-          }
-          const html = `
-             <div class="comment-card" data-comment-id="${record.comment_id}" style="margin-bottom:4px; background: var(--bg-card); padding: 6px 8px; border-radius: 8px; border: 1px solid var(--border); box-shadow: 0 1px 3px rgba(0,0,0,0.05); animation: fade-in 0.3s ease-out;">
-               <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
-                 <div style="font-weight:bold; font-size:11px; color:var(--text); display:flex; align-items:center; gap:8px;">
-                   <div style="width:24px; height:24px; border-radius:50%; background:var(--primary); color:white; display:flex; align-items:center; justify-content:center; font-size:10px;">${authorInitial}</div>
-                   ${escapeHTML(author)}
-                 </div>
-                 <div style="font-size:10px; color:var(--text-muted);">${date}</div>
-               </div>
-               ${toTags}
-               <div style="font-size:12px; color:var(--text); line-height:1.5; white-space:pre-wrap;">${content}</div>
-               ${attachmentsHtml}
-               <div style="margin-top:10px; display:flex; gap:10px;">
-                  <button class="btn btn-outline btn-sm" style="font-size:10px; padding:2px 8px; border-radius:12px; height:auto;" onclick="replyToComment('${author}', '${record.comment_id}', 'request', '${parentId}')">💬 ${typeof t === 'function' ? t('btn.reply', 'Reply') : 'Reply'}</button>
-                  ${(authUser.email === record.created_by) ? `<button class="btn btn-outline btn-sm" style="font-size:10px; padding:2px 8px; border-radius:12px; height:auto; color:var(--accent-red); border-color:var(--accent-red);" onclick="confirmDelete('comment', '${record.comment_id}', t('msg.this_comment', 'this comment'))">🗑️ ${typeof t === 'function' ? t('btn.delete', 'Delete') : 'Delete'}</button>` : ''}
-               </div>
-             </div>
-          `;
-          stream.insertAdjacentHTML('afterbegin', html);
-       }
+       loadChildTable(table, currentModule, parentId);
     }
   } else {
     // 1. Clear lookup caches if a setting table changes
@@ -8525,6 +8760,11 @@ window.isColumnAllowed = function (moduleKey, colKey) {
 window.isActionAllowed = function(viewName, actionId) {
   let viewKey = viewName.toLowerCase();
   const actId = actionId.toLowerCase();
+
+  if (viewKey === 'support') {
+    if (actId === 'add' || actId === 'edit') return true;
+    if (actId === 'delete') return false;
+  }
 
   if (!window.userActionPermissions) return false;
 
@@ -8718,6 +8958,30 @@ async function applyMenuPermissions() {
   }
 }
 
+function adjustSidebarForHelpdesk() {
+  if (!window.isHelpdesk) return;
+  const toHide = [
+    'nav-my_request', 'nav-my_approval', 'nav-my_task', 'nav-my_team',
+    'nav-my_company', 'nav-department',
+    'nav-payment', 'nav-expense', 'nav-invoice', 'nav-account',
+    'nav-service', 'nav-asset', 'nav-request_activity_log'
+  ];
+  toHide.forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.style.display = 'none';
+  });
+  const supportEl = document.querySelector('#nav-support span[data-i18n="nav.support"]');
+  if (supportEl) {
+    supportEl.textContent = typeof i18next !== 'undefined' ? i18next.t('nav.support', 'Support') : 'Support';
+  }
+  document.querySelectorAll('.sidebar-section').forEach(sec => {
+    const visibleLinks = Array.from(sec.querySelectorAll('a.nav-item')).filter(a => a.style.display !== 'none');
+    if (visibleLinks.length === 0) {
+      sec.style.display = 'none';
+    }
+  });
+}
+
 // ============================================================
 // INIT
 // ============================================================
@@ -8731,6 +8995,7 @@ window.addEventListener('DOMContentLoaded', async () => {
       const setupStatus = await apiGet('/system-setup/status');
       window.setupCompleted = setupStatus.setupCompleted;
       window.setupTableCounts = setupStatus.tableCounts;
+      window.isHelpdesk = false;
       if (window.setupCompleted === false) {
         document.body.classList.add('setup-active');
         const navSetup = document.getElementById('nav-setup');
@@ -8744,6 +9009,15 @@ window.addEventListener('DOMContentLoaded', async () => {
 
   // Apply menu permissions
   await applyMenuPermissions();
+
+  // Adjust sidebar layout for helpdesk app
+  adjustSidebarForHelpdesk();
+
+  // Show the sidebar nav once adjusted
+  const sidebarNav = document.querySelector('.sidebar-nav');
+  if (sidebarNav) {
+    sidebarNav.style.opacity = '1';
+  }
 
   // Set Greeting
   const wrapperEl = document.getElementById('topbar-greeting-wrapper');
@@ -8973,7 +9247,7 @@ async function initProcessDescriptionAndVisibility() {
 }
 
 window.handleRequestTypeChange = async function (sourceField) {
-  const typeEl = document.getElementById('f-request_type');
+  const typeEl = document.getElementById('f-ticket_type') || document.getElementById('f-request_type');
   const policyId = typeEl ? typeEl.value : null;
   if (!policyId) {
     updateProcessDescriptionDetails(null);
@@ -8982,7 +9256,9 @@ window.handleRequestTypeChange = async function (sourceField) {
   }
 
   try {
-    const policies = await getSelectOptions('policy');
+    const isTicketType = !!document.getElementById('f-ticket_type');
+    const optionSource = (isTicketType && typeof MODULES !== 'undefined' && MODULES['helpdesk_policy']) ? 'helpdesk_policy' : 'policy';
+    const policies = await getSelectOptions(optionSource);
     const policy = policies.find(p => String(p.policy_id) === String(policyId));
     if (!policy) {
       updateProcessDescriptionDetails(null);
@@ -8990,20 +9266,21 @@ window.handleRequestTypeChange = async function (sourceField) {
       return;
     }
 
-    // 1. Generate SR ID if empty (New record)
-    const srIdInput = document.getElementById('f-sr_id');
-    if (srIdInput && !srIdInput.value) {
+    // 1. Generate SR ID/Ticket ID if empty (New record)
+    const idInput = document.getElementById('f-ticket_id') || document.getElementById('f-sr_id');
+    if (idInput && !idInput.value) {
       const now = new Date();
       const dateStr = now.getFullYear() + String(now.getMonth() + 1).padStart(2, '0') + String(now.getDate()).padStart(2, '0');
       const randomStr = Math.random().toString(36).substring(2, 6).toUpperCase();
-      srIdInput.value = `SR-${dateStr}-${randomStr}`;
+      idInput.value = (isTicketType ? 'TK-' : 'SR-') + dateStr + '-' + randomStr;
     }
 
-    // 2. Map standard fields (only if request_type changed)
-    if (sourceField === 'request_type') {
+    // 2. Map standard fields (only if type changed)
+    if (sourceField === 'request_type' || sourceField === 'ticket_type') {
       const fieldsToMap = {
         'f-policy_lead': policy.policy_lead || '',
         'f-sr_owner': policy.sr_owner || '',
+        'f-sr_coordinator': policy.sr_coordinator || policy.sr_owner || '',
         'f-approval_level': policy.approval_level || '',
         'f-tier_1_status': 'Not started yet',
         'f-tier_2_status': 'Not started yet',
@@ -9392,6 +9669,10 @@ window.duplicateRecord = async function(moduleKey, pkVal) {
     initialData.payment_status = 'Draft';
     delete initialData.transaction_id;
     delete initialData.payment_date;
+    delete initialData.due_date;
+    delete initialData.value;
+    delete initialData.value_in_vnd;
+    delete initialData.exchange_rate;
   }
 
   const resolvedAddKey = ['my_request', 'my_approval', 'my_task', 'my_team'].includes(moduleKey) ? 'request' : moduleKey;
@@ -9994,7 +10275,7 @@ function applyDashboardFilters(viewKey) {
 
     const fy = r._cache?.fy || getFiscalYear(r.sr_submitted_date || r.created_date);
     const sr_status = r.sr_status || 'Unknown';
-    const process_status = r.process_status || 'N/A';
+    const process_status = r.process_status || 'Unknown';
     const approval_status = r._cache?.approvalStatus || getApprovalStatusForUser(r);
     const sr_owner = r._cache?.srOwnerName || resolveEmployeeName(r.sr_owner) || 'Unknown';
     const isRated = (r.rating && typeof r.rating === 'object' && r.rating.point !== undefined && r.rating.point !== null);
@@ -10003,15 +10284,27 @@ function applyDashboardFilters(viewKey) {
     for (const [filterKey, filterValues] of Object.entries(dashboardFilters)) {
       if (filterValues.size === 0) continue;
 
-      let cardValue = '';
-      if (filterKey === 'fy') cardValue = fy;
-      else if (filterKey === 'sr_status') cardValue = sr_status;
-      else if (filterKey === 'process_status') cardValue = process_status;
-      else if (filterKey === 'approval_status') cardValue = approval_status;
-      else if (filterKey === 'sr_owner') cardValue = sr_owner;
-      else if (filterKey === 'rating_status') cardValue = rating_status;
+      if (filterKey === 'sr_owner') {
+        let owners = [];
+        if (Array.isArray(r.sr_owner)) {
+          owners = r.sr_owner;
+        } else if (typeof r.sr_owner === 'string') {
+          owners = r.sr_owner.split(',').map(s => s.trim().replace(/^\[|\]$/g, '')).filter(Boolean);
+        }
+        const ownerNames = owners.map(email => resolveEmployeeName(email) || email || 'Unknown');
+        if (owners.length === 0) ownerNames.push('Unknown');
+        const hasMatch = ownerNames.some(name => filterValues.has(name));
+        if (!hasMatch) return false;
+      } else {
+        let cardValue = '';
+        if (filterKey === 'fy') cardValue = fy;
+        else if (filterKey === 'sr_status') cardValue = sr_status;
+        else if (filterKey === 'process_status') cardValue = process_status;
+        else if (filterKey === 'approval_status') cardValue = approval_status;
+        else if (filterKey === 'rating_status') cardValue = rating_status;
 
-      if (!filterValues.has(cardValue)) return false;
+        if (!filterValues.has(cardValue)) return false;
+      }
     }
     return true;
   });
@@ -11344,6 +11637,67 @@ window.handlePaymentCompanyChange = async function() {
     }
   } catch (err) {
     console.warn('Error in handlePaymentCompanyChange:', err);
+  }
+};
+
+window.openChangePasswordModal = function() {
+  const form = document.getElementById('change-password-form');
+  if (form) form.reset();
+  const errorMsg = document.getElementById('cp-error-msg');
+  if (errorMsg) {
+    errorMsg.style.display = 'none';
+    errorMsg.textContent = '';
+  }
+  openModal('change-password-modal');
+};
+
+window.submitChangePassword = async function(event) {
+  event.preventDefault();
+  const oldPassword = document.getElementById('cp-old-password').value;
+  const newPassword = document.getElementById('cp-new-password').value;
+  const confirmPassword = document.getElementById('cp-confirm-password').value;
+  const errorMsg = document.getElementById('cp-error-msg');
+  
+  if (newPassword !== confirmPassword) {
+    errorMsg.textContent = (typeof t === 'function' ? t('toast.passwords_do_not_match', 'Mật khẩu mới không trùng khớp!') : 'Mật khẩu mới không trùng khớp!');
+    errorMsg.style.display = 'block';
+    return;
+  }
+  
+  try {
+    const res = await apiPost('/auth/change-password', { oldPassword, newPassword });
+    closeModal('change-password-modal');
+    showToast(res.message || 'Đổi mật khẩu thành công!', 'success');
+  } catch (err) {
+    errorMsg.textContent = err.message || 'Có lỗi xảy ra.';
+    errorMsg.style.display = 'block';
+  }
+};
+
+window.releaseTenantUserSeat = async function(email) {
+  const confirmMsg = typeof t === 'function' 
+    ? t('seat.confirm_release', 'Bạn có chắc chắn muốn giải phóng seat cho user này không?') 
+    : 'Bạn có chắc chắn muốn giải phóng seat cho user này không?';
+    
+  if (!confirm(confirmMsg)) return;
+  
+  try {
+    const releasingMsg = typeof t === 'function' ? t('seat.releasing', 'Đang giải phóng seat...') : 'Đang giải phóng seat...';
+    showToast(releasingMsg, 'info');
+    
+    await apiPost('/employees/tenant-seats/release', { email });
+    
+    const successMsg = typeof t === 'function' ? t('seat.release_success', 'Giải phóng seat thành công') : 'Giải phóng seat thành công';
+    showToast(successMsg, 'success');
+    
+    // Refresh the detail view if we are still on the cms_tenant_info tab
+    const hash = window.location.hash;
+    const parts = hash.replace('#', '').split('/');
+    if (parts[0] === 'cms_tenant_info' && parts[1]) {
+      openDetailInternal('cms_tenant_info', parts[1], true);
+    }
+  } catch (err) {
+    showToast(err.message, 'error');
   }
 };
 

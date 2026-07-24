@@ -14,120 +14,123 @@ const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
   max: 30, // Tối đa 30 kết nối đồng thời từ 1 instance Node.js
   idleTimeoutMillis: 30000, // Đóng kết nối nhàn rỗi sau 30 giây
-  connectionTimeoutMillis: 2000, // Timeout nếu không kết nối được sau 2 giây
+  connectionTimeoutMillis: 10000, // Timeout nếu không kết nối được sau 10 giây
   ssl: needsSSL ? { rejectUnauthorized: false } : false
 });
 
 module.exports = pool;
 
 // Auto-run migrations for renaming request_detail to comment
+if (process.env.DATABASE_URL && process.env.DATABASE_URL.includes('crc_helpdesk_db')) {
+  console.log('Skipping database migrations for shared helpdesk DB.');
+} else {
 pool.query(`
   DO $$
   BEGIN
-    IF EXISTS (SELECT FROM pg_tables WHERE schemaname = 'public' AND tablename = 'request_detail') THEN
-      ALTER TABLE request_detail RENAME TO "comment";
+    IF EXISTS (SELECT FROM pg_tables WHERE schemaname = current_schema() AND tablename = 'request_detail') THEN
+      EXECUTE 'ALTER TABLE request_detail RENAME TO "comment"';
     END IF;
-    IF EXISTS (SELECT FROM information_schema.columns WHERE table_name = 'comment' AND column_name = 'to') THEN
-      ALTER TABLE "comment" RENAME COLUMN "to" TO tag;
+    IF EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'comment' AND column_name = 'to') THEN
+      EXECUTE 'ALTER TABLE "comment" RENAME COLUMN "to" TO tag';
     END IF;
-    IF EXISTS (SELECT FROM information_schema.columns WHERE table_name = 'comment' AND column_name = 'request_detail_id') THEN
-      ALTER TABLE "comment" RENAME COLUMN request_detail_id TO comment_id;
+    IF EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'comment' AND column_name = 'request_detail_id') THEN
+      EXECUTE 'ALTER TABLE "comment" RENAME COLUMN request_detail_id TO comment_id';
     END IF;
-    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_name = 'comment' AND column_name = 'file') THEN
-      ALTER TABLE "comment" ADD COLUMN file TEXT;
+    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'comment' AND column_name = 'file') THEN
+      EXECUTE 'ALTER TABLE "comment" ADD COLUMN file TEXT';
     END IF;
-    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_name = 'comment' AND column_name = 'reply_to') THEN
-      ALTER TABLE "comment" ADD COLUMN reply_to TEXT;
+    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'comment' AND column_name = 'reply_to') THEN
+      EXECUTE 'ALTER TABLE "comment" ADD COLUMN reply_to TEXT';
     END IF;
 
     -- Rename action_rules.table_name to view_name
-    IF EXISTS (SELECT FROM information_schema.columns WHERE table_name = 'action_rules' AND column_name = 'table_name') THEN
-      ALTER TABLE "action_rules" RENAME COLUMN table_name TO view_name;
+    IF EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'action_rules' AND column_name = 'table_name') THEN
+      EXECUTE 'ALTER TABLE "action_rules" RENAME COLUMN table_name TO view_name';
     END IF;
 
     -- Add display_name to action_rules
-    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_name = 'action_rules' AND column_name = 'display_name') THEN
-      ALTER TABLE "action_rules" ADD COLUMN display_name TEXT;
+    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'action_rules' AND column_name = 'display_name') THEN
+      EXECUTE 'ALTER TABLE "action_rules" ADD COLUMN display_name TEXT';
     END IF;
 
     -- Add display to action_rules
-    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_name = 'action_rules' AND column_name = 'display') THEN
-      ALTER TABLE "action_rules" ADD COLUMN display BOOLEAN DEFAULT TRUE;
+    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'action_rules' AND column_name = 'display') THEN
+      EXECUTE 'ALTER TABLE "action_rules" ADD COLUMN display BOOLEAN DEFAULT TRUE';
     END IF;
 
     -- Add rating JSONB to request table
-    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_name = 'request' AND column_name = 'rating') THEN
-      ALTER TABLE "request" ADD COLUMN rating JSONB;
+    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'request' AND column_name = 'rating') THEN
+      EXECUTE 'ALTER TABLE "request" ADD COLUMN rating JSONB';
     END IF;
 
     -- Add elements TEXT[] to request table
-    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_name = 'request' AND column_name = 'elements') THEN
-      ALTER TABLE "request" ADD COLUMN elements TEXT[];
+    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'request' AND column_name = 'elements') THEN
+      EXECUTE 'ALTER TABLE "request" ADD COLUMN elements TEXT[]';
     ELSE
-      IF (SELECT data_type FROM information_schema.columns WHERE table_name = 'request' AND column_name = 'elements') <> 'ARRAY' THEN
-        ALTER TABLE "request" ALTER COLUMN elements TYPE TEXT[] USING string_to_array(elements, ',');
+      IF (SELECT data_type FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'request' AND column_name = 'elements') <> 'ARRAY' THEN
+        EXECUTE 'ALTER TABLE "request" ALTER COLUMN elements TYPE TEXT[] USING string_to_array(elements, '','')';
       END IF;
     END IF;
 
     -- Rename sr_created_date to sr_submitted_date in request table if it exists AND sr_submitted_date does not exist
-    IF EXISTS (SELECT FROM information_schema.columns WHERE table_name = 'request' AND column_name = 'sr_created_date') AND NOT EXISTS (SELECT FROM information_schema.columns WHERE table_name = 'request' AND column_name = 'sr_submitted_date') THEN
-      ALTER TABLE "request" RENAME COLUMN sr_created_date TO sr_submitted_date;
+    IF EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'request' AND column_name = 'sr_created_date') AND NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'request' AND column_name = 'sr_submitted_date') THEN
+      EXECUTE 'ALTER TABLE "request" RENAME COLUMN sr_created_date TO sr_submitted_date';
     END IF;
 
     -- Rename sr_start_date to sr_created_date in request table if it exists
-    IF EXISTS (SELECT FROM information_schema.columns WHERE table_name = 'request' AND column_name = 'sr_start_date') THEN
-      ALTER TABLE "request" RENAME COLUMN sr_start_date TO sr_created_date;
+    IF EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'request' AND column_name = 'sr_start_date') THEN
+      EXECUTE 'ALTER TABLE "request" RENAME COLUMN sr_start_date TO sr_created_date';
     END IF;
 
     -- Alter sr_created_date to type timestamp without time zone in request table if it is not
-    IF EXISTS (SELECT FROM information_schema.columns WHERE table_name = 'request' AND column_name = 'sr_created_date') THEN
-      IF (SELECT data_type FROM information_schema.columns WHERE table_name = 'request' AND column_name = 'sr_created_date') <> 'timestamp without time zone' THEN
-        ALTER TABLE "request" ALTER COLUMN sr_created_date TYPE timestamp without time zone USING sr_created_date::timestamp without time zone;
+    IF EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'request' AND column_name = 'sr_created_date') THEN
+      IF (SELECT data_type FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'request' AND column_name = 'sr_created_date') <> 'timestamp without time zone' THEN
+        EXECUTE 'ALTER TABLE "request" ALTER COLUMN sr_created_date TYPE timestamp without time zone USING sr_created_date::timestamp without time zone';
       END IF;
-      ALTER TABLE "request" ALTER COLUMN sr_created_date SET DEFAULT CURRENT_TIMESTAMP;
+      EXECUTE 'ALTER TABLE "request" ALTER COLUMN sr_created_date SET DEFAULT CURRENT_TIMESTAMP';
     END IF;
 
     -- Add invoice_request to invoice table (sub-request ID created by invoice request action)
-    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_name = 'invoice' AND column_name = 'invoice_request') THEN
-      ALTER TABLE "invoice" ADD COLUMN invoice_request TEXT;
+    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'invoice' AND column_name = 'invoice_request') THEN
+      EXECUTE 'ALTER TABLE "invoice" ADD COLUMN invoice_request TEXT';
     END IF;
 
     -- Add payment_request to payment table (sub-request ID created by payment request action)
-    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_name = 'payment' AND column_name = 'payment_request') THEN
-      ALTER TABLE "payment" ADD COLUMN payment_request TEXT;
+    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'payment' AND column_name = 'payment_request') THEN
+      EXECUTE 'ALTER TABLE "payment" ADD COLUMN payment_request TEXT';
     END IF;
 
     -- Add company_id and department_id to policy_and_program table
-    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_name = 'policy_and_program' AND column_name = 'company_id') THEN
-      ALTER TABLE "policy_and_program" ADD COLUMN company_id TEXT DEFAULT '1';
+    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'policy_and_program' AND column_name = 'company_id') THEN
+      EXECUTE 'ALTER TABLE "policy_and_program" ADD COLUMN company_id TEXT DEFAULT ''1''';
     ELSE
-      ALTER TABLE "policy_and_program" ALTER COLUMN company_id SET DEFAULT '1';
+      EXECUTE 'ALTER TABLE "policy_and_program" ALTER COLUMN company_id SET DEFAULT ''1''';
     END IF;
     UPDATE "policy_and_program" SET company_id = '1' WHERE company_id IS NULL;
 
-    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_name = 'policy_and_program' AND column_name = 'department_id') THEN
-      ALTER TABLE "policy_and_program" ADD COLUMN department_id TEXT;
+    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'policy_and_program' AND column_name = 'department_id') THEN
+      EXECUTE 'ALTER TABLE "policy_and_program" ADD COLUMN department_id TEXT';
     END IF;
 
     -- Add city, state, province, base_currency, and currency_list to my_company table
-    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_name = 'my_company' AND column_name = 'city') THEN
-      ALTER TABLE "my_company" ADD COLUMN city TEXT;
+    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'my_company' AND column_name = 'city') THEN
+      EXECUTE 'ALTER TABLE "my_company" ADD COLUMN city TEXT';
     END IF;
-    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_name = 'my_company' AND column_name = 'state') THEN
-      ALTER TABLE "my_company" ADD COLUMN state TEXT;
+    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'my_company' AND column_name = 'state') THEN
+      EXECUTE 'ALTER TABLE "my_company" ADD COLUMN state TEXT';
     END IF;
-    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_name = 'my_company' AND column_name = 'province') THEN
-      ALTER TABLE "my_company" ADD COLUMN province TEXT;
+    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'my_company' AND column_name = 'province') THEN
+      EXECUTE 'ALTER TABLE "my_company" ADD COLUMN province TEXT';
     END IF;
-    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_name = 'my_company' AND column_name = 'base_currency') THEN
-      ALTER TABLE "my_company" ADD COLUMN base_currency TEXT;
+    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'my_company' AND column_name = 'base_currency') THEN
+      EXECUTE 'ALTER TABLE "my_company" ADD COLUMN base_currency TEXT';
     END IF;
-    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_name = 'my_company' AND column_name = 'currency_list') THEN
-      ALTER TABLE "my_company" ADD COLUMN currency_list TEXT;
+    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'my_company' AND column_name = 'currency_list') THEN
+      EXECUTE 'ALTER TABLE "my_company" ADD COLUMN currency_list TEXT';
     END IF;
 
     -- Migrate cms_tenant_info domain if it exists
-    IF EXISTS (SELECT FROM pg_tables WHERE schemaname = 'public' AND tablename = 'cms_tenant_info') THEN
+    IF EXISTS (SELECT FROM pg_tables WHERE schemaname = current_schema() AND tablename = 'cms_tenant_info') THEN
       UPDATE cms_tenant_info 
       SET tenant_domain = REPLACE(tenant_domain, 'rqc.terax.ai', 'dev.terax.ai')
       WHERE tenant_domain LIKE '%rqc.terax.ai%';
@@ -142,13 +145,13 @@ pool.query(`
 
     -- Migrate tier update dates to UTC
     IF NOT EXISTS (SELECT 1 FROM system_setup WHERE key = 'migration_tier_dates_utc') THEN
-      IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'request' AND column_name = 'tier_1_update_date' AND data_type <> 'timestamp without time zone') THEN
+      IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'request' AND column_name = 'tier_1_update_date' AND data_type <> 'timestamp without time zone') THEN
         EXECUTE 'ALTER TABLE request ALTER COLUMN tier_1_update_date TYPE timestamp without time zone';
       END IF;
-      IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'request' AND column_name = 'tier_2_update_date' AND data_type <> 'timestamp without time zone') THEN
+      IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'request' AND column_name = 'tier_2_update_date' AND data_type <> 'timestamp without time zone') THEN
         EXECUTE 'ALTER TABLE request ALTER COLUMN tier_2_update_date TYPE timestamp without time zone';
       END IF;
-      IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'request' AND column_name = 'tier_3_update_date' AND data_type <> 'timestamp without time zone') THEN
+      IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'request' AND column_name = 'tier_3_update_date' AND data_type <> 'timestamp without time zone') THEN
         EXECUTE 'ALTER TABLE request ALTER COLUMN tier_3_update_date TYPE timestamp without time zone';
       END IF;
 
@@ -159,6 +162,69 @@ pool.query(`
       INSERT INTO system_setup (key, value, updated_at) VALUES ('migration_tier_dates_utc', 'done', CURRENT_TIMESTAMP);
     END IF;
   END $$;
+
+  -- Rename sr_owner to sr_coordinator in ticket table if it exists
+  DO $$
+  BEGIN
+    IF EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'ticket' AND column_name = 'sr_owner') THEN
+      ALTER TABLE "ticket" RENAME COLUMN sr_owner TO sr_coordinator;
+    END IF;
+  END $$;
+
+  -- Create ticket table
+  CREATE TABLE IF NOT EXISTS "ticket" (
+    "ticket_id" VARCHAR(50) PRIMARY KEY,
+    "ticket_type" VARCHAR(100),
+    "sr_creater" TEXT,
+    "requester" TEXT,
+    "description" TEXT,
+    "tier_1_approval" TEXT,
+    "tier_1_status" VARCHAR(100),
+    "tier_1_update_date" TIMESTAMP,
+    "tier_2_approval" TEXT,
+    "tier_2_status" VARCHAR(100),
+    "tier_2_update_date" TIMESTAMP,
+    "tier_3_approval" TEXT,
+    "tier_3_status" VARCHAR(100),
+    "tier_3_update_date" TIMESTAMP,
+    "sr_start_date" TIMESTAMP,
+    "policy_lead" TEXT,
+    "sr_coordinator" TEXT[],
+    "sr_status" VARCHAR(100) DEFAULT 'Draft',
+    "sr_created_date" TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    "sr_close_date" TIMESTAMP,
+    "process_status" VARCHAR(100) DEFAULT 'Not started yet',
+    "process_start_date" TIMESTAMP,
+    "process_end_date" TIMESTAMP,
+    "approval_level" TEXT,
+    "created_by" VARCHAR(50),
+    "created_date" TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    "updated_by" VARCHAR(50),
+    "updated_date" TIMESTAMP,
+    "log" JSONB DEFAULT '[]'::jsonb,
+    "rating" JSONB,
+    "approval_flow" JSONB,
+    "subdomain" TEXT,
+    "deleted_at" TIMESTAMP
+  );
+
+  -- Create ticket_comment table
+  CREATE TABLE IF NOT EXISTS "ticket_comment" (
+    "comment_id" UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    "ticket" TEXT,
+    "comment" TEXT,
+    "file" TEXT,
+    "link" TEXT,
+    "comment_by" TEXT,
+    "comment_date" TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    "reply_to" TEXT,
+    "tag" TEXT,
+    "created_by" VARCHAR(50),
+    "created_date" TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    "updated_by" VARCHAR(50),
+    "updated_date" TIMESTAMP,
+    "deleted_at" TIMESTAMP
+  );
 
   -- Create my_location table
   CREATE TABLE IF NOT EXISTS "my_location" (
@@ -202,7 +268,7 @@ pool.query(`
     IF EXISTS (
       SELECT 1 FROM pg_constraint WHERE conname = 'action_rules_action_id_view_name_key'
     ) THEN
-      ALTER TABLE action_rules DROP CONSTRAINT action_rules_action_id_view_name_key;
+      EXECUTE 'ALTER TABLE action_rules DROP CONSTRAINT action_rules_action_id_view_name_key';
     END IF;
 
     IF NOT EXISTS (
@@ -213,14 +279,22 @@ pool.query(`
       USING action_rules b
       WHERE a.action_id = b.action_id AND a.id > b.id;
 
-      ALTER TABLE action_rules ADD CONSTRAINT action_rules_action_id_key UNIQUE (action_id);
+      EXECUTE 'ALTER TABLE action_rules ADD CONSTRAINT action_rules_action_id_key UNIQUE (action_id)';
     END IF;
 
     -- Add unique constraint for column_permissions (table_name, column_name)
     IF NOT EXISTS (
       SELECT 1 FROM pg_constraint WHERE conname = 'column_permissions_table_column_key'
     ) THEN
-      ALTER TABLE column_permissions ADD CONSTRAINT column_permissions_table_column_key UNIQUE (table_name, column_name);
+      EXECUTE 'ALTER TABLE column_permissions ADD CONSTRAINT column_permissions_table_column_key UNIQUE (table_name, column_name)';
+    END IF;
+
+    -- Add subdomain and is_support columns to request table if they do not exist
+    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'request' AND column_name = 'subdomain') THEN
+      EXECUTE 'ALTER TABLE "request" ADD COLUMN subdomain TEXT';
+    END IF;
+    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'request' AND column_name = 'is_support') THEN
+      EXECUTE 'ALTER TABLE "request" ADD COLUMN is_support BOOLEAN DEFAULT FALSE';
     END IF;
   END $$;
 
@@ -244,6 +318,8 @@ pool.query(`
     ('ACT-REQUEST-02', 'my_request,my_task,my_team,my_approval,request', '[POLICY LEAD],[sr_owner]', 'Elements', 'Cập nhật các thành phần liên kết của yêu cầu. Điều kiện hiển thị: Status khác ''Draft'' VÀ Process Status = ''Processing'' hoặc ''Completed''.'),
     ('ACT-REQUEST-03', 'my_request', '[sr_creater],[requester]', 'Rating', 'Đánh giá yêu cầu đã hoàn thành. Điều kiện hiển thị: Process Status = ''Completed'' VÀ Rating chưa được thiết lập (NULL) VÀ Status khác Closed.'),
     ('ACT-REQUEST-03-RE', 'my_request', '[sr_creater],[requester]', 'Rate again', 'Thay đổi đánh giá của yêu cầu. Điều kiện hiển thị: Process Status = ''Completed'' VÀ Rating đã được thiết lập VÀ Status = Closed.'),
+    ('ACT-SUPPORT-03', 'support', '[sr_creater],[requester]', 'Rating', 'Đánh giá ticket đã hoàn thành. Điều kiện hiển thị: Process Status = ''Completed'' VÀ Rating chưa được thiết lập (NULL) VÀ Status khác Closed.'),
+    ('ACT-SUPPORT-03-RE', 'support', '[sr_creater],[requester]', 'Rate again', 'Thay đổi đánh giá của ticket. Điều kiện hiển thị: Process Status = ''Completed'' VÀ Rating đã được thiết lập VÀ Status = Closed.'),
     ('ACT-REQUEST-04', 'my_task,my_team', '[POLICY LEAD]', 'Re-update Process Status', 'Sửa đổi trạng thái xử lý của yêu cầu. Điều kiện hiển thị: Status = ''Approved'' VÀ Process Status = ''Completed''.'),
     ('ACT-REQUEST-05', 'my_task,my_team', '[POLICY LEAD],[sr_owner]', 'Cancel', 'Hủy bỏ yêu cầu. Điều kiện hiển thị: Status = ''Approved'' VÀ Process Status = ''Processing'' hoặc ''Not started yet''.'),
     ('ACT-REQUEST-06', 'my_request', '[sr_creater],[requester]', 'Close', 'Đóng yêu cầu sau khi xử lý xong. Điều kiện hiển thị: Status = ''Approved'' VÀ Process Status = ''Completed''.'),
@@ -304,6 +380,8 @@ pool.query(`
     'add_invoice', 'edit_invoice', 'delete_invoice'
   ) AND view_name IN ('expense', 'payment', 'service', 'asset', 'mtr', 'invoice');
 
+  DELETE FROM action_rules WHERE action_id IN ('edit_support', 'delete_support', 'ACT-SUPPORT-03', 'ACT-SUPPORT-03-RE');
+
   -- Seed specific table rules so they are individually configurable (new add_viewname format)
   INSERT INTO action_rules (action_id, view_name, roles, display_name, description)
   VALUES
@@ -312,7 +390,7 @@ pool.query(`
     ('delete_employee', 'employee', NULL, 'Delete Employee', 'Delete employee records'),
 
     ('add_employee_active', 'employee_active', NULL, 'Add Active Employee', 'Add active employee records'),
-    ('edit_employee_active', 'employee_active', NULL, 'Edit Active Employee', 'Edit active employee records'),
+    ('edit_employee_active', 'employee_active', NULL, 'Edit Active Employee', 'Edit employee records'),
     ('delete_employee_active', 'employee_active', NULL, 'Delete Active Employee', 'Delete active employee records'),
 
     ('add_payment', 'request', NULL, 'Add Payment', 'Add new payment records'),
@@ -330,6 +408,9 @@ pool.query(`
     ('delete_request', 'my_request', '[sr_creater],[requester]', 'Delete Request', 'Delete request records. Chỉ hiển thị khi Status = Draft hoặc Cancelled.'),
 
     ('add_my_request', 'my_request', NULL, 'Add Request (My Request)', 'Create a new request from My Requests'),
+
+    ('add_support', 'support', NULL, 'Add Support Ticket', 'Allow submitting support tickets'),
+    ('edit_support', 'support', NULL, 'Edit Support Ticket', 'Allow editing support tickets'),
 
     ('add_service', 'request', NULL, 'Add Service', 'Add new service records'),
     ('edit_service', 'request', NULL, 'Edit Service', 'Edit service records'),
@@ -486,18 +567,18 @@ pool.query(`
           FROM information_schema.columns c
           JOIN information_schema.tables t ON c.table_name = t.table_name AND c.table_schema = t.table_schema
           WHERE c.column_name = 'log' 
-            AND c.table_schema = 'public' 
+            AND c.table_schema = current_schema() 
             AND t.table_type = 'BASE TABLE'
       ) LOOP
           t_name := r.table_name;
           
           SELECT data_type INTO col_type
           FROM information_schema.columns
-          WHERE table_schema = 'public' AND table_name = t_name AND column_name = 'log';
+          WHERE table_schema = current_schema() AND table_name = t_name AND column_name = 'log';
           
           IF col_type = 'text' OR col_type = 'character varying' THEN
-              SELECT EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name=t_name AND column_name='created_date') INTO has_created_date;
-              SELECT EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name=t_name AND column_name='created_by') INTO has_created_by;
+              SELECT EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema() AND table_name=t_name AND column_name='created_date') INTO has_created_date;
+              SELECT EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema() AND table_name=t_name AND column_name='created_by') INTO has_created_by;
               
               IF has_created_date THEN
                   c_date_expr := 'created_date';
@@ -512,11 +593,11 @@ pool.query(`
               END IF;
 
               -- 1. Create a temporary log_new column
-              EXECUTE format('ALTER TABLE ONLY public.%I ADD COLUMN log_new jsonb DEFAULT %L', t_name, '[]'::jsonb);
+              EXECUTE format('ALTER TABLE ONLY %I ADD COLUMN log_new jsonb DEFAULT %L', t_name, '[]'::jsonb);
               
               -- 2. Migrate data
               EXECUTE format('
-                  UPDATE public.%I
+                  UPDATE %I
                   SET log_new = COALESCE((
                       SELECT jsonb_agg(
                           CASE 
@@ -548,9 +629,9 @@ pool.query(`
               '');
               
               -- 3. Swap columns
-              EXECUTE format('ALTER TABLE ONLY public.%I DROP COLUMN log', t_name);
-              EXECUTE format('ALTER TABLE ONLY public.%I RENAME COLUMN log_new TO log', t_name);
-              EXECUTE format('ALTER TABLE ONLY public.%I ALTER COLUMN log SET DEFAULT %L::jsonb', t_name, '[]'::jsonb);
+              EXECUTE format('ALTER TABLE ONLY %I DROP COLUMN log', t_name);
+              EXECUTE format('ALTER TABLE ONLY %I RENAME COLUMN log_new TO log', t_name);
+              EXECUTE format('ALTER TABLE ONLY %I ALTER COLUMN log SET DEFAULT %L::jsonb', t_name, '[]'::jsonb);
           END IF;
       END LOOP;
   END $$;
@@ -640,11 +721,11 @@ pool.query(`
       FOR r IN (
           SELECT table_name 
           FROM information_schema.columns 
-          WHERE column_name = 'log' AND table_schema = 'public'
+          WHERE column_name = 'log' AND table_schema = current_schema()
           INTERSECT
           SELECT table_name 
           FROM information_schema.columns 
-          WHERE column_name = 'updated_date' AND table_schema = 'public'
+          WHERE column_name = 'updated_date' AND table_schema = current_schema()
       ) LOOP
           EXECUTE format('DROP TRIGGER IF EXISTS trg_audit_log ON %I', r.table_name);
           EXECUTE format('CREATE TRIGGER trg_audit_log BEFORE INSERT OR UPDATE ON %I FOR EACH ROW EXECUTE FUNCTION audit_log_trigger()', r.table_name);
@@ -661,15 +742,15 @@ pool.query(`
       FOR r IN (
           SELECT table_name 
           FROM information_schema.tables 
-          WHERE table_schema = 'public' AND table_type = 'BASE TABLE'
+          WHERE table_schema = current_schema() AND table_type = 'BASE TABLE'
             AND table_name NOT IN ('pg_stat_statements', 'push_subscriptions')
       ) LOOP
           t_name := r.table_name;
           IF NOT EXISTS (
               SELECT 1 FROM information_schema.columns 
-              WHERE table_schema = 'public' AND table_name = t_name AND column_name = 'deleted_at'
+              WHERE table_schema = current_schema() AND table_name = t_name AND column_name = 'deleted_at'
           ) THEN
-              EXECUTE format('ALTER TABLE public.%I ADD COLUMN deleted_at TIMESTAMP DEFAULT NULL', t_name);
+              EXECUTE format('ALTER TABLE %I ADD COLUMN deleted_at TIMESTAMP DEFAULT NULL', t_name);
           END IF;
       END LOOP;
   END $$;
@@ -713,12 +794,12 @@ pool.query(`
               IF val_to_match IS NOT NULL THEN
                   SELECT EXISTS (
                       SELECT 1 FROM information_schema.columns 
-                      WHERE table_schema = 'public' AND table_name = child_table_name AND column_name = 'deleted_at'
+                      WHERE table_schema = current_schema() AND table_name = child_table_name AND column_name = 'deleted_at'
                   ) INTO has_deleted_at_col;
                   
                   IF has_deleted_at_col THEN
                       EXECUTE format(
-                          'UPDATE public.%I SET deleted_at = $1 WHERE %I = $2 AND deleted_at IS NULL',
+                          'UPDATE %I SET deleted_at = $1 WHERE %I = $2 AND deleted_at IS NULL',
                           child_table_name, child_col_name
                       ) USING NEW.deleted_at, val_to_match;
                   END IF;
@@ -734,12 +815,12 @@ pool.query(`
                   LOOP
                       SELECT EXISTS (
                           SELECT 1 FROM information_schema.columns 
-                          WHERE table_schema = 'public' AND table_name = child_table_name AND column_name = 'deleted_at'
+                          WHERE table_schema = current_schema() AND table_name = child_table_name AND column_name = 'deleted_at'
                       ) INTO has_deleted_at_col;
                       
                       IF has_deleted_at_col THEN
                           EXECUTE format(
-                              'UPDATE public.%I SET deleted_at = $1 WHERE request = $2 AND deleted_at IS NULL',
+                              'UPDATE %I SET deleted_at = $1 WHERE request = $2 AND deleted_at IS NULL',
                               child_table_name
                           ) USING NEW.deleted_at, val_to_match;
                       END IF;
@@ -774,12 +855,12 @@ pool.query(`
               IF val_to_match IS NOT NULL THEN
                   SELECT EXISTS (
                       SELECT 1 FROM information_schema.columns 
-                      WHERE table_schema = 'public' AND table_name = child_table_name AND column_name = 'deleted_at'
+                      WHERE table_schema = current_schema() AND table_name = child_table_name AND column_name = 'deleted_at'
                   ) INTO has_deleted_at_col;
                   
                   IF has_deleted_at_col THEN
                       EXECUTE format(
-                          'UPDATE public.%I SET deleted_at = NULL WHERE %I = $1 AND deleted_at IS NOT NULL',
+                          'UPDATE %I SET deleted_at = NULL WHERE %I = $1 AND deleted_at IS NOT NULL',
                           child_table_name, child_col_name
                       ) USING val_to_match;
                   END IF;
@@ -795,12 +876,12 @@ pool.query(`
                   LOOP
                       SELECT EXISTS (
                           SELECT 1 FROM information_schema.columns 
-                          WHERE table_schema = 'public' AND table_name = child_table_name AND column_name = 'deleted_at'
+                          WHERE table_schema = current_schema() AND table_name = child_table_name AND column_name = 'deleted_at'
                       ) INTO has_deleted_at_col;
                       
                       IF has_deleted_at_col THEN
                           EXECUTE format(
-                              'UPDATE public.%I SET deleted_at = NULL WHERE request = $1 AND deleted_at IS NOT NULL',
+                              'UPDATE %I SET deleted_at = NULL WHERE request = $1 AND deleted_at IS NOT NULL',
                               child_table_name
                           ) USING val_to_match;
                       END IF;
@@ -820,10 +901,10 @@ pool.query(`
       FOR r IN (
           SELECT table_name 
           FROM information_schema.columns 
-          WHERE column_name = 'deleted_at' AND table_schema = 'public'
+          WHERE column_name = 'deleted_at' AND table_schema = current_schema()
       ) LOOP
-          EXECUTE format('DROP TRIGGER IF EXISTS trg_cascade_soft_delete ON public.%I', r.table_name);
-          EXECUTE format('CREATE TRIGGER trg_cascade_soft_delete AFTER UPDATE ON public.%I FOR EACH ROW EXECUTE FUNCTION cascade_soft_delete_trigger()', r.table_name);
+          EXECUTE format('DROP TRIGGER IF EXISTS trg_cascade_soft_delete ON %I', r.table_name);
+          EXECUTE format('CREATE TRIGGER trg_cascade_soft_delete AFTER UPDATE ON %I FOR EACH ROW EXECUTE FUNCTION cascade_soft_delete_trigger()', r.table_name);
       END LOOP;
   END $$;
 `).then(async () => {
@@ -839,7 +920,16 @@ pool.query(`
       console.error('Failed to run default permissions seed:', e);
     }
   })
-  .catch(err => console.error('Migration error:', err.message));
+  .catch(err => {
+    console.error('Migration error properties:');
+    console.error('message:', err.message);
+    console.error('detail:', err.detail);
+    console.error('hint:', err.hint);
+    console.error('where:', err.where);
+    console.error('query:', err.query);
+    console.error('stack:', err.stack);
+  });
+}
 
 async function migrateCompanyData() {
   try {
@@ -912,7 +1002,7 @@ async function seedDefaultPermissions() {
     'request_activity_log', 'logs',
     // Virtual dashboard views
     'my_request', 'my_approval', 'my_task', 'my_team',
-    'cms_tenant_info',
+    'cms_tenant_info', 'support',
   ];
 
   for (const name of ALL_VIEWS) {
@@ -942,7 +1032,7 @@ async function seedDefaultPermissions() {
   const colsRes = await pool.query(
     `SELECT table_name, column_name
      FROM information_schema.columns
-     WHERE table_schema = 'public'
+     WHERE table_schema = current_schema()
        AND table_name NOT IN (${placeholders})
      ORDER BY table_name, ordinal_position`,
     EXCLUDED_TABLES
@@ -955,3 +1045,4 @@ async function seedDefaultPermissions() {
     );
   }
 }
+

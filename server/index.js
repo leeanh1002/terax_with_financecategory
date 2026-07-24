@@ -6,6 +6,38 @@ const rateLimit = require('express-rate-limit');
 
 // Trigger server reload to apply view_name updates in DB action rules
 const app = express();
+app.set('trust proxy', true);
+
+// Transparent proxy for Helpdesk standalone app (wildcard DNS support)
+const http = require('http');
+app.use((req, res, next) => {
+  const host = req.headers.host || '';
+  if (host.startsWith('helpdesk.') && process.env.IS_HELPDESK !== 'true') {
+    const targetHost = process.env.HELPDESK_PROXY_TARGET || 'crc-helpdesk-service';
+    const targetPort = process.env.HELPDESK_PROXY_PORT || 5223;
+
+    const proxyReq = http.request({
+      host: targetHost,
+      port: targetPort,
+      path: req.url,
+      method: req.method,
+      headers: req.headers
+    }, (proxyRes) => {
+      res.writeHead(proxyRes.statusCode, proxyRes.headers);
+      proxyRes.pipe(res, { end: true });
+    });
+
+    proxyReq.on('error', (err) => {
+      console.error('[Proxy Error]:', err);
+      res.status(502).send('Helpdesk service is temporarily unavailable.');
+    });
+
+    req.pipe(proxyReq, { end: true });
+    return;
+  }
+  next();
+});
+
 const PORT = process.env.PORT || 5221;
 
 // Rate limiters
@@ -14,15 +46,10 @@ const authLimiter = rateLimit({
   max: 15,
   standardHeaders: true,
   legacyHeaders: false,
+  validate: { trustProxy: false },
   message: { error: 'Quá nhiều yêu cầu đăng nhập. Vui lòng thử lại sau 15 phút.' }
 });
-const devLoginLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  max: 10,
-  standardHeaders: true,
-  legacyHeaders: false,
-  message: { error: 'Quá nhiều yêu cầu. Vui lòng thử lại sau 15 phút.' }
-});
+
 
 // Middleware
 app.use(cors());
@@ -41,7 +68,7 @@ app.use(express.static(path.join(__dirname, '../public')));
 
 // Public API Routes — apply rate limiters to prevent brute-force
 app.use('/api/auth/login', authLimiter);
-app.use('/api/auth/dev-login', devLoginLimiter);
+
 app.use('/api/auth', require('./routes/auth'));
 
 // SSE Endpoint (Must be after auth if we want it protected, or before if public. Let's make it protected)
@@ -60,6 +87,7 @@ app.get('/api/stream', (req, res) => {
 
 // Public CMS Sync Route (bypasses standard JWT token auth)
 app.use('/api/cms', require('./routes/cmsSync'));
+app.use('/api/support', require('./routes/support').router);
 
 // Authentication Middleware
 const authenticate = (req, res, next) => {
@@ -105,6 +133,13 @@ app.get('*', (req, res) => {
 
 // Initialize scheduled background jobs
 require('./cron');
+
+const pool = require('./db');
+pool.query(`
+  INSERT INTO action_rules (action_id, view_name, roles, description, display_name, display)
+  VALUES ('payment_change_mtr', 'payment', '[request.sr_owner],[request.policy_lead]', 'Thay đổi MTR transaction cho payment đã thanh toán.', 'Change MTR', true)
+  ON CONFLICT (action_id) DO NOTHING
+`).catch(err => console.error('Failed to seed action rule for payment_change_mtr:', err.message));
 
 app.listen(PORT, () => {
   console.log(`✅ CRC App Server running on http://localhost:${PORT}`);
