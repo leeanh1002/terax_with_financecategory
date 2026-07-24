@@ -377,14 +377,15 @@ function formatDateTime(val) {
   const m = pad(date.getMinutes());
   const s = pad(date.getSeconds());
   const D = pad(date.getDate());
-  const M = pad(date.getMonth() + 1);
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const monthStr = months[date.getMonth()];
   const Y = date.getFullYear();
 
   // If time is 00:00:00, return only the date
   if (h === '00' && m === '00' && s === '00') {
-    return `${D}/${M}/${Y}`;
+    return `${D}-${monthStr}-${Y}`;
   }
-  return `${h}:${m}:${s} ${D}/${M}/${Y}`;
+  return `${D}-${monthStr}-${Y} ${h}:${m}:${s}`;
 }
 
 /**
@@ -1537,7 +1538,146 @@ function resolveCompanyForRecord(rowData) {
 }
 
 function buildTableStatusCards(moduleKey, data) {
-  if (!['employee', 'employee_active', 'payment', 'expense', 'request', 'service', 'asset', 'mtr', 'account'].includes(moduleKey)) {
+  // Employee dashboard: show headcount by company. The signed-in user's
+  // company is displayed first so a company manager sees their own headcount
+  // immediately, followed by the remaining companies.
+  if (moduleKey === 'employee' || moduleKey === 'employee_active') {
+    const companyCounts = {
+      ...(currentFacetedSummary?.company_shortname || originalFacetedSummary[moduleKey]?.company_shortname || {})
+    };
+    if (Object.keys(companyCounts).length === 0) {
+      data.forEach(row => {
+        const company = row.company_shortname || 'Unassigned';
+        companyCounts[company] = (companyCounts[company] || 0) + 1;
+      });
+    }
+
+    const ownCompany = (selectCache.my_company || []).find(company =>
+      String(company.my_company_id) === String(authUser.company_id)
+    );
+    const ownCompanyName = ownCompany && (ownCompany.company_shortname || ownCompany.company_fullname);
+    const companies = Object.entries(companyCounts).sort(([nameA], [nameB]) => {
+      if (nameA === ownCompanyName) return -1;
+      if (nameB === ownCompanyName) return 1;
+      return nameA.localeCompare(nameB);
+    });
+    const palette = [
+      { color: '#f97316', bg: '#fff1e8' },
+      { color: '#3b82f6', bg: '#eff6ff' },
+      { color: '#10b981', bg: '#ecfdf5' },
+      { color: '#7c3aed', bg: '#f5f3ff' },
+      { color: '#64748b', bg: '#f3f4f6' }
+    ];
+    const cards = [
+      { label: 'Total Employees', count: currentTableTotal || data.length, icon: 'person', ...palette[0] },
+      ...companies.map(([company, count], index) => ({
+        label: company === ownCompanyName ? `${company} Employees` : company,
+        count,
+        icon: 'person',
+        ...palette[(index + 1) % palette.length]
+      }))
+    ];
+    return `<div class="dv-status-cards employee-company-cards" style="display:flex; gap:12px; width:100%; overflow-x:auto; padding-bottom:2px;">${cards.map(card => `
+      <div class="dv-status-card" style="flex:1; min-width:150px; height:64px; background:#ffffff; border:1px solid #E5E7EB; border-radius:12px; padding:10px 12px; display:flex; align-items:center; gap:12px; box-shadow:0 1px 2px rgba(16,24,40,0.04); border-bottom:3px solid ${card.color};">
+        <div style="width:28px; height:28px; border-radius:50%; display:flex; align-items:center; justify-content:center; background:${card.bg}; color:${card.color}; flex-shrink:0;"><span class="material-symbols-rounded" style="font-size:14px;">${card.icon}</span></div>
+        <div style="display:flex; flex-direction:column; gap:2px; min-width:0;"><div style="font-size:16px; font-weight:700; color:#111827; line-height:1; font-family:Inter,sans-serif;">${formatNumber(card.count)}</div><div style="font-size:11px; font-weight:500; color:#6B7280; font-family:Inter,sans-serif; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;" title="${escapeHTML(String(card.label))}">${escapeHTML(String(card.label))}</div></div>
+      </div>`).join('')}</div>`;
+  }
+  // My Company uses the same top KPI card pattern as My Requests, but with
+  // organization-specific indicators instead of request statuses.
+  if (moduleKey === 'my_company') {
+    const cards = [
+      { label: 'Total Companies', count: currentTableTotal || data.length, icon: 'domain', color: '#f97316', bg: '#fff1e8' },
+      { label: 'Website Added', count: data.filter(r => r.website).length, icon: 'language', color: '#7c3aed', bg: '#f5f3ff' },
+      { label: 'Countries', count: new Set(data.map(r => r.country).filter(Boolean)).size, icon: 'public', color: '#10b981', bg: '#ecfdf5' },
+      { label: 'Base Currency Set', count: data.filter(r => r.base_currency).length, icon: 'payments', color: '#64748b', bg: '#f3f4f6' }
+    ];
+    return `<div class="dv-status-cards" style="display:flex; gap:12px; width:100%; overflow-x:auto; padding-bottom:2px;">${cards.map(card => `
+      <div class="dv-status-card" style="flex:1; min-width:140px; height:64px; background:#ffffff; border:1px solid #E5E7EB; border-radius:12px; padding:10px 12px; display:flex; align-items:center; gap:12px; box-shadow:0 1px 2px rgba(16,24,40,0.04); border-bottom:3px solid ${card.color};">
+        <div style="width:28px; height:28px; border-radius:50%; display:flex; align-items:center; justify-content:center; background:${card.bg}; color:${card.color}; flex-shrink:0;"><span class="material-symbols-rounded" style="font-size:14px;">${card.icon}</span></div>
+        <div style="display:flex; flex-direction:column; gap:2px; min-width:0;"><div style="font-size:16px; font-weight:700; color:#111827; line-height:1; font-family:Inter,sans-serif;">${formatNumber(card.count)}</div><div style="font-size:11px; font-weight:500; color:#6B7280; font-family:Inter,sans-serif; white-space:nowrap;">${card.label}</div></div>
+      </div>`).join('')}</div>`;
+  }
+  if (moduleKey === 'account') {
+    const currencySums = {};
+    (data || []).forEach(r => {
+      const curr = (r.currency || 'VND').trim().toUpperCase();
+      const bal = parseFloat(r.balance) || 0;
+      currencySums[curr] = (currencySums[curr] || 0) + bal;
+    });
+
+    const palette = [
+      { color: '#10b981', bg: '#ecfdf5', icon: 'account_balance_wallet' },
+      { color: '#3b82f6', bg: '#eff6ff', icon: 'payments' },
+      { color: '#7c3aed', bg: '#f5f3ff', icon: 'currency_exchange' },
+      { color: '#f97316', bg: '#fff1e8', icon: 'account_balance' },
+      { color: '#64748b', bg: '#f3f4f6', icon: 'savings' }
+    ];
+
+    const entries = Object.entries(currencySums);
+    if (entries.length === 0) {
+      entries.push(['VND', 0]);
+    }
+
+    const cards = entries.map(([curr, sum], index) => {
+      const style = palette[index % palette.length];
+      return {
+        label: `Total Balance (${curr})`,
+        countStr: `${curr} ${formatNumber(sum)}`,
+        ...style
+      };
+    });
+
+    return `<div class="dv-status-cards" style="display:flex; gap:12px; width:100%; overflow-x:auto; padding-bottom:2px;">${cards.map(card => `
+      <div class="dv-status-card" style="flex:1; min-width:160px; height:64px; background:#ffffff; border:1px solid #E5E7EB; border-radius:12px; padding:10px 12px; display:flex; align-items:center; gap:12px; box-shadow:0 1px 2px rgba(16,24,40,0.04); border-bottom:3px solid ${card.color};">
+        <div style="width:28px; height:28px; border-radius:50%; display:flex; align-items:center; justify-content:center; background:${card.bg}; color:${card.color}; flex-shrink:0;"><span class="material-symbols-rounded" style="font-size:14px;">${card.icon}</span></div>
+        <div style="display:flex; flex-direction:column; gap:2px; min-width:0;"><div style="font-size:15px; font-weight:700; color:#111827; line-height:1; font-family:Inter,sans-serif;">${card.countStr}</div><div style="font-size:11px; font-weight:500; color:#6B7280; font-family:Inter,sans-serif; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;" title="${escapeHTML(String(card.label))}">${escapeHTML(String(card.label))}</div></div>
+      </div>`).join('')}</div>`;
+  }
+  if (moduleKey === 'policy') {
+    const deptCounts = {};
+    (data || []).forEach(r => {
+      let dept = resolveLookupValue('policy', 'department_id', r.department_id);
+      if (!dept || dept === 'N/A' || dept === 'null') {
+        dept = r.department_name || 'Unassigned';
+      }
+      deptCounts[dept] = (deptCounts[dept] || 0) + 1;
+    });
+
+    const palette = [
+      { color: '#3b82f6', bg: '#eff6ff', icon: 'business' },
+      { color: '#10b981', bg: '#ecfdf5', icon: 'apartment' },
+      { color: '#7c3aed', bg: '#f5f3ff', icon: 'corporate_fare' },
+      { color: '#f97316', bg: '#fff1e8', icon: 'domain' },
+      { color: '#0284c7', bg: '#e0f2fe', icon: 'account_tree' },
+      { color: '#64748b', bg: '#f3f4f6', icon: 'folder' }
+    ];
+
+    const cards = [
+      {
+        label: 'Total Processes',
+        count: currentTableTotal || data.length,
+        color: '#6366f1',
+        bg: '#e0e7ff',
+        icon: 'account_tree'
+      },
+      ...Object.entries(deptCounts).map(([dept, count], index) => {
+        const style = palette[index % palette.length];
+        return {
+          label: dept,
+          count,
+          ...style
+        };
+      })
+    ];
+
+    return `<div class="dv-status-cards" style="display:flex; gap:12px; width:100%; overflow-x:auto; padding-bottom:2px;">${cards.map(card => `
+      <div class="dv-status-card" style="flex:1; min-width:150px; height:64px; background:#ffffff; border:1px solid #E5E7EB; border-radius:12px; padding:10px 12px; display:flex; align-items:center; gap:12px; box-shadow:0 1px 2px rgba(16,24,40,0.04); border-bottom:3px solid ${card.color};">
+        <div style="width:28px; height:28px; border-radius:50%; display:flex; align-items:center; justify-content:center; background:${card.bg}; color:${card.color}; flex-shrink:0;"><span class="material-symbols-rounded" style="font-size:14px;">${card.icon}</span></div>
+        <div style="display:flex; flex-direction:column; gap:2px; min-width:0;"><div style="font-size:16px; font-weight:700; color:#111827; line-height:1; font-family:Inter,sans-serif;">${formatNumber(card.count)}</div><div style="font-size:11px; font-weight:500; color:#6B7280; font-family:Inter,sans-serif; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;" title="${escapeHTML(String(card.label))}">${escapeHTML(String(card.label))}</div></div>
+      </div>`).join('')}</div>`;
+  }
+  if (!['employee', 'employee_active', 'payment', 'expense', 'request', 'service', 'asset', 'mtr'].includes(moduleKey)) {
     return '';
   }
   let counts = {};
@@ -1611,7 +1751,19 @@ function buildTableStatusCards(moduleKey, data) {
   if (moduleKey === 'employee' || moduleKey === 'employee_active') {
     colorMap = { 'Active': '#10b981', 'Inactive': '#ef4444' };
   } else if (moduleKey === 'payment') {
-    colorMap = { 'Pending': '#3b82f6', 'Processing': '#7c3aed', 'Paid': '#10b981', 'Failed': '#ef4444' };
+    colorMap = {
+      'Draft': '#64748b',
+      'Paid': '#10b981',
+      'Not Due Yet': '#0284c7',
+      'Overdue': '#ef4444',
+      'Submitted For Payment': '#f59e0b',
+      'Submitted for Payment': '#f59e0b',
+      'Pending': '#3b82f6',
+      'Processing': '#8b5cf6',
+      'Failed': '#dc2626',
+      'Cancelled': '#64748b',
+      'Rejected': '#f43f5e'
+    };
   } else if (moduleKey === 'expense') {
     colorMap = { 'CAPEX': '#7c3aed', 'OPEX': '#ea580c' };
   } else if (moduleKey === 'request') {
@@ -1635,12 +1787,19 @@ function buildTableStatusCards(moduleKey, data) {
   }
 
   const icons = { 
+    'Draft': 'edit_note',
+    'Paid': 'task_alt',
+    'Not Due Yet': 'schedule',
+    'Overdue': 'warning',
+    'Submitted For Payment': 'send',
+    'Submitted for Payment': 'send',
+    'Pending': 'hourglass_top',
+    'Processing': 'sync',
+    'Failed': 'cancel',
+    'Cancelled': 'block',
+    'Rejected': 'highlight_off',
     'Active': 'check_circle', 
     'Inactive': 'cancel', 
-    'Pending': 'hourglass_top', 
-    'Processing': 'sync', 
-    'Paid': 'task_alt', 
-    'Failed': 'error', 
     'CAPEX': 'account_balance', 
     'OPEX': 'trending_up',
     'Not started yet': 'hourglass_empty',
@@ -1664,12 +1823,13 @@ function buildTableStatusCards(moduleKey, data) {
 
   const getBgLight = (hex) => {
     const h = hex.toLowerCase();
-    if (['#10b981', '#22c55e'].includes(h)) return '#ecfdf5';
-    if (['#ef4444'].includes(h)) return '#fef2f2';
-    if (['#f59e0b', '#d97706'].includes(h)) return '#fffbeb';
-    if (['#3b82f6', '#2563eb'].includes(h)) return '#eff6ff';
-    if (['#7c3aed'].includes(h)) return '#f5f3ff';
+    if (['#10b981', '#22c55e', '#16a34a'].includes(h)) return '#ecfdf5';
+    if (['#ef4444', '#dc2626', '#f43f5e'].includes(h)) return '#fef2f2';
+    if (['#f59e0b', '#d97706', '#eab308'].includes(h)) return '#fffbeb';
+    if (['#3b82f6', '#2563eb', '#0284c7', '#06b6d4'].includes(h)) return '#eff6ff';
+    if (['#7c3aed', '#8b5cf6'].includes(h)) return '#f5f3ff';
     if (['#ea580c', '#f97316', '#ff6a00'].includes(h)) return '#fff1e8';
+    if (['#64748b', '#94a3b8'].includes(h)) return '#f8fafc';
     return '#f3f4f6';
   };
 
@@ -1730,21 +1890,6 @@ function buildDropdownFiltersHTML(moduleKey) {
   let filterGroups = [];
 
   if (moduleKey === 'employee' || moduleKey === 'employee_active') {
-    if (moduleKey === 'employee') {
-      const statusCounts = {};
-      if (originalFacetedSummary[moduleKey] && originalFacetedSummary[moduleKey].status) {
-         for (const k of Object.keys(originalFacetedSummary[moduleKey].status)) statusCounts[k] = originalFacetedSummary[moduleKey].status[k] || 0;
-      }
-      if (currentFacetedSummary && currentFacetedSummary.status) {
-         for (const k of Object.keys(statusCounts)) statusCounts[k] = 0;
-         for (const [k, v] of Object.entries(currentFacetedSummary.status)) statusCounts[k] = v;
-      } else {
-         for (const k of Object.keys(statusCounts)) statusCounts[k] = 0;
-         data.forEach(r => { const val = r.status || 'Inactive'; statusCounts[val] = (statusCounts[val] || 0) + 1; });
-      }
-      filterGroups.push({ key: 'status', label: 'Status', values: statusCounts });
-    }
-
     const companyCounts = {};
     if (originalFacetedSummary[moduleKey] && originalFacetedSummary[moduleKey].company_shortname) {
        for (const k of Object.keys(originalFacetedSummary[moduleKey].company_shortname)) companyCounts[k] = originalFacetedSummary[moduleKey].company_shortname[k] || 0;
@@ -1768,6 +1913,21 @@ function buildDropdownFiltersHTML(moduleKey) {
        data.forEach(r => { const val = r.department_name || 'N/A'; deptCounts[val] = (deptCounts[val] || 0) + 1; });
     }
     filterGroups.push({ key: 'department_name', label: 'Department', values: deptCounts });
+
+    if (moduleKey === 'employee') {
+      const statusCounts = {};
+      if (originalFacetedSummary[moduleKey] && originalFacetedSummary[moduleKey].status) {
+         for (const k of Object.keys(originalFacetedSummary[moduleKey].status)) statusCounts[k] = originalFacetedSummary[moduleKey].status[k] || 0;
+      }
+      if (currentFacetedSummary && currentFacetedSummary.status) {
+         for (const k of Object.keys(statusCounts)) statusCounts[k] = 0;
+         for (const [k, v] of Object.entries(currentFacetedSummary.status)) statusCounts[k] = v;
+      } else {
+         for (const k of Object.keys(statusCounts)) statusCounts[k] = 0;
+         data.forEach(r => { const val = r.status || 'Inactive'; statusCounts[val] = (statusCounts[val] || 0) + 1; });
+      }
+      filterGroups.push({ key: 'status', label: 'Status', values: statusCounts });
+    }
 
   } else if (moduleKey === 'payment') {
     // 1. FY
@@ -2480,6 +2640,12 @@ async function renderTableView(moduleKey, page = 1, skipFetch = false) {
       currentTableTotal = res.meta ? res.meta.total : (res.total || data.length);
       currentTableLimit = res.meta ? res.meta.limit : (res.limit || limit);
       currentTablePage = res.meta ? res.meta.page : (res.page || page);
+      if (moduleKey === 'my_company') {
+        const companyBadge = document.getElementById('nav-badge-my_company');
+        if (companyBadge) {
+          companyBadge.style.display = 'none';
+        }
+      }
       if (page === 1) {
         currentTableSummary = res.meta ? res.meta.summary : null;
         currentFacetedSummary = res.meta ? res.meta.faceted_summary : null;
@@ -2861,11 +3027,8 @@ function buildSingleRowHTML(moduleKey, row, parentGroupId = '', visibleCols = nu
 
     if (col.type === 'child_count') {
       const v = Number(val) || 0;
-      if (v > 0) {
-         return `<td class="col-${col.key} child-count-cell" data-label="${escapeHTML(col.label)}"><div class="child-count-badge"><span class="material-symbols-rounded icon" style="font-size:13px; margin-right:4px;">${col.icon || 'folder'}</span><span class="count">${v}</span></div></td>`;
-      } else {
-         return `<td class="col-${col.key} child-count-cell empty" data-label="${escapeHTML(col.label)}"><div class="child-count-badge empty"><span class="material-symbols-rounded icon" style="font-size:13px; margin-right:4px;">${col.icon || 'folder'}</span><span class="count">-</span></div></td>`;
-      }
+      const colLabel = col.label || '';
+      return `<td class="col-${col.key} child-count-cell" data-label="${escapeHTML(colLabel)}" style="white-space:nowrap;"><span style="font-size:13px; font-weight:500; color:var(--text-primary);">${escapeHTML(colLabel)} (${v})</span></td>`;
     }
 
 
@@ -5687,8 +5850,8 @@ async function loadChildTable(childKey, parentKey, parentPkVal) {
         fkVal = currentRecord.company_shortname;
       }
     } else if (childKey === 'policy') {
-      fkCol = null;
-      fkVal = null;
+      fkCol = 'company_id';
+      fkVal = parentPkVal;
     } else if (childKey === 'operation_program') {
       fkCol = null;
       fkVal = null;
@@ -5723,21 +5886,22 @@ async function loadChildTable(childKey, parentKey, parentPkVal) {
     let data = [];
     let empOpts = [];
     
-    if (parentKey === 'my_company' && (childKey === 'policy' || childKey === 'operation_program') && parentPkVal !== '1') {
-      data = [];
-    } else if (parentKey === 'payment' && childKey === 'mtr' && (!fkVal || fkVal === 'null')) {
+    let lastRes = null;
+    if (parentKey === 'payment' && childKey === 'mtr' && (!fkVal || fkVal === 'null')) {
       data = [];
     } else if (childKey === 'opportunity_list' && parentPkVal === 'VIRTUAL_OPPORTUNITY') {
       const res = await apiGet('/policies');
+      lastRes = res;
       const allPol = res.data && Array.isArray(res.data) ? res.data : (Array.isArray(res) ? res : []);
       data = allPol.filter(r => (r.policy_name || '').toUpperCase().startsWith('OPPORTUNITY') && String(r.policy_id) !== 'VIRTUAL_OPPORTUNITY');
     } else if (childKey === 'comment') {
       // Fetch comment data; use employee cache if warm (instant), else render immediately
       // with email fallback and silently re-render names when employee data arrives
       const url = (fkCol && fkVal)
-        ? `${mod.endpoint}?${fkCol}=${fkVal}&slice=${normalizedParentKey}&summary=false`
-        : `${mod.endpoint}?slice=${normalizedParentKey}&summary=false`;
+        ? `${mod.endpoint}?${fkCol}=${fkVal}&slice=${normalizedParentKey}&summary=false&limit=1000`
+        : `${mod.endpoint}?slice=${normalizedParentKey}&summary=false&limit=1000`;
       const res = await apiGet(url);
+      lastRes = res;
       data = res.data && Array.isArray(res.data) ? res.data : (Array.isArray(res) ? res : []);
       // Use cached employees immediately if available
       empOpts = selectCache['employee'] || [];
@@ -5754,9 +5918,10 @@ async function loadChildTable(childKey, parentKey, parentPkVal) {
       }
     } else {
       const url = (fkCol && fkVal)
-        ? `${mod.endpoint}?${fkCol}=${fkVal}&slice=${normalizedParentKey}&summary=false`
-        : `${mod.endpoint}?slice=${normalizedParentKey}&summary=false`;
+        ? `${mod.endpoint}?${fkCol}=${fkVal}&slice=${normalizedParentKey}&summary=false&limit=1000`
+        : `${mod.endpoint}?slice=${normalizedParentKey}&summary=false&limit=1000`;
       const res = await apiGet(url);
+      lastRes = res;
       data = res.data && Array.isArray(res.data) ? res.data : (Array.isArray(res) ? res : []);
     }
 
@@ -5765,7 +5930,7 @@ async function loadChildTable(childKey, parentKey, parentPkVal) {
     prefetchLookups(childKey, data).catch(e => console.warn('Prefetch warn:', e));
     
     // Update count in tab header button and sum span
-    const count = data.length;
+    const count = (lastRes && lastRes.meta && typeof lastRes.meta.total !== 'undefined') ? lastRes.meta.total : data.length;
     const tabBtn = contentPane.querySelector(`#tab-btn-${childKey}`);
     if (tabBtn) {
       // For Detail View 2: update the dedicated count badge span
@@ -5965,18 +6130,7 @@ async function loadChildTable(childKey, parentKey, parentPkVal) {
             
             const isMyComment = (typeof authUser !== 'undefined' && authUser.email === cmt.created_by);
             
-            const rawDate = new Date(cmt.created_date);
-            let formattedDate = date;
-            if (!isNaN(rawDate)) {
-                const hrs = rawDate.getHours();
-                const mins = rawDate.getMinutes().toString().padStart(2, '0');
-                const ampm = hrs >= 12 ? 'PM' : 'AM';
-                const h12 = hrs % 12 || 12;
-                const dd = rawDate.getDate().toString().padStart(2, '0');
-                const mm = (rawDate.getMonth() + 1).toString().padStart(2, '0');
-                const yy = rawDate.getFullYear().toString().slice(2);
-                formattedDate = `${h12}:${mins} ${ampm} ${dd}/${mm}/${yy}`;
-            }
+            const formattedDate = formatDateTime(cmt.created_date) || date;
 
             html += `
               <div class="comment-card ${isMyComment ? 'my-comment' : ''}" data-comment-id="${cmt.comment_id}" style="margin-bottom:8px; background:#FFFFFF; padding:12px 16px; border-radius:8px; border:1px solid #E5E7EB; box-shadow:0 1px 2px rgba(0,0,0,0.04);">
@@ -9691,9 +9845,10 @@ function formatDateOnly(dateStr) {
     const d = new Date(dateStr);
     if (isNaN(d.getTime())) return dateStr;
     const day = String(d.getDate()).padStart(2, '0');
-    const month = String(d.getMonth() + 1).padStart(2, '0');
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const monthStr = months[d.getMonth()];
     const year = d.getFullYear();
-    return `${day}/${month}/${year}`;
+    return `${day}-${monthStr}-${year}`;
   } catch (e) {
     return dateStr;
   }

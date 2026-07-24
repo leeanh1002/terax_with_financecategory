@@ -427,12 +427,12 @@ router.get('/:tableName', async (req, res) => {
     } else if (tableName === 'my_company') {
       baseTableOrCTE = `(
         SELECT mc.*,
-          (SELECT COUNT(*) FROM "department" WHERE "company_id" = mc."my_company_id")::integer as "department",
-          (SELECT COUNT(*) FROM "employee" WHERE "company_id" = mc."my_company_id")::integer as "employee",
-          (SELECT COUNT(*) FROM "account" WHERE "company_entity" = mc."my_company_id")::integer as "account",
-          CASE WHEN mc."my_company_id" = '1' THEN (SELECT COUNT(*) FROM "policy_and_program")::integer ELSE 0 END as "policy",
-          (SELECT COUNT(*) FROM "my_location" WHERE "my_company" = mc."company_shortname")::integer as "my_location",
-          CASE WHEN mc."my_company_id" = '1' THEN (SELECT COUNT(*) FROM "operation_program")::integer ELSE 0 END as "operation_program"
+          (SELECT COUNT(*)::int FROM "department" d WHERE (d."company_id" = mc."my_company_id" OR d."company_id" = mc."company_shortname")) as "department",
+          (SELECT COUNT(*)::int FROM "employee" e WHERE (e."company_id" = mc."my_company_id" OR e."company_id" = mc."company_shortname")) as "employee",
+          (SELECT COUNT(*)::int FROM "account" a WHERE (a."company_entity" = mc."my_company_id" OR a."company_entity" = mc."company_shortname")) as "account",
+          (SELECT COUNT(*)::int FROM "policy_and_program" p WHERE (p."company_id" = mc."my_company_id" OR p."company_id" = mc."company_shortname" OR (p."company_id" IS NULL AND mc."my_company_id" = '1'))) as "policy",
+          (SELECT COUNT(*)::int FROM "my_location" l WHERE (l."my_company" = mc."company_shortname" OR l."my_company" = mc."my_company_id")) as "my_location",
+          (SELECT COUNT(*)::int FROM "operation_program") as "operation_program"
         FROM "my_company" mc
       ) as "${tableName}"`;
     } else if (tableName === 'employee' || tableName === 'employee_active') {

@@ -29,7 +29,7 @@ router.post('/login', async (req, res) => {
 
     // Check against the employee table
     const result = await pool.query(
-      `SELECT full_name, email, role, employee_level, position, department_id, company_id, independent_id
+      `SELECT full_name, email, role, employee_level, position, department_id, company_id
        FROM EMPLOYEE 
        WHERE email = $1 AND status = 'Active'`,
       [email]
@@ -92,7 +92,7 @@ router.post('/dev-login', async (req, res) => {
 
   try {
     const result = await pool.query(
-      `SELECT full_name, email, role, employee_level, position, department_id, company_id, independent_id
+      `SELECT full_name, email, role, employee_level, position, department_id, company_id
        FROM EMPLOYEE 
        WHERE email = $1 AND status = 'Active'`,
       [email]

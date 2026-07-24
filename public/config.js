@@ -355,7 +355,7 @@ const MODULES = {
       const name = r.policy_name || r.policy_id || '';
       return name.toUpperCase().startsWith('OPPORTUNITY') ? 'Opportunity' : name;
     },
-    groupBy: 'policy_type',
+    groupBy: ['company_id', 'department_id', 'policy_type'],
     children: ['request']
   },
 
