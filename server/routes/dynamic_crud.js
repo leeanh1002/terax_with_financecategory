@@ -153,7 +153,7 @@ const getUserFromReq = (req) => {
 
 // Helper to determine primary key from table name
 function getPrimaryKey(tableName) {
-  if (tableName === 'employee') return 'email';
+  if (tableName === 'employee' || tableName === 'employee_active') return 'employee_id';
   if (tableName === 'policy_and_program') return 'policy_id';
   if (tableName === 'ticket_type') return 'ticket_type_id';
   if (tableName === 'comment' || tableName === 'ticket_comment') return 'comment_id';
