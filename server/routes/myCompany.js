@@ -9,35 +9,46 @@ router.get('/', async (req, res) => {
   const { page, limit, search, ...filters } = req.query;
   const isSuperAdmin = req.user && req.user.role && req.user.role.toUpperCase() === 'SUPER ADMIN';
   try {
-    let whereClauses = isSuperAdmin ? [] : ['deleted_at IS NULL'];
+    let whereClauses = isSuperAdmin ? [] : ['mc.deleted_at IS NULL'];
     let values = [];
     let valIdx = 1;
 
     for (const [key, value] of Object.entries(filters)) {
       if (['slice', 'summary'].includes(key)) continue;
-      whereClauses.push(`${key} = $${valIdx}`);
+      whereClauses.push(`mc.${key} = $${valIdx}`);
       values.push(value);
       valIdx++;
     }
 
     if (search) {
-      whereClauses.push(`"MY_COMPANY"::text ILIKE $${valIdx}`);
+      whereClauses.push(`mc::text ILIKE $${valIdx}`);
       values.push(`%${search}%`);
       valIdx++;
     }
 
     const whereStr = whereClauses.length > 0 ? `WHERE ${whereClauses.join(' AND ')}` : '';
 
+    const baseQuery = `
+      SELECT mc.*,
+        (SELECT COUNT(*)::int FROM "department" d WHERE (d."company_id" = mc."my_company_id" OR d."company_id" = mc."company_shortname")) as "department",
+        (SELECT COUNT(*)::int FROM "employee" e WHERE (e."company_id" = mc."my_company_id" OR e."company_id" = mc."company_shortname")) as "employee",
+        (SELECT COUNT(*)::int FROM "account" a WHERE (a."company_entity" = mc."my_company_id" OR a."company_entity" = mc."company_shortname")) as "account",
+        (SELECT COUNT(*)::int FROM "policy_and_program" p WHERE (p."company_id" = mc."my_company_id" OR p."company_id" = mc."company_shortname" OR (p."company_id" IS NULL AND mc."my_company_id" = '1'))) as "policy",
+        (SELECT COUNT(*)::int FROM "my_location" l WHERE (l."my_company" = mc."company_shortname" OR l."my_company" = mc."my_company_id")) as "my_location",
+        (SELECT COUNT(*)::int FROM "operation_program") as "operation_program"
+      FROM MY_COMPANY mc
+    `;
+
     if (page || limit) {
       const p = parseInt(page) || 1;
       const l = parseInt(limit) || 50;
       const offset = (p - 1) * l;
 
-      const countResult = await pool.query(`SELECT COUNT(*) FROM MY_COMPANY ${whereStr}`, values);
+      const countResult = await pool.query(`SELECT COUNT(*) FROM MY_COMPANY mc ${whereStr}`, values);
       const totalCount = parseInt(countResult.rows[0].count);
 
       const queryParams = [...values, l, offset];
-      const result = await pool.query(`SELECT * FROM MY_COMPANY ${whereStr} ORDER BY company_shortname LIMIT $${valIdx} OFFSET $${valIdx + 1}`, queryParams);
+      const result = await pool.query(`${baseQuery} ${whereStr} ORDER BY mc.company_shortname LIMIT $${valIdx} OFFSET $${valIdx + 1}`, queryParams);
 
       return res.json({
         data: result.rows,
@@ -50,7 +61,7 @@ router.get('/', async (req, res) => {
       });
     }
 
-    const result = await pool.query(`SELECT * FROM MY_COMPANY ${whereStr} ORDER BY company_shortname`, values);
+    const result = await pool.query(`${baseQuery} ${whereStr} ORDER BY mc.company_shortname`, values);
     res.json(result.rows);
   } catch (err) {
     res.status(500).json({ error: err.message });

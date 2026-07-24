@@ -6,10 +6,6 @@ pg.types.setTypeParser(pg.types.builtins.TIMESTAMP, (val) => {
 });
 
 const { Pool } = require('pg');
-console.log("DATABASE_URL:", process.env.DATABASE_URL);
-
-
-
 // Chỉ bật SSL khi URL chứa 'sslmode=require' (VPS public thật sự).
 // LAN, VPN (100.x.x.x), và localhost đều không dùng SSL.
 const needsSSL = process.env.DATABASE_URL && process.env.DATABASE_URL.includes('sslmode=require');

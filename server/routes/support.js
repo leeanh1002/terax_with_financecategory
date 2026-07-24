@@ -7,7 +7,7 @@ const { broadcastSSE } = require('../helpers/sseHelper');
 
 const HELPDESK_SECRET = process.env.HELPDESK_SECRET || process.env.CMS_HMAC_SECRET;
 const IS_HELPDESK = process.env.IS_HELPDESK === 'true';
-const HELPDESK_URL = process.env.HELPDESK_URL || 'http://helpdesk.terax.ai';
+const HELPDESK_URL = process.env.HELPDESK_URL || 'https://support.terax.ai';
 
 // Middleware to verify HMAC signatures
 function verifyHmacSignature(req, res, next) {
