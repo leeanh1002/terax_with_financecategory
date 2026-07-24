@@ -119,6 +119,13 @@ const assetSchema = z.object({
   value_in_base_currency: z.union([z.number(), z.string()]).optional().nullable()
 }).passthrough();
 
+// Schema for Ticket validation
+const ticketSchema = z.object({
+  ticket_type: z.string().optional().nullable(),
+  description: z.string().min(1, 'Description là bắt buộc'),
+  subdomain: z.string().optional().nullable()
+}).passthrough();
+
 // Table Schemas Mapping
 const tableSchemas = {
   employee: employeeSchema,
@@ -126,7 +133,9 @@ const tableSchemas = {
   expense: expenseSchema,
   payment: paymentSchema,
   service: serviceSchema,
-  asset: assetSchema
+  asset: assetSchema,
+  ticket: ticketSchema,
+  support: ticketSchema
 };
 
 function validateTableData(tableName, data, isUpdate = false) {

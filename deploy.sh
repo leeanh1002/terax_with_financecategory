@@ -22,7 +22,12 @@ echo -e "\n📦 ${BLUE}[Buoc 1/2] Build lai Docker Image tu code moi...${NC}"
 docker build -t crc-dev-app:latest /opt/app/dev/crc_app
 docker build -t crc-web-app:latest /opt/app/dev/crc_app
 
-echo -e "\n🚀 ${BLUE}[Buoc 2/2] Khoi dong lai ca 2 Pod trong K8s (crc-dev-deployment & crc-app-deployment)...${NC}"
+echo -e "\n📦 [Buoc 1.5] Nap anh Docker vao cache containerd cua K3s..."
+docker save crc-dev-app:latest | sudo k3s ctr -n k8s.io images import -
+docker save crc-web-app:latest | sudo k3s ctr -n k8s.io images import -
+
+echo -e "\n🚀 ${BLUE}[Buoc 2/2] Ap dung cau hinh k8s va khoi dong lai ca 2 Pod...${NC}"
+kubectl apply -f /opt/app/dev/crc_app/k8s-dev-cms.yaml
 kubectl rollout restart deployment/crc-dev-deployment
 kubectl rollout status deployment/crc-dev-deployment
 

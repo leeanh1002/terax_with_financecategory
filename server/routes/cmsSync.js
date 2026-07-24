@@ -177,17 +177,13 @@ router.post('/init-tenant', async (req, res) => {
       ALTER TABLE public.employee ALTER COLUMN email DROP NOT NULL;
     `);
 
-    // Upsert super admin record
+    // Delete existing admin records first to prevent conflicts
+    await pool.query('DELETE FROM "employee" WHERE email = $1 OR employee_id = \'EMP-001\'', [adminEmail]);
+
+    // Insert super admin record
     const { rows } = await pool.query(`
       INSERT INTO "employee" (employee_id, username, full_name, email, role, password, status)
       VALUES ('EMP-001', $1, 'Super Admin', $2, 'Super Admin', $3, 'Active')
-      ON CONFLICT (email) DO UPDATE SET
-        employee_id = COALESCE("employee".employee_id, 'EMP-001'),
-        username = COALESCE("employee".username, EXCLUDED.username),
-        role = 'Super Admin',
-        status = 'Active',
-        password = COALESCE(EXCLUDED.password, "employee".password),
-        full_name = COALESCE(NULLIF("employee".full_name, ''), 'Super Admin')
       RETURNING employee_id, username, email, role, status
     `, [adminUsername, adminEmail, hashedPassword]);
 

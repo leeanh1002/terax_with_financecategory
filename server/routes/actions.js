@@ -19,11 +19,33 @@ const ALLOWED_TABLES = [
   'request',               'comment',
   'service',               'permission_levels',     
   'contact',               'permission_exceptions',
-  'my_location'
+  'my_location',           'ticket',
+  'ticket_type',           'ticket_comment'
 ];
 
 function isValidTable(tableName) {
   return ALLOWED_TABLES.includes(tableName);
+}
+
+const { Pool } = require('pg');
+const HELPDESK_TABLES = ['ticket', 'ticket_comment', 'ticket_type'];
+let _helpdeskPool = null;
+function getHelpdeskPool() {
+  if (_helpdeskPool) return _helpdeskPool;
+  const mainDbUrl = process.env.DATABASE_URL || '';
+  let helpdeskDbUrl;
+  try {
+    const parsed = new URL(mainDbUrl);
+    parsed.pathname = '/crc_helpdesk_db';
+    helpdeskDbUrl = parsed.toString();
+  } catch (e) {
+    helpdeskDbUrl = mainDbUrl.substring(0, mainDbUrl.lastIndexOf('/')) + '/crc_helpdesk_db';
+  }
+  _helpdeskPool = new Pool({ connectionString: helpdeskDbUrl, max: 10 });
+  return _helpdeskPool;
+}
+function getPoolForTable(tableName) {
+  return HELPDESK_TABLES.includes(tableName) ? getHelpdeskPool() : pool;
 }
 
 // Normalize email helper to handle typos like mps-aisa.com instead of mps-asia.com
@@ -139,6 +161,37 @@ const ACTION_LOGIC = {
     }
   },
   
+  // --- TICKET / SUPPORT ACTIONS ---
+  'ACT-TICKET-03': {
+    label: 'Rating',
+    color: 'var(--accent)',
+    icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle;"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>`,
+    when: (r) => {
+      const status = (r.process_status || '').toLowerCase();
+      return ['completed', 'cancelled', 'cancel'].includes(status) && (r.rating == null);
+    }
+  },
+  'ACT-TICKET-03-RE': {
+    label: 'Rate again',
+    color: 'var(--accent)',
+    icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle;"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>`,
+    when: (r) => {
+      return (r.rating != null);
+    }
+  },
+  'ACT-TICKET-05': {
+    label: 'Cancel',
+    color: 'var(--accent-red)',
+    icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle;"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>`,
+    when: (r) => r.process_status && ['submitted', 'sending', 'processing', 'pending customer', 'pending engineer'].includes(r.process_status.toLowerCase())
+  },
+  'withdraw_ticket': {
+    label: 'Withdraw',
+    color: 'var(--accent-red)',
+    icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle;"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>`,
+    when: (r) => r.process_status && ['submitted', 'sending'].includes(r.process_status.toLowerCase())
+  },
+  
   // --- PAYMENT ACTIONS ---
   // Outgoing: Hiện khi status = Draft (chưa Submit for payment)
   'payment_req_outgoing': {
@@ -186,35 +239,6 @@ const ACTION_LOGIC = {
       return false;
     }
   },
-  'payment_change_mtr': {
-    label: 'Change MTR', color: 'var(--accent)',
-    icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle;"><path d="M17 3a2.82 2.82 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/><path d="m15 5 4 4"/></svg>`,
-    when: async (r, u) => {
-      if (!r.transaction_id && (!r.payment_status || r.payment_status.toLowerCase() !== 'paid')) return false;
-      if (!u) return false;
-      if (u.role && u.role.toUpperCase() === 'SUPER ADMIN') return true;
-      try {
-        const accRes = await pool.query(
-          `SELECT finance_control, transaction_managed_by FROM account WHERE company_entity = $1`,
-          [r.my_company]
-        );
-        const uEmailNormalized = normalizeEmail(u.email);
-        for (const row of accRes.rows) {
-          if (row.finance_control) {
-            const controls = row.finance_control.split(',').map(s => normalizeEmail(s.trim()));
-            if (controls.includes(uEmailNormalized)) return true;
-          }
-          if (row.transaction_managed_by) {
-            const managers = row.transaction_managed_by.split(',').map(s => normalizeEmail(s.trim()));
-            if (managers.includes(uEmailNormalized)) return true;
-          }
-        }
-      } catch (err) {
-        console.error('Error checking account access for payment_change_mtr:', err);
-      }
-      return false;
-    }
-  },
   'payment_ready': {
     label: 'Ready for Payment', color: 'var(--accent)',
     icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle;"><path d="M20 12V8H6a2 2 0 0 1-2-2c0-1.1.9-2 2-2h12v4"/><path d="M4 6v12a2 2 0 0 0 2 2h14v-4"/><path d="M18 12a2 2 0 0 0-2 2c0 1.1.9 2 2 2h4v-4h-4z"/><circle cx="12" cy="12" r="1"/></svg>`,
@@ -224,6 +248,8 @@ const ACTION_LOGIC = {
 
 function getBaseTable(tableName) {
   const VIEW_MAP = {
+    'request': 'request',
+    'support': 'ticket',
     'my_request': 'request',
     'my_approval': 'request',
     'my_task': 'request',
@@ -255,18 +281,20 @@ router.get('/:tableName/:recordId', async (req, res) => {
     if (['column_permissions', 'exception_rules', 'action_rules'].includes(tableName)) pkColumn = 'id';
 
     // Fetch the record
-    const recordResult = await pool.query(`SELECT * FROM "${tableName}" WHERE ${pkColumn} = $1`, [recordId]);
+    const recordResult = await getPoolForTable(tableName).query(`SELECT * FROM "${tableName}" WHERE ${pkColumn} = $1`, [recordId]);
     if (recordResult.rows.length === 0) return res.status(404).json({ error: 'Record not found' });
     const record = recordResult.rows[0];
 
     // Fetch action rules for this table or view
     const viewName = req.query.view || tableName;
-    const rulesResult = await pool.query(`SELECT * FROM action_rules`);
+    const rulesResult = await getPoolForTable(tableName).query(`SELECT * FROM action_rules`);
+    const allowedTicketActions = ['ACT-TICKET-03', 'ACT-TICKET-03-RE', 'ACT-TICKET-05', 'withdraw_ticket'];
     const rules = rulesResult.rows.filter(rule => {
       if (rule.display === false || String(rule.display).toLowerCase() === 'false') return false;
       // Exclude CRUD permission rules (add_*, edit_*, delete_*) — these control
       // the toolbar Add/Edit/Delete buttons, NOT custom workflow action buttons.
       if (/^(add|edit|delete)(_.*)?$/i.test(rule.action_id || '')) return false;
+      if (tableName === 'ticket' && !allowedTicketActions.includes(rule.action_id)) return false;
       if (!rule.view_name) return true;
       const views = rule.view_name.split(',').map(v => v.trim().replace(/^\[|\]$/g, '').toLowerCase());
       return views.includes(viewName.toLowerCase()) || views.includes(tableName.toLowerCase());
@@ -287,7 +315,7 @@ router.get('/:tableName/:recordId', async (req, res) => {
                // Predict PK as table_id (e.g., request -> request_id)
                const pk = `${refCol}_id`;
                try {
-                 const pRes = await pool.query(`SELECT * FROM "${refCol}" WHERE "${pk}" = $1`, [record[refCol]]);
+                 const pRes = await getPoolForTable(refCol).query(`SELECT * FROM "${refCol}" WHERE "${pk}" = $1`, [record[refCol]]);
                  if (pRes.rows.length > 0) parentRecords[refCol] = pRes.rows[0];
                } catch (err) {
                  console.log(`Dynamic dot notation fetch failed for ${refCol}:`, err.message);
@@ -371,9 +399,9 @@ router.get('/:tableName/:recordId', async (req, res) => {
         }
       }
 
-      // --- CUSTOM ACCOUNT FINANCE_CONTROL CHECK FOR PAYMENT PAID & CHANGE MTR ---
-      // payment_paid & payment_change_mtr hiện với mọi status, chỉ cho người quản lý account
-      if (!hasAccess && tableName === 'payment' && (actionId === 'payment_paid' || actionId === 'payment_change_mtr')) {
+      // --- CUSTOM ACCOUNT FINANCE_CONTROL CHECK FOR PAYMENT PAID ---
+      // payment_paid hiện với mọi status (trừ Paid), chỉ cho người quản lý account
+      if (!hasAccess && tableName === 'payment' && actionId === 'payment_paid') {
         try {
           const accRes = await pool.query(
             `SELECT finance_control, transaction_managed_by FROM account WHERE company_entity = $1`,
@@ -478,7 +506,7 @@ router.post('/execute', async (req, res) => {
   if (!user) return res.status(401).json({ error: 'Unauthorized' });
 
   // Add robust transaction logic
-  const client = await pool.connect();
+  const client = await getPoolForTable(table_name).connect();
   try {
     await client.query('BEGIN');
     
@@ -493,6 +521,11 @@ router.post('/execute', async (req, res) => {
     if (recordRes.rows.length === 0) throw new Error('Record not found');
     const record = recordRes.rows[0];
 
+    // ✅ SECURITY: Only allow rating, cancel, and withdraw actions for tickets in App Dev client portal
+    const allowedTicketActions = ['ACT-TICKET-03', 'ACT-TICKET-03-RE', 'ACT-TICKET-05', 'withdraw_ticket'];
+    if (table_name === 'ticket' && !allowedTicketActions.includes(action_id)) {
+      throw new Error("Bạn không có quyền thực hiện hành động này tại trang khách hàng.");
+    }
 
     // ✅ SECURITY: Re-verify action permission server-side.
     // Do NOT trust that frontend called GET first. An attacker can call POST directly.
@@ -1048,64 +1081,67 @@ router.post('/execute', async (req, res) => {
         `UPDATE payment SET payment_status = 'Paid', transaction_id = $2, payment_date = $3 WHERE payment_id = $1`,
         [record_id, transaction_id, finalPaymentDate]
       );
-    } else if (action_id === 'payment_change_mtr') {
-      const { transaction_id, payment_date } = req.body.data || {};
-      if (!transaction_id) throw new Error("Vui lòng chọn MTR Transaction");
-
-      const isSuperAdmin = user.role && user.role.toUpperCase() === 'SUPER ADMIN';
-      if (!isSuperAdmin) {
-        const checkRes = await client.query(
-          `SELECT a.finance_control, a.transaction_managed_by 
-           FROM mtr m
-           JOIN account a ON m.account = a.account_id
-           WHERE m.transaction_id = $1`,
-          [transaction_id]
-        );
-        if (checkRes.rows.length === 0) {
-          throw new Error("MTR Transaction không hợp lệ hoặc không tồn tại.");
-        }
-        const row = checkRes.rows[0];
-        const userEmailNormalized = normalizeEmail(user.email);
-        let hasAccess = false;
-
-        if (row.finance_control && userEmailNormalized) {
-          const controls = row.finance_control.split(',').map(s => normalizeEmail(s.trim()));
-          if (controls.includes(userEmailNormalized)) {
-            hasAccess = true;
-          }
-        }
-
-        if (row.transaction_managed_by && userEmailNormalized) {
-          const managers = row.transaction_managed_by.split(',').map(s => normalizeEmail(s.trim()));
-          if (managers.includes(userEmailNormalized)) {
-            hasAccess = true;
-          }
-        }
-
-        if (!hasAccess) {
-          throw new Error("Bạn không có quyền sử dụng MTR Transaction thuộc tài khoản này.");
-        }
-      }
-
-      let finalPaymentDate = payment_date || null;
-      try {
-        const mtrRes = await client.query(
-          `SELECT transaction_date FROM mtr WHERE transaction_id = $1`,
-          [transaction_id]
-        );
-        if (mtrRes.rows.length > 0 && mtrRes.rows[0].transaction_date) {
-          finalPaymentDate = mtrRes.rows[0].transaction_date;
-        }
-      } catch (mtrErr) {
-        console.error('[payment_change_mtr] Error fetching MTR transaction_date:', mtrErr);
-      }
-
-      await client.query(
-        `UPDATE payment SET transaction_id = $2, payment_date = $3 WHERE payment_id = $1`,
-        [record_id, transaction_id, finalPaymentDate]
-      );
     } else if (action_id === 'payment_ready') {
       await client.query(`UPDATE payment SET payment_status = 'Ready for payment' WHERE payment_id = $1`, [record_id]);
+    } else if (action_id === 'ACT-TICKET-03' || action_id === 'ACT-TICKET-03-RE') {
+      const { rating } = req.body.data || {};
+      if (!rating || typeof rating !== 'object' || !rating.point) {
+        throw new Error("Vui lòng cung cấp đầy đủ thông tin Rating (điểm)");
+      }
+      const point = Number(rating.point);
+      const comment = rating.comment || '';
+      if (point < 3 && !comment.trim()) {
+        throw new Error("Vui lòng nhập lý do đánh giá thấp");
+      }
+      const ratingObj = {
+        point,
+        comment,
+        by: user.email,
+        at: new Date().toISOString()
+      };
+      const tzTimeStr = new Date().toISOString();
+      const logEntry = { timestamp: tzTimeStr, user: user.email, action: `rated request: ${point} stars - ${comment}` };
+      await client.query(
+        `UPDATE ticket 
+         SET rating = $2::jsonb, 
+             sr_status = 'Closed', 
+             sr_close_date = CURRENT_TIMESTAMP, 
+             log = COALESCE(log, '[]'::jsonb) || $3::jsonb 
+         WHERE ticket_id = $1`, 
+        [record_id, JSON.stringify(ratingObj), JSON.stringify([logEntry])]
+      );
+    } else if (action_id === 'ACT-TICKET-05') {
+      const tzTimeStr = new Date().toISOString();
+      const logEntry = { timestamp: tzTimeStr, user: user.email, action: 'cancelled ticket' };
+      await client.query(
+        `UPDATE ticket SET sr_status = 'Cancelled', process_status = 'Cancelled', sr_close_date = CURRENT_TIMESTAMP, log = COALESCE(log, '[]'::jsonb) || $2::jsonb WHERE ticket_id = $1`,
+        [record_id, JSON.stringify([logEntry])]
+      );
+    } else if (action_id === 'withdraw_ticket') {
+      let flow = null;
+      try {
+        flow = typeof record.processing_flow === 'string' ? JSON.parse(record.processing_flow) : record.processing_flow;
+      } catch (e) {
+        console.warn('Error parsing processing_flow:', e);
+      }
+      let logEntry = null;
+      const tzTimeStr = new Date().toISOString();
+      if (flow && flow.steps && flow.steps.length > 0) {
+        flow.current_level = 1;
+        flow.steps.forEach(step => {
+          step.status = 'Not started yet';
+          step.history = [];
+        });
+        if (!flow.audit_log) flow.audit_log = [];
+        logEntry = { timestamp: tzTimeStr, user: user.email, action: 'withdrew request' };
+        flow.audit_log.push(logEntry);
+      } else {
+        logEntry = { timestamp: new Date().toISOString(), user: user.email, action: 'withdrew request' };
+      }
+      await client.query(
+        `UPDATE ticket SET process_status = 'Draft', processing_flow = $2, log = COALESCE(log, '[]'::jsonb) || $3::jsonb WHERE ticket_id = $1`,
+        [record_id, flow ? JSON.stringify(flow) : record.processing_flow, JSON.stringify([logEntry])]
+      );
     } else {
       // Default: Log action or ignore if no logic yet
       console.log(`Action ${action_id} executed with no specific handler`);
@@ -1115,7 +1151,7 @@ router.post('/execute', async (req, res) => {
     
     // Broadcast the updated record to all connected clients for real-time UI sync
     try {
-      const finalRes = await pool.query(`SELECT * FROM "${table_name}" WHERE ${pkColumn} = $1`, [record_id]);
+      const finalRes = await getPoolForTable(table_name).query(`SELECT * FROM "${table_name}" WHERE ${pkColumn} = $1`, [record_id]);
       if (finalRes.rows.length > 0) {
         broadcastSSE('db_change', { action: 'update', table: table_name, record: finalRes.rows[0] });
         await triggerNotifications(table_name, record, finalRes.rows[0], 'update');
@@ -1135,17 +1171,26 @@ router.post('/execute', async (req, res) => {
 });
 
 // GET /api/actions/payment/:paymentId/mtrs
-// Trả về danh sách MTR thuộc các account mà user được quyền quản lý (finance_control hoặc transaction_managed_by)
-// Không giới hạn theo công ty (my_company)
+// Trả về danh sách MTR thuộc account của payment (lọc theo my_company)
+// Dùng cho dropdown khi user nhấn action Paid
 router.get('/payment/:paymentId/mtrs', async (req, res) => {
   const { paymentId } = req.params;
   const user = req.user;
   if (!user) return res.status(401).json({ error: 'Unauthorized' });
 
   try {
-    // Lấy tất cả account từ DB
+    // Lấy thông tin payment để biết my_company
+    const payRes = await pool.query(
+      `SELECT my_company FROM payment WHERE payment_id = $1`,
+      [paymentId]
+    );
+    if (payRes.rows.length === 0) return res.status(404).json({ error: 'Payment not found' });
+    const myCompany = payRes.rows[0].my_company;
+
+    // Lấy account thuộc my_company
     const accRes = await pool.query(
-      `SELECT account_id, account_name, finance_control, transaction_managed_by FROM account`
+      `SELECT account_id, finance_control, transaction_managed_by FROM account WHERE company_entity = $1`,
+      [myCompany]
     );
 
     const userEmailNormalized = normalizeEmail(user.email);
@@ -1179,7 +1224,7 @@ router.get('/payment/:paymentId/mtrs', async (req, res) => {
 
     // Lấy danh sách MTR thuộc các account được phân quyền đó
     const mtrRes = await pool.query(
-      `SELECT m.transaction_id, m.account, a.account_name, m.description, m.amount, COALESCE(a.currency, 'VND') as currency, m.transaction_date, m.status, m.transaction_type
+      `SELECT m.transaction_id, m.account, m.description, m.amount, a.currency, m.transaction_date, m.status, m.transaction_type
        FROM mtr m
        LEFT JOIN account a ON m.account = a.account_id
        WHERE m.account = ANY($1)

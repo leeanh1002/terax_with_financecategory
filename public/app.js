@@ -982,6 +982,16 @@ async function prefetchLookups(moduleKey, dataArr = typeof currentData !== 'unde
 function resolveLookupValue(moduleKey, fieldKey, val) {
   if (val === null || val === undefined || val === '') return val;
 
+  if (fieldKey === 'roles') {
+    if (typeof val === 'string') {
+      return val.split(',')
+        .map(v => v.trim().replace(/^\[|\]$/g, ''))
+        .filter(Boolean)
+        .join(', ');
+    }
+    return val;
+  }
+
   const mod = MODULES[moduleKey];
   if (mod && mod.pk === fieldKey) return val;
 
@@ -1042,7 +1052,7 @@ function resolveLookupValue(moduleKey, fieldKey, val) {
     // 1. Employee Lookups (by Email)
     if (
       ['direct_manager', 'tier_1_approval', 'tier_2_approval', 'tier_3_approval', 
-       'sr_owner', 'policy_lead', 'requester', 'sr_creater', 'created_by', 
+       'sr_owner', 'sr_coordinator', 'policy_lead', 'requester', 'sr_creater', 'created_by', 
        'updated_by', 'comment_by', 'employee'].includes(fieldKey) ||
       (typeof val === 'string' && val.includes('@'))
     ) {
@@ -1150,7 +1160,7 @@ function resolveLookupValue(moduleKey, fieldKey, val) {
           str = str.replace(new RegExp(`{{${k}}}`, 'gi'), mk);
         }
         return str;
-      } else if (refMod && refMod.displayName) {
+      } else if (refMod && refMod.displayName && (!fieldDef || !fieldDef.optionLabel)) {
         return refMod.displayName(match);
       } else if (labelKey) {
         let ol = match[labelKey];
@@ -3434,7 +3444,7 @@ async function openDetailInternal(moduleKey, pkVal, force = false, silent = fals
           childModules.forEach(ck => {
              const c = content.querySelector(`#child-table-container-${ck}`);
              if (c) {
-                if (!force && childHTMLs[ck]) {
+                if (!force && childHTMLs[ck] && !childHTMLs[ck].includes('Loading...')) {
                    c.innerHTML = childHTMLs[ck];
                 } else {
                    loadChildTable(ck, moduleKey, pkVal);
@@ -3540,10 +3550,12 @@ async function openDetailInternal(moduleKey, pkVal, force = false, silent = fals
             } else if (actionColor.includes('green')) {
               btnClass += ' btn-custom-action-success';
             }
+            const actionIdKey = act.action_id || act.id;
+            const translatedLabel = (typeof t === 'function') ? t('action.' + actionIdKey, act.label || act.display_name || act.name) : (act.label || act.display_name || act.name);
             return `
-              <button class="${btnClass}" onclick="executeAction('${act.action_id || act.id}', '${moduleKey}', '${pkVal}')">
+              <button class="${btnClass}" onclick="executeAction('${actionIdKey}', '${moduleKey}', '${pkVal}')">
                 ${act.icon && act.icon.startsWith('<svg') ? act.icon : `<span class="material-symbols-rounded">${act.icon || 'play_circle'}</span>`}
-                <span>${act.label || act.display_name || act.name}</span>
+                <span>${translatedLabel}</span>
               </button>
             `;
           }).join('');
@@ -4169,7 +4181,8 @@ window.executeAction = async function(actionId, moduleKey, pkVal) {
       };
     }
     // Normalize currentRecord.elements to "[X], [Y]" format regardless of how it was stored
-    let rawElements = (currentRecord && currentRecord.elements) ? currentRecord.elements : '';
+    const recordHasElements = currentRecord && currentRecord.elements && (!Array.isArray(currentRecord.elements) || currentRecord.elements.length > 0);
+    let rawElements = recordHasElements ? currentRecord.elements : '';
     if (!rawElements && currentRecord && currentRecord.request_type) {
       if (!selectCache['policy'] || !selectCache['policy'].isFullList) {
         await getSelectOptions('policy').catch(() => {});
@@ -4201,8 +4214,9 @@ window.executeAction = async function(actionId, moduleKey, pkVal) {
     const elements = await showCustomPrompt("Elements", "Please select elements:", defaultValue, "", fieldConfig);
     if (!elements) return;
     extraData.elements = elements;
-  } else if (actionId === 'ACT-REQUEST-03' || actionId === 'ACT-REQUEST-03-RE') {
-    const ratingObj = await showRatingModal(actionId === 'ACT-REQUEST-03' ? "Rate Request" : "Rate Request Again");
+  } else if (actionId === 'ACT-REQUEST-03' || actionId === 'ACT-REQUEST-03-RE' || actionId === 'ACT-SUPPORT-03' || actionId === 'ACT-SUPPORT-03-RE') {
+    const isNew = actionId === 'ACT-REQUEST-03' || actionId === 'ACT-SUPPORT-03';
+    const ratingObj = await showRatingModal(isNew ? "Rate Request" : "Rate Request Again");
     if (!ratingObj) return;
     extraData.rating = ratingObj;
   } else if (actionId === 'ACT-REQUEST-04') {
@@ -4295,7 +4309,7 @@ function buildDetailViewHTML(moduleKey, record) {
   if (mod.fields) mod.fields.forEach(c => { if(c.key) resolvedRecord[c.key] = resolveLookupValue(moduleKey, c.key, record[c.key]); });
   
   const displayName = mod.displayName ? mod.displayName(resolvedRecord) : pkVal;
-  const hasSidebar = mod.children && mod.children.includes('comment');
+  const hasSidebar = mod.children && (mod.children.includes('comment') || mod.children.includes('ticket_comment'));
 
   // All modules use Detail View 2 — legacy view removed
   if (true) {
@@ -4370,13 +4384,25 @@ function buildDetailViewHTML(moduleKey, record) {
         buildStatusColumn('Status', record.sr_status || 'Draft'),
         buildStatusColumn('Process', record.process_status || 'Not started yet')
       ];
+
       statusGridHTML = `
         <div style="display: flex; justify-content: space-between; align-items: stretch; gap: 8px; width: 100%; border: 1px solid #E5E7EB; border-radius: 8px; padding: 12px 16px; background: #F8FAFC;">
           ${cols.join('<div style="width: 1px; background: #E5E7EB; margin: 0 8px;"></div>')}
         </div>
       `;
+    } else if (activeViewName === 'support') {
+      const processLabel = (typeof t === 'function') ? t('col.process_status', 'Process Status') : 'Process Status';
+      const cols = [
+        buildStatusColumn(processLabel, record.process_status || 'Processing')
+      ];
+      statusGridHTML = `
+        <div style="display: flex; justify-content: space-between; align-items: stretch; gap: 8px; width: 100%; border: 1px solid #E5E7EB; border-radius: 8px; padding: 12px 16px; background: #F8FAFC;">
+          ${cols.join('')}
+        </div>
+      `;
     } else if (activeViewName === 'payment') {
       const cols = [
+        buildStatusColumn('SR Status', record.sr_status || 'Draft'),
         buildStatusColumn('Payment Status', record.payment_status || 'Pending'),
         buildStatusColumn('Transfer Status', record.transfer_status || 'Not started yet')
       ];
@@ -4403,9 +4429,14 @@ function buildDetailViewHTML(moduleKey, record) {
     }
 
     const allChildren = [];
-    if (hasSidebar && pkVal !== 'VIRTUAL_OPPORTUNITY') allChildren.push('comment');
-    if (mod.children) {
-      let childrenToPush = mod.children.filter(k => k !== 'comment');
+    if (hasSidebar && pkVal !== 'VIRTUAL_OPPORTUNITY') {
+      if (mod.children && mod.children.includes('ticket_comment')) allChildren.push('ticket_comment');
+      else allChildren.push('comment');
+    }
+    if (record && record.is_support) {
+      // Support tickets only show comment/chat tab
+    } else if (mod.children) {
+      let childrenToPush = mod.children.filter(k => k !== 'comment' && k !== 'ticket_comment');
       const pStatus = (record.process_status || '').trim().toLowerCase();
       const isStatusAllowed = ['processing', 'completed'].includes(pStatus);
       
@@ -4428,10 +4459,7 @@ function buildDetailViewHTML(moduleKey, record) {
       
       childrenToPush = childrenToPush.filter(childKey => {
         if (childKey === 'logs') return true;
-        // For request-related dashboards, child tables are only allowed if process status is processing or completed
-        if (['request', 'my_request', 'my_approval', 'my_task', 'my_team'].includes(activeViewName) && !isStatusAllowed) return false;
-        
-        if (elementsVal) {
+        if (elementsVal && activeElements.length > 0) {
           if (childKey === 'expense') return activeElements.includes('EXPENSE');
           if (childKey === 'payment') return activeElements.includes('PAYMENT');
           if (childKey === 'service') return activeElements.includes('SERVICE');
@@ -4449,7 +4477,7 @@ function buildDetailViewHTML(moduleKey, record) {
       }
     }
 
-    const fieldsSource = mod.detailFields || mod.fields || [];
+    const fieldsSource = (mod && (mod.detailFields || mod.fields)) ? (mod.detailFields || mod.fields) : [];
     const rows = [];
     let currentSectionIndex = -1;
     let sectionHasFields = false;
@@ -4581,6 +4609,12 @@ function buildDetailViewHTML(moduleKey, record) {
       if ((fieldCfg && fieldCfg.hidden) || (colCfg && colCfg.hidden && !isExplicitDetailField) || !isColumnAllowed(moduleKey, row.key)) return '';
 
       let val = record[row.key];
+      if (row.key === 'elements' && moduleKey === 'request') {
+        const isEmpty = !val || (Array.isArray(val) && val.length === 0);
+        if (isEmpty) {
+          val = record.policy_elements || '';
+        }
+      }
       if (row.key === 'request_id') {
         val = window.getFormattedRequestCode(record);
       } else if (row.key === 'non_standard') {
@@ -4699,7 +4733,7 @@ function buildDetailViewHTML(moduleKey, record) {
         }
         
         let linkIcon = '';
-        if (fieldCfg && fieldCfg.optionsFrom && record[row.key] && fieldCfg.optionsFrom !== 'employee' && fieldCfg.optionsFrom !== 'employee_active') {
+        if (fieldCfg && fieldCfg.optionsFrom && record[row.key] && fieldCfg.optionsFrom !== 'employee' && fieldCfg.optionsFrom !== 'employee_active' && fieldCfg.optionsFrom !== 'helpdesk_policy') {
           const rawId = record[row.key];
           linkIcon = `<span class="material-symbols-rounded" style="cursor:pointer; color:#2563EB; font-size:16px; margin-left:6px; vertical-align:middle; transition: opacity 0.2s;" onmouseover="this.style.opacity=0.8" onmouseout="this.style.opacity=1" onclick="openDetailView('${fieldCfg.optionsFrom}', '${rawId}')" title="View Details">chevron_right</span>`;
         }
@@ -4854,7 +4888,7 @@ function buildDetailViewHTML(moduleKey, record) {
       }
     }
 
-    const isReqMod = ['request', 'my_request', 'my_approval', 'my_task', 'my_team'].includes(moduleKey);
+    const isReqMod = ['request', 'my_request', 'my_approval', 'my_task', 'my_team'].includes(moduleKey) && !(record && record.is_support);
     if (isReqMod) {
       html += `
         <!-- SECTION TITLE ABOVE CARD -->
@@ -4924,10 +4958,11 @@ function buildDetailViewHTML(moduleKey, record) {
 
         const childMod = MODULES[childKey];
         if (!childMod) continue;
-        const isComment = childKey === 'comment';
+        const isComment = childKey === 'comment' || childKey === 'ticket_comment';
         
         // Correctly resolve parent foreign key for nested entities
-        const foreignKey = ['my_request', 'my_approval', 'my_task', 'my_team', 'request'].includes(moduleKey) ? 'request' : moduleKey;
+        let foreignKey = ['my_request', 'my_approval', 'my_task', 'my_team', 'request'].includes(moduleKey) ? 'request' : moduleKey;
+        if (childKey === 'ticket_comment') foreignKey = 'ticket';
         const initialDataStr = encodeURI(JSON.stringify({ [foreignKey]: pkVal }));
         const displayStyle = childKey === allChildren[0] ? 'flex' : 'none';
         
@@ -5788,6 +5823,9 @@ async function loadChildTable(childKey, parentKey, parentPkVal) {
   else if (parentKey === 'operation_program') {
     if (childKey === 'expense') fkCol = 'expense';
   }
+  else if (parentKey === 'ticket' || parentKey === 'support' || childKey === 'ticket_comment') {
+    fkCol = 'ticket';
+  }
 
   try {
     let data = [];
@@ -5801,11 +5839,13 @@ async function loadChildTable(childKey, parentKey, parentPkVal) {
       const res = await apiGet('/policies');
       const allPol = res.data && Array.isArray(res.data) ? res.data : (Array.isArray(res) ? res : []);
       data = allPol.filter(r => (r.policy_name || '').toUpperCase().startsWith('OPPORTUNITY') && String(r.policy_id) !== 'VIRTUAL_OPPORTUNITY');
-    } else if (childKey === 'comment') {
+    } else if (childKey === 'comment' || childKey === 'ticket_comment') {
       // Fetch comment data; use employee cache if warm (instant), else render immediately
       // with email fallback and silently re-render names when employee data arrives
-      const url = (fkCol && fkVal)
-        ? `${mod.endpoint}?${fkCol}=${fkVal}&slice=${normalizedParentKey}&summary=false`
+      let queryCol = fkCol;
+      if (childKey === 'ticket_comment') queryCol = 'ticket';
+      const url = (queryCol && fkVal)
+        ? `${mod.endpoint}?${queryCol}=${fkVal}&slice=${normalizedParentKey}&summary=false`
         : `${mod.endpoint}?slice=${normalizedParentKey}&summary=false`;
       const res = await apiGet(url);
       data = res.data && Array.isArray(res.data) ? res.data : (Array.isArray(res) ? res : []);
@@ -5816,9 +5856,9 @@ async function loadChildTable(childKey, parentKey, parentPkVal) {
         getSelectOptions('employee').then(opts => {
           empOpts = opts;
           // Re-render comment names once employees arrive (if container still exists)
-          const cont = contentPane.querySelector(`#child-table-container-comment`);
+          const cont = contentPane.querySelector(`#child-table-container-${childKey}`);
           if (cont && opts.length > 0) {
-            loadChildTable('comment', parentKey, parentPkVal);
+            loadChildTable(childKey, parentKey, parentPkVal);
           }
         }).catch(() => {});
       }
@@ -5877,13 +5917,13 @@ async function loadChildTable(childKey, parentKey, parentPkVal) {
         childTbody.innerHTML = buildTableRows(childKey, data);
     }
 
-    if (childKey !== 'comment' && data.length === 0) {
+    if (childKey !== 'comment' && childKey !== 'ticket_comment' && data.length === 0) {
       const activeContainer = contentPane.querySelector(`#child-table-container-${childKey}`);
       if (activeContainer) activeContainer.innerHTML = `<div style="padding:20px;text-align:center;color:var(--text-muted);font-size:11px;">${typeof t === 'function' ? t('detail.no_related', 'No related records found.') : 'No related records found.'}</div>`;
       return;
     }
 
-    if (childKey === 'comment') {
+    if (childKey === 'comment' || childKey === 'ticket_comment') {
       const activeContainer = contentPane.querySelector(`#child-table-container-${childKey}`) || container;
       if (activeContainer) {
         if (window.innerWidth <= 900) {
@@ -5988,10 +6028,10 @@ async function loadChildTable(childKey, parentKey, parentPkVal) {
             gap: 8px;
         }
         </style>
-        <div class="comments-wrapper" style="display:flex; flex-direction:column; position:relative; background: var(--bg-default); width:100%;">
+        <div class="comments-wrapper" style="display:flex; flex-direction:column; position:relative; background: var(--bg-default); width:100%; height:100%;">
       `;
 
-      html += '<div class="comments-stream" style="padding: 12px; display:flex; flex-direction:column; gap:8px;">';
+      html += '<div class="comments-stream" style="padding: 12px; display:flex; flex-direction:column; gap:8px; flex:1; overflow-y:auto;">';
       if (data.length === 0) {
          html += `<div style="padding:40px 20px; text-align:center; color:var(--text-muted); font-size:11px; flex:1; display:flex; flex-direction:column; justify-content:center; align-items:center;">
            <span class="material-symbols-rounded" style="font-size:29px; opacity:0.5; margin-bottom:8px;">forum</span>
@@ -6048,11 +6088,27 @@ async function loadChildTable(childKey, parentKey, parentPkVal) {
                 formattedDate = `${h12}:${mins} ${ampm} ${dd}/${mm}/${yy}`;
             }
 
+            const requesterEmail = currentRecord ? (currentRecord.requester || currentRecord.sr_creater || currentRecord.created_by) : null;
+            const isDevComment = (childKey === 'ticket_comment') && (
+               (cmt.created_by === 'IT support' || cmt.comment_by === 'IT support') ||
+               (cmt.logs && cmt.logs.origin === 'helpdesk') ||
+               (requesterEmail && cmt.created_by !== requesterEmail && cmt.comment_by !== requesterEmail)
+            );
+            const displayAuthorInitial = (authorName === 'IT support') ? 'IT' : authorInitial;
+            const cardBg = (childKey === 'ticket_comment') ? (isDevComment ? '#FFEDD5' : '#F8FAFC') : '#FFFFFF';
+            const cardBorder = (childKey === 'ticket_comment') ? (isDevComment ? '#FDBA74' : '#E2E8F0') : '#E5E7EB';
+            const cardAlign = (childKey === 'ticket_comment') ? (isDevComment ? 'flex-end' : 'flex-start') : 'flex-start';
+            const cardWidth = (childKey === 'ticket_comment') ? 'fit-content' : '100%';
+            const cardMinWidth = (childKey === 'ticket_comment') ? '320px' : 'none';
+            const cardMaxWidth = (childKey === 'ticket_comment') ? '85%' : '100%';
+            const cardPadding = (childKey === 'ticket_comment') ? '12px 16px' : '16px';
+            const cardShadow = (childKey === 'ticket_comment') ? '0 1px 2px rgba(0,0,0,0.04)' : 'none';
+
             html += `
-              <div class="comment-card ${isMyComment ? 'my-comment' : ''}" data-comment-id="${cmt.comment_id}" style="margin-bottom:8px; background:#FFFFFF; padding:12px 16px; border-radius:8px; border:1px solid #E5E7EB; box-shadow:0 1px 2px rgba(0,0,0,0.04);">
-                <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:8px;">
+              <div class="comment-card ${isMyComment ? 'my-comment' : ''}" data-comment-id="${cmt.comment_id}" style="margin-bottom:8px; background:${cardBg}; padding:${cardPadding}; border-radius:12px; border:1px solid ${cardBorder}; box-shadow:${cardShadow}; max-width:${cardMaxWidth}; align-self:${cardAlign}; width:${cardWidth}; min-width:${cardMinWidth};">
+                <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:8px; gap:20px;">
                   <div style="display:flex; align-items:center; gap:10px;">
-                    <div style="width:32px; height:32px; border-radius:50%; background:#F97316; color:#fff; display:flex; align-items:center; justify-content:center; font-size:12px; font-weight:700; flex-shrink:0; letter-spacing:0.5px;">${authorInitial}</div>
+                    <div style="width:32px; height:32px; border-radius:50%; background:#F97316; color:#fff; display:flex; align-items:center; justify-content:center; font-size:12px; font-weight:700; flex-shrink:0; letter-spacing:0.5px;">${displayAuthorInitial}</div>
                     <div style="display:flex; flex-direction:column; gap:1px;">
                       <span style="font-size:13px; font-weight:600; color:#111827; line-height:1.3;">${escapeHTML(authorName)}</span>
                       <span style="font-size:11px; color:#9CA3AF; font-weight:400;">${formattedDate}</span>
@@ -6060,7 +6116,7 @@ async function loadChildTable(childKey, parentKey, parentPkVal) {
                   </div>
                   <div style="display:flex; gap:4px; margin-top:2px;">
                     <button style="padding:3px 6px; border:none; background:transparent; cursor:pointer; color:#9CA3AF; border-radius:4px; transition:color 0.2s;" onmouseover="this.style.color='#6B7280'" onmouseout="this.style.color='#9CA3AF'" onclick="window.replyToComment(this, '${cmt.comment_by || authorName}', '${cmt.comment_id}', '${parentKey}', '${parentPkVal}')" title="${t('btn.reply', 'Reply')}"><span class="material-symbols-rounded" style="font-size:16px;">reply</span></button>
-                    ${(authUser.email === cmt.comment_by) ? `<button style="padding:3px 6px; border:none; background:transparent; cursor:pointer; color:#9CA3AF; border-radius:4px; transition:color 0.2s;" onmouseover="this.style.color='#EF4444'" onmouseout="this.style.color='#9CA3AF'" onclick="confirmDelete('comment', '${cmt.comment_id}', t('msg.this_comment', 'this comment'))" title="${t('btn.delete', 'Delete')}"><span class="material-symbols-rounded" style="font-size:16px;">delete</span></button>` : ''}
+                    ${(authUser.email === cmt.comment_by) ? `<button style="padding:3px 6px; border:none; background:transparent; cursor:pointer; color:#9CA3AF; border-radius:4px; transition:color 0.2s;" onmouseover="this.style.color='#EF4444'" onmouseout="this.style.color='#9CA3AF'" onclick="confirmDelete('${childKey}', '${cmt.comment_id}', t('msg.this_comment', 'this comment'))" title="${t('btn.delete', 'Delete')}"><span class="material-symbols-rounded" style="font-size:16px;">delete</span></button>` : ''}
                   </div>
                 </div>
                 ${toTags}
@@ -6104,7 +6160,7 @@ async function loadChildTable(childKey, parentKey, parentPkVal) {
                  <span id="inline-file-name" style="font-size:11px; color:#9CA3AF; max-width:100px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;"></span>
                  <button onclick="const r=this.closest('.inline-comment-box').querySelector('#inline-link-row'); r.style.display = r.style.display==='none'?'flex':'none';" style="display:inline-flex; align-items:center; gap:5px; padding:8px 16px; height:40px; border:1px solid #E5E7EB; border-radius:8px; background:#FFFFFF; color:#475569; font-size:13px; font-weight:500; cursor:pointer; font-family:inherit; transition:all 0.2s; white-space:nowrap; box-sizing:border-box;" onmouseover="this.style.borderColor='#F97316'; this.style.color='#F97316';" onmouseout="this.style.borderColor='#E5E7EB'; this.style.color='#475569';"><span class="material-symbols-rounded" style="font-size:15px;">link</span>Attached Link</button>
               </div>
-              <button onclick="window.submitInlineComment(this, '${parentKey}', '${parentPkVal}')" style="display:inline-flex; align-items:center; gap:6px; padding:8px 20px; height:40px; border:none; border-radius:8px; background:#F97316; color:#FFFFFF; font-size:14px; font-weight:600; cursor:pointer; font-family:inherit; transition:background 0.2s; flex-shrink:0; box-sizing:border-box;" onmouseover="this.style.background='#EA580C'" onmouseout="this.style.background='#F97316'">${typeof t === 'function' ? t('btn.send', 'Send') : 'Send'} <span class="material-symbols-rounded" style="font-size:15px;">send</span></button>
+              <button onclick="window.submitInlineComment(this, '${parentKey}', '${parentPkVal}', '${childKey}')" style="display:inline-flex; align-items:center; gap:6px; padding:8px 20px; height:40px; border:none; border-radius:8px; background:#F97316; color:#FFFFFF; font-size:14px; font-weight:600; cursor:pointer; font-family:inherit; transition:background 0.2s; flex-shrink:0; box-sizing:border-box;" onmouseover="this.style.background='#EA580C'" onmouseout="this.style.background='#F97316'">${typeof t === 'function' ? t('btn.send', 'Send') : 'Send'} <span class="material-symbols-rounded" style="font-size:15px;">send</span></button>
            </div>
            <!-- Link input row (hidden by default) -->
            <div id="inline-link-row" style="display:none; align-items:center; gap:8px;">
@@ -6371,7 +6427,7 @@ window.filterInlineTags = function(inputEl) {
   dropdown.style.display = 'block';
 };
 
-window.submitInlineComment = async function(btn, parentKey, parentPkVal) {
+window.submitInlineComment = async function(btn, parentKey, parentPkVal, childKey = 'comment') {
   const commentBox = btn.closest('.inline-comment-box');
   if (!commentBox) return;
   
@@ -6392,7 +6448,8 @@ window.submitInlineComment = async function(btn, parentKey, parentPkVal) {
   }
   
   let dbCol = parentKey;
-  if (['my_request', 'my_approval', 'my_task', 'my_team'].includes(parentKey)) dbCol = 'request';
+  if (['my_request', 'my_approval', 'my_task', 'my_team', 'request'].includes(parentKey)) dbCol = 'request';
+  else if (parentKey === 'support' || parentKey === 'ticket') dbCol = 'ticket';
   
   const body = {
      [dbCol]: parentPkVal,
@@ -6403,7 +6460,7 @@ window.submitInlineComment = async function(btn, parentKey, parentPkVal) {
   };
   
   try {
-     await apiPost('/table/comment', body);
+     await apiPost('/table/' + childKey, body);
      showToast(typeof t === 'function' ? t('toast.comment_sent', 'Comment sent!') : 'Comment sent!', 'success');
      if (textEl) textEl.value = '';
      if (linkEl) linkEl.value = '';
@@ -6413,7 +6470,7 @@ window.submitInlineComment = async function(btn, parentKey, parentPkVal) {
      window.renderSelectedTags(commentBox);
      
      // Reload the child table in the correct pane
-     loadChildTable('comment', parentKey, parentPkVal);
+     loadChildTable(childKey, parentKey, parentPkVal);
   } catch (err) {
      showToast(err.message, 'error');
   }
@@ -6663,7 +6720,11 @@ async function openAddModal(moduleKey, initialData = null) {
     }
   }
 
-  document.getElementById('form-modal-title').textContent = `${t('form.add_title', 'Add')} ${getModuleMeta(moduleKey).title}`;
+  if (moduleKey === 'support') {
+    document.getElementById('form-modal-title').textContent = 'New Support Ticket';
+  } else {
+    document.getElementById('form-modal-title').textContent = `${t('form.add_title', 'Add')} ${getModuleMeta(moduleKey).title}`;
+  }
   const body = await buildFormHTML(moduleKey, initialData);
   document.getElementById('form-modal-body').innerHTML = body;
   initializeSearchableDropdowns(document.getElementById('form-modal-body'));
@@ -6677,9 +6738,9 @@ async function openAddModal(moduleKey, initialData = null) {
   initFormRealtimeValidation(moduleKey);
   initFormNumericFormatting(moduleKey);
 
-  if (['request', 'my_request', 'my_approval', 'my_task', 'my_team'].includes(moduleKey)) {
+  if (['request', 'my_request', 'my_approval', 'my_task', 'my_team', 'support'].includes(moduleKey)) {
     await handleRequestCompanyChange();
-    await handleRequestTypeChange('request_type');
+    await handleRequestTypeChange(moduleKey === 'support' ? 'ticket_type' : 'request_type');
     await initProcessDescriptionAndVisibility();
   }
 
@@ -7912,7 +7973,7 @@ async function doDelete(moduleKey, pkVal) {
       } else {
         // We deleted a child record (like a comment)
         if (currentRecord) {
-           if (moduleKey === 'comment') {
+           if (moduleKey === 'comment' || moduleKey === 'ticket_comment') {
               const cmtEl = document.querySelector(`[data-comment-id="${pkVal}"]`);
               if (cmtEl) {
                  cmtEl.style.transition = 'opacity 0.3s ease';
@@ -8260,66 +8321,15 @@ function handleRealTimeUpdate(payload) {
   updateSyncStatus(`${t('sync.synced_at', 'Live synced at')} ${timeStr}`);
 
   // Handle Comment Stream (Smooth UI Injection)
-  if (table === 'comment' && action === 'insert') {
-    const parentId = record.request; // ID of the parent request
+  if ((table === 'comment' || table === 'ticket_comment') && action === 'insert') {
+    const parentId = record.ticket || record.request; // ID of the parent request/ticket
     
     // Resolve the actual module because currentModule might be a dashboard view (e.g. 'my_request')
     const actualModule = (['my_request', 'my_approval', 'my_task', 'my_team'].includes(currentModule)) ? 'request' : currentModule;
     const pkField = MODULES[actualModule] ? MODULES[actualModule].pk : null;
 
     if (currentView === 'detail' && currentRecord && pkField && String(currentRecord[pkField]) === String(parentId)) {
-       // Append comment only if it doesn't already exist
-       const stream = document.querySelector('.comments-stream');
-       if (stream && !stream.querySelector(`[data-comment-id="${record.comment_id}"]`)) {
-          // Pre-fetch employee map from localStorage or just use basic UI for live injection
-          const author = record.created_by || 'System';
-          const authorInitial = author.substring(0,1).toUpperCase();
-          const date = new Date().toLocaleString();
-          const content = escapeHTML(record.comment || '');
-          let attachmentsHtml = '';
-          if (record.file || record.link) {
-             attachmentsHtml += `<div style="margin-top:10px; display:flex; flex-direction:column; gap:6px;">`;
-             if (record.file) {
-                if (String(record.file).startsWith('data:image')) {
-                   attachmentsHtml += `<div style="border:1px solid var(--border); border-radius:6px; overflow:hidden; display:inline-block; max-width:100%;"><img src="${record.file}" style="width:100%; height:auto; display:block;" /></div>`;
-                } else {
-                   const downloadFileName = (currentRecord.sr_id || parentId || currentModule) + '_attachment_' + (record.comment_id || '');
-                   attachmentsHtml += `<a href="${record.file}" download="${downloadFileName}" style="display:inline-flex; align-items:center; gap:6px; padding:6px 12px; background:var(--bg-hover); border:1px solid var(--border); border-radius:6px; font-size:10px; color:var(--text); text-decoration:none;"><span class="material-symbols-rounded" style="font-size:13px;">attach_file</span> ${downloadFileName}</a>`;
-                }
-             }
-             if (record.link) {
-                attachmentsHtml += `<a href="${record.link}" target="_blank" style="display:inline-flex; align-items:center; gap:6px; padding:6px 12px; background:var(--bg-hover); border:1px solid var(--border); border-radius:6px; font-size:11px; color:var(--accent); text-decoration:none; word-break:break-all;">🔗 ${escapeHTML(record.link)}</a>`;
-             }
-             attachmentsHtml += `</div>`;
-          }
-          let toTags = '';
-          if (record.tag) {
-             const toArr = Array.isArray(record.tag) ? record.tag : (typeof record.tag === 'string' ? record.tag.split(',') : []);
-             if (toArr.length > 0) {
-                const tagHtml = toArr.map(email => `<span style="display:inline-block; padding:2px 8px; background:rgba(2, 132, 199, 0.1); color:#0284c7; border-radius:12px; font-size:8px; font-weight:700; margin-right:4px;">@${escapeHTML(email.trim().split('@')[0])}</span>`).join('');
-                toTags = `<div style="margin-bottom:8px; display:flex; align-items:center; flex-wrap:wrap;">${tagHtml}</div>`;
-             }
-          }
-          const html = `
-             <div class="comment-card" data-comment-id="${record.comment_id}" style="margin-bottom:4px; background: var(--bg-card); padding: 6px 8px; border-radius: 8px; border: 1px solid var(--border); box-shadow: 0 1px 3px rgba(0,0,0,0.05); animation: fade-in 0.3s ease-out;">
-               <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
-                 <div style="font-weight:bold; font-size:11px; color:var(--text); display:flex; align-items:center; gap:8px;">
-                   <div style="width:24px; height:24px; border-radius:50%; background:var(--primary); color:white; display:flex; align-items:center; justify-content:center; font-size:10px;">${authorInitial}</div>
-                   ${escapeHTML(author)}
-                 </div>
-                 <div style="font-size:10px; color:var(--text-muted);">${date}</div>
-               </div>
-               ${toTags}
-               <div style="font-size:12px; color:var(--text); line-height:1.5; white-space:pre-wrap;">${content}</div>
-               ${attachmentsHtml}
-               <div style="margin-top:10px; display:flex; gap:10px;">
-                  <button class="btn btn-outline btn-sm" style="font-size:10px; padding:2px 8px; border-radius:12px; height:auto;" onclick="replyToComment('${author}', '${record.comment_id}', 'request', '${parentId}')">💬 ${typeof t === 'function' ? t('btn.reply', 'Reply') : 'Reply'}</button>
-                  ${(authUser.email === record.created_by) ? `<button class="btn btn-outline btn-sm" style="font-size:10px; padding:2px 8px; border-radius:12px; height:auto; color:var(--accent-red); border-color:var(--accent-red);" onclick="confirmDelete('comment', '${record.comment_id}', t('msg.this_comment', 'this comment'))">🗑️ ${typeof t === 'function' ? t('btn.delete', 'Delete') : 'Delete'}</button>` : ''}
-               </div>
-             </div>
-          `;
-          stream.insertAdjacentHTML('afterbegin', html);
-       }
+       loadChildTable(table, currentModule, parentId);
     }
   } else {
     // 1. Clear lookup caches if a setting table changes
@@ -8449,6 +8459,11 @@ window.isColumnAllowed = function (moduleKey, colKey) {
 window.isActionAllowed = function(viewName, actionId) {
   let viewKey = viewName.toLowerCase();
   const actId = actionId.toLowerCase();
+
+  if (viewKey === 'support') {
+    if (actId === 'add' || actId === 'edit') return true;
+    if (actId === 'delete') return false;
+  }
 
   if (!window.userActionPermissions) return false;
 
@@ -8642,6 +8657,30 @@ async function applyMenuPermissions() {
   }
 }
 
+function adjustSidebarForHelpdesk() {
+  if (!window.isHelpdesk) return;
+  const toHide = [
+    'nav-my_request', 'nav-my_approval', 'nav-my_task', 'nav-my_team',
+    'nav-my_company', 'nav-department',
+    'nav-payment', 'nav-expense', 'nav-invoice', 'nav-account',
+    'nav-service', 'nav-asset', 'nav-request_activity_log'
+  ];
+  toHide.forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.style.display = 'none';
+  });
+  const supportEl = document.querySelector('#nav-support span[data-i18n="nav.support"]');
+  if (supportEl) {
+    supportEl.textContent = typeof i18next !== 'undefined' ? i18next.t('nav.support', 'Support') : 'Support';
+  }
+  document.querySelectorAll('.sidebar-section').forEach(sec => {
+    const visibleLinks = Array.from(sec.querySelectorAll('a.nav-item')).filter(a => a.style.display !== 'none');
+    if (visibleLinks.length === 0) {
+      sec.style.display = 'none';
+    }
+  });
+}
+
 // ============================================================
 // INIT
 // ============================================================
@@ -8655,6 +8694,7 @@ window.addEventListener('DOMContentLoaded', async () => {
       const setupStatus = await apiGet('/system-setup/status');
       window.setupCompleted = setupStatus.setupCompleted;
       window.setupTableCounts = setupStatus.tableCounts;
+      window.isHelpdesk = false;
       if (window.setupCompleted === false) {
         document.body.classList.add('setup-active');
         const navSetup = document.getElementById('nav-setup');
@@ -8668,6 +8708,15 @@ window.addEventListener('DOMContentLoaded', async () => {
 
   // Apply menu permissions
   await applyMenuPermissions();
+
+  // Adjust sidebar layout for helpdesk app
+  adjustSidebarForHelpdesk();
+
+  // Show the sidebar nav once adjusted
+  const sidebarNav = document.querySelector('.sidebar-nav');
+  if (sidebarNav) {
+    sidebarNav.style.opacity = '1';
+  }
 
   // Set Greeting
   const wrapperEl = document.getElementById('topbar-greeting-wrapper');
@@ -8897,7 +8946,7 @@ async function initProcessDescriptionAndVisibility() {
 }
 
 window.handleRequestTypeChange = async function (sourceField) {
-  const typeEl = document.getElementById('f-request_type');
+  const typeEl = document.getElementById('f-ticket_type') || document.getElementById('f-request_type');
   const policyId = typeEl ? typeEl.value : null;
   if (!policyId) {
     updateProcessDescriptionDetails(null);
@@ -8906,7 +8955,9 @@ window.handleRequestTypeChange = async function (sourceField) {
   }
 
   try {
-    const policies = await getSelectOptions('policy');
+    const isTicketType = !!document.getElementById('f-ticket_type');
+    const optionSource = (isTicketType && typeof MODULES !== 'undefined' && MODULES['helpdesk_policy']) ? 'helpdesk_policy' : 'policy';
+    const policies = await getSelectOptions(optionSource);
     const policy = policies.find(p => String(p.policy_id) === String(policyId));
     if (!policy) {
       updateProcessDescriptionDetails(null);
@@ -8914,20 +8965,21 @@ window.handleRequestTypeChange = async function (sourceField) {
       return;
     }
 
-    // 1. Generate SR ID if empty (New record)
-    const srIdInput = document.getElementById('f-sr_id');
-    if (srIdInput && !srIdInput.value) {
+    // 1. Generate SR ID/Ticket ID if empty (New record)
+    const idInput = document.getElementById('f-ticket_id') || document.getElementById('f-sr_id');
+    if (idInput && !idInput.value) {
       const now = new Date();
       const dateStr = now.getFullYear() + String(now.getMonth() + 1).padStart(2, '0') + String(now.getDate()).padStart(2, '0');
       const randomStr = Math.random().toString(36).substring(2, 6).toUpperCase();
-      srIdInput.value = `SR-${dateStr}-${randomStr}`;
+      idInput.value = (isTicketType ? 'TK-' : 'SR-') + dateStr + '-' + randomStr;
     }
 
-    // 2. Map standard fields (only if request_type changed)
-    if (sourceField === 'request_type') {
+    // 2. Map standard fields (only if type changed)
+    if (sourceField === 'request_type' || sourceField === 'ticket_type') {
       const fieldsToMap = {
         'f-policy_lead': policy.policy_lead || '',
         'f-sr_owner': policy.sr_owner || '',
+        'f-sr_coordinator': policy.sr_coordinator || policy.sr_owner || '',
         'f-approval_level': policy.approval_level || '',
         'f-tier_1_status': 'Not started yet',
         'f-tier_2_status': 'Not started yet',

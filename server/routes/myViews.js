@@ -56,7 +56,10 @@ router.get('/request-activity-log', async (req, res) => {
         (j.log_line)->>'action' as action,
         (j.log_line)->>'timestamp' as timestamp,
         (j.log_line)->'changes' as changes,
-        to_timestamp((j.log_line)->>'timestamp', 'MM/DD/YYYY HH24:MI:SS') as log_time
+        CASE 
+          WHEN (j.log_line)->>'timestamp' LIKE '%T%' THEN to_timestamp((j.log_line)->>'timestamp', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
+          ELSE to_timestamp((j.log_line)->>'timestamp', 'MM/DD/YYYY HH24:MI:SS')
+        END as log_time
       FROM (
         SELECT request_id, description, jsonb_array_elements(log) as log_line 
         FROM request 

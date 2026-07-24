@@ -6,6 +6,38 @@ const rateLimit = require('express-rate-limit');
 
 // Trigger server reload to apply view_name updates in DB action rules
 const app = express();
+app.set('trust proxy', true);
+
+// Transparent proxy for Helpdesk standalone app (wildcard DNS support)
+const http = require('http');
+app.use((req, res, next) => {
+  const host = req.headers.host || '';
+  if (host.startsWith('helpdesk.') && process.env.IS_HELPDESK !== 'true') {
+    const targetHost = process.env.HELPDESK_PROXY_TARGET || 'crc-helpdesk-service';
+    const targetPort = process.env.HELPDESK_PROXY_PORT || 5223;
+
+    const proxyReq = http.request({
+      host: targetHost,
+      port: targetPort,
+      path: req.url,
+      method: req.method,
+      headers: req.headers
+    }, (proxyRes) => {
+      res.writeHead(proxyRes.statusCode, proxyRes.headers);
+      proxyRes.pipe(res, { end: true });
+    });
+
+    proxyReq.on('error', (err) => {
+      console.error('[Proxy Error]:', err);
+      res.status(502).send('Helpdesk service is temporarily unavailable.');
+    });
+
+    req.pipe(proxyReq, { end: true });
+    return;
+  }
+  next();
+});
+
 const PORT = process.env.PORT || 5221;
 
 // Rate limiters
@@ -54,6 +86,7 @@ app.get('/api/stream', (req, res) => {
 
 // Public CMS Sync Route (bypasses standard JWT token auth)
 app.use('/api/cms', require('./routes/cmsSync'));
+app.use('/api/support', require('./routes/support').router);
 
 // Authentication Middleware
 const authenticate = (req, res, next) => {
