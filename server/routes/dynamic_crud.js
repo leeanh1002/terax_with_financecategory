@@ -400,10 +400,14 @@ router.get('/:tableName', async (req, res) => {
     
     // === SUBDOMAIN ISOLATION FOR MULTI-TENANCY ===
     const requestHost = (req.headers.host || '').split(':')[0].toLowerCase();
-    const isHelpdeskHost = requestHost === 'helpdesk.terax.ai';
+    const isHelpdeskHost = requestHost === 'support.terax.ai';
     const isMainHost = requestHost === 'terax.ai' || requestHost === 'localhost' || requestHost === '127.0.0.1' || !requestHost;
     if (!isHelpdeskHost && !isMainHost) {
-      if (tableName === 'ticket' || tableName === 'request') {
+      if (tableName === 'cms_tenant_info') {
+        whereClauses.push(`("${tableName}"."tenant_domain" = $${valIdx})`);
+        values.push(requestHost);
+        valIdx++;
+      } else if (tableName === 'ticket' || tableName === 'request') {
         whereClauses.push(`("${tableName}"."subdomain" = $${valIdx} OR "${tableName}"."subdomain" IS NULL OR "${tableName}"."subdomain" = '')`);
         values.push(requestHost);
         valIdx++;
@@ -878,10 +882,12 @@ router.get('/:tableName/:id', async (req, res) => {
 
     // === SUBDOMAIN ISOLATION FOR MULTI-TENANCY ===
     const requestHost = (req.headers.host || '').split(':')[0].toLowerCase();
-    const isHelpdeskHost = requestHost === 'helpdesk.terax.ai';
+    const isHelpdeskHost = requestHost === 'support.terax.ai';
     if (!isHelpdeskHost && requestHost && requestHost !== 'localhost' && requestHost !== '127.0.0.1') {
       let recordSubdomain = null;
-      if (tableName === 'ticket' || tableName === 'request') {
+      if (tableName === 'cms_tenant_info') {
+        recordSubdomain = record.tenant_domain;
+      } else if (tableName === 'ticket' || tableName === 'request') {
         recordSubdomain = record.subdomain;
       } else {
         const ticketId = record.ticket || record.request;

@@ -461,6 +461,24 @@
   "action.ACT-TICKET-03-RE": "Rate Again",
   "action.ACT-TICKET-05": "Request Cancel",
   "action.ACT-TICKET-06": "Request Closed",
-  "action.ACT-TICKET-07": "Request Complete"
+  "action.ACT-TICKET-07": "Request Complete",
+  "login.error.app_disabled": "Your account has been disabled. Please contact your administrator.",
+  "login.error.not_found": "Account does not exist or has been locked.",
+  "login.error.wrong_password": "Incorrect password.",
+  "login.error.google_fail": "Google authentication failed.",
+  "employee.error.seat_limit_exceeded": "Seat limit exceeded. Please upgrade your plan on CMS.",
+  "seat.banner_title": "App Access Seat Status",
+  "seat.current_plan": "Plan",
+  "seat.usage": "Usage",
+  "seat.used_label": "Used",
+  "seat.unlimited": "Unlimited",
+  "seat.user_seats_title": "Login User Seats List",
+  "seat.no_active_users": "No registered active login users yet",
+  "seat.no_login_yet": "Not logged in yet",
+  "seat.status_active": "Enabled",
+  "seat.status_inactive": "Disabled",
+  "seat.release_action": "Release",
+  "seat.confirm_release": "Are you sure you want to release the seat for this user?",
+  "seat.releasing": "Releasing user seat...",
+  "seat.release_success": "User seat released successfully"
 }
-

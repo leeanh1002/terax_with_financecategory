@@ -94,6 +94,7 @@ const MODULES = {
     columns: [
       { key: 'employee_id', label: 'Employee ID' },
       { key: 'username', label: 'Username' },
+      { key: 'app_user_enabled', label: 'App User Access' },
       { key: 'full_name', label: 'Full Name' },
       { key: 'email', label: 'Email' },
       { key: 'gen', label: 'Gender' },
@@ -122,6 +123,7 @@ const MODULES = {
       { key: 'employee_id', label: 'EMPLOYEE ID', type: 'text', createReadonly: true, editReadonly: true, placeholder: 'Auto-generated' },
       { key: 'username', label: 'USERNAME', type: 'text', placeholder: 'username (e.g. john.doe)' },
       { key: 'password', label: 'PASSWORD', type: 'password', placeholder: 'Set password for account' },
+      { key: 'app_user_enabled', label: 'APP USER ACCESS', type: 'segmented', options: [{ value: 'true', label: 'Enabled' }, { value: 'false', label: 'Disabled' }], defaultValue: 'true' },
       { section: 'basic information' },
       { key: 'full_name', label: 'FULL NAME', type: 'text' },
       { key: 'gen', label: 'GEN', type: 'radio', options: ['Male', 'Female', 'Other'] },

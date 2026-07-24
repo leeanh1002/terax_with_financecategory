@@ -218,10 +218,12 @@ async function apiFetch(endpoint, method = 'GET', body = null) {
 
   if (isJson) {
     if (res.status === 403) {
-      throw new Error(json.error || 'Access denied (403)');
+      const msg = json.error_code ? (typeof t === 'function' ? t(json.error_code, json.error) : json.error) : (json.error || 'Access denied (403)');
+      throw new Error(msg);
     }
     if (!res.ok) {
-      throw new Error(json.error || 'Request failed');
+      const msg = json.error_code ? (typeof t === 'function' ? t(json.error_code, json.error) : json.error) : (json.error || 'Request failed');
+      throw new Error(msg);
     }
     return json;
   } else {
@@ -1796,6 +1798,27 @@ function buildDropdownFiltersHTML(moduleKey) {
     }
     filterGroups.push({ key: 'department_name', label: 'Department', values: deptCounts });
 
+    const seatCounts = {};
+    if (originalFacetedSummary[moduleKey] && originalFacetedSummary[moduleKey].app_user_enabled) {
+       for (const k of Object.keys(originalFacetedSummary[moduleKey].app_user_enabled)) {
+          const name = k === 'true' ? 'Enabled' : 'Disabled';
+          seatCounts[name] = originalFacetedSummary[moduleKey].app_user_enabled[k] || 0;
+       }
+    }
+    if (currentFacetedSummary && currentFacetedSummary.app_user_enabled) {
+       for (const k of Object.keys(seatCounts)) seatCounts[k] = 0;
+       for (const [k, v] of Object.entries(currentFacetedSummary.app_user_enabled)) {
+          const name = k === 'true' ? 'Enabled' : 'Disabled';
+          seatCounts[name] = v;
+       }
+    } else {
+       data.forEach(r => {
+          const val = r.app_user_enabled === true || r.app_user_enabled === 'true' ? 'Enabled' : 'Disabled';
+          seatCounts[val] = (seatCounts[val] || 0) + 1;
+       });
+    }
+    filterGroups.push({ key: 'app_user_enabled', label: 'App User Access', values: seatCounts });
+
   } else if (moduleKey === 'payment') {
     // 1. FY
     const fyCounts = {};
@@ -2438,7 +2461,7 @@ window.toggleMobileFilterSidebarCollapse = function(moduleKey, btnEl) {
 
   const btn = sidebar.querySelector('#dv-filter-collapse-btn');
   if (btn) {
-    btn.textContent = isCollapsed ? 'expand_more' : 'expand_less';
+btn.textContent = isCollapsed ? 'expand_more' : 'expand_less';
   }
 };
 
@@ -2451,6 +2474,48 @@ async function renderTableView(moduleKey, page = 1, skipFetch = false) {
   const mod = MODULES[moduleKey];
   const meta = getModuleMeta(moduleKey);
   const content = document.getElementById('content');
+
+  let seatWidgetHTML = '';
+  if (moduleKey === 'employee') {
+    try {
+      const summary = await apiGet('/employees/seat-summary');
+      if (summary) {
+        const limitStr = summary.seat_limit === -1 ? (typeof t === 'function' ? t('seat.unlimited', 'Unlimited') : 'Unlimited') : summary.seat_limit;
+        const isOver = summary.seat_limit !== -1 && summary.seat_count >= summary.seat_limit;
+        const statusColor = isOver ? '#EF4444' : '#10B981';
+        const bgColor = isOver ? '#FEF2F2' : '#ECFDF5';
+        const borderColor = isOver ? '#FCA5A5' : '#A7F3D0';
+        const progressPercent = summary.seat_limit > 0 ? Math.min(100, Math.round((summary.seat_count / summary.seat_limit) * 100)) : 0;
+        
+        seatWidgetHTML = `
+          <div class="seat-summary-banner" style="margin: 16px 24px 0 24px; padding: 16px; background: ${bgColor}; border: 1px solid ${borderColor}; border-radius: 12px; display: flex; align-items: center; justify-content: space-between; font-family: 'Inter', sans-serif; flex-shrink: 0;">
+            <div style="display: flex; align-items: center; gap: 12px;">
+              <div style="width: 48px; height: 48px; border-radius: 10px; background: ${isOver ? '#FEE2E2' : '#D1FAE5'}; display: flex; align-items: center; justify-content: center;">
+                <span class="material-symbols-rounded" style="color: ${statusColor}; font-size: 24px;">group</span>
+              </div>
+              <div>
+                <h4 style="margin: 0 0 4px 0; font-size: 14px; font-weight: 600; color: #1F2937;">${t('seat.banner_title', 'App Access Seat Status')}</h4>
+                <p style="margin: 0; font-size: 12px; color: #4B5563;">
+                  ${t('seat.current_plan', 'Plan')}: <strong>${summary.plan_name || 'Starter'}</strong> | 
+                  ${t('seat.usage', 'Usage')}: <strong style="color: ${statusColor};">${summary.seat_count}</strong> / <strong>${limitStr}</strong>
+                </p>
+              </div>
+            </div>
+            ${summary.seat_limit > 0 ? `
+            <div style="display: flex; flex-direction: column; align-items: flex-end; gap: 6px; width: 180px;">
+              <div style="width: 100%; background: #E5E7EB; height: 8px; border-radius: 4px; overflow: hidden;">
+                <div style="width: ${progressPercent}%; background: ${statusColor}; height: 100%; border-radius: 4px; transition: width 0.3s ease;"></div>
+              </div>
+              <span style="font-size: 11px; color: #6B7280; font-weight: 500;">${progressPercent}% ${t('seat.used_label', 'Used')}</span>
+            </div>
+            ` : ''}
+          </div>
+        `;
+      }
+    } catch (err) {
+      console.warn('Failed to load seat summary widget:', err);
+    }
+  }
 
   try {
     if (!skipFetch) {
@@ -2590,6 +2655,9 @@ async function renderTableView(moduleKey, page = 1, skipFetch = false) {
 
     <!-- KPI Status Cards (full width, at top) -->
     ${statusCardsHTML ? `<div class="dv-status-cards-outer" style="flex-shrink:0; padding:16px 24px 8px 24px; border-bottom:1px solid #E5E7EB; background:#F8FAFC;">${statusCardsHTML}</div>` : ''}
+
+    <!-- User Seat Banner (if employee module) -->
+    ${seatWidgetHTML}
 
     <!-- Search Header (full width, below KPI cards) -->
     <div class="dv-search-header" style="padding:12px 24px; display:flex; gap:12px; align-items:center; border-bottom:1px solid #E5E7EB; background:#ffffff; flex-shrink:0; height:72px;">
@@ -4902,6 +4970,85 @@ function buildDetailViewHTML(moduleKey, record) {
         </div> <!-- Close detail-left -->
       `;
     } else {
+      if (moduleKey === 'cms_tenant_info') {
+        html += `
+          <!-- SECTION TITLE ABOVE CARD -->
+          <div style="font-size: 14px; font-weight: 600; color: #374151; margin: 24px 0 12px 0; display: flex; align-items: center; gap: 6px; text-transform: uppercase; letter-spacing: 0.3px;">
+            <span>${t('seat.user_seats_title', 'Danh sách người dùng login (User Seats)')}</span>
+          </div>
+          <!-- SECTION VALUE CARD CONTAINER -->
+          <div class="section-card" style="border: 1px solid #E5E7EB; border-radius: 8px; padding: 16px; background: #FFFFFF; display: flex; flex-direction: column; width: 100%; box-sizing: border-box; margin-bottom: 24px; box-shadow: 0 1px 3px rgba(0,0,0,0.02);">
+            <div id="tenant-user-seats-container" style="overflow-x: auto; width: 100%;">
+              <div style="color:#9CA3AF; font-size:12px; padding: 8px 0;">Loading...</div>
+            </div>
+          </div>
+        `;
+        
+        setTimeout(async () => {
+          try {
+            const res = await apiGet('/employees/tenant-seats');
+            const container = document.getElementById('tenant-user-seats-container');
+            if (!container) return;
+            
+            if (!res.data || res.data.length === 0) {
+              container.innerHTML = `<div style="color:#9CA3AF; font-style:italic; font-size:13px; padding: 8px 0;">${t('seat.no_active_users', 'Chưa có người dùng hoạt động đăng ký')}</div>`;
+              return;
+            }
+            
+            let tableHtml = `
+              <table style="width:100%; border-collapse:collapse; font-size:13px; text-align:left;">
+                <thead>
+                  <tr style="border-bottom:2px solid #E5E7EB; color:#4B5563; font-weight:600;">
+                    <th style="padding:10px 8px;">Email</th>
+                    <th style="padding:10px 8px;">Username</th>
+                    <th style="padding:10px 8px;">Tên đầy đủ</th>
+                    <th style="padding:10px 8px;">Trạng thái</th>
+                    <th style="padding:10px 8px;">Đăng nhập cuối</th>
+                    <th style="padding:10px 8px; text-align:center;">Thao tác</th>
+                  </tr>
+                </thead>
+                <tbody>
+            `;
+            
+            res.data.forEach(u => {
+              const lastLogin = u.last_login_at ? formatDateTime(u.last_login_at) : t('seat.no_login_yet', 'Chưa login');
+              const statusLabel = u.is_active ? t('seat.status_active', 'Bật') : t('seat.status_inactive', 'Tắt');
+              const badgeStyles = u.is_active 
+                ? 'background: #ECFDF5; color: #10B981; border: 1px solid rgba(16, 185, 129, 0.2);' 
+                : 'background: #FEF2F2; color: #EF4444; border: 1px solid rgba(239, 68, 68, 0.2);';
+                
+              tableHtml += `
+                <tr style="border-bottom:1px solid #F3F4F6;">
+                  <td style="padding:10px 8px;"><code>${escapeHTML(u.email || 'N/A')}</code></td>
+                  <td style="padding:10px 8px;"><code>${escapeHTML(u.username || 'N/A')}</code></td>
+                  <td style="padding:10px 8px;">${escapeHTML(u.full_name || 'N/A')}</td>
+                  <td style="padding:10px 8px;">
+                    <span style="display:inline-flex; align-items:center; padding: 2px 6px; border-radius: 4px; font-size: 11px; font-weight: 600; ${badgeStyles}">${escapeHTML(statusLabel)}</span>
+                  </td>
+                  <td style="padding:10px 8px;">${lastLogin}</td>
+                  <td style="padding:10px 8px; text-align:center;">
+                    <button class="btn btn-outline btn-sm" style="background:#FEF2F2; color:#EF4444; border:1px solid #FCA5A5; font-size:11px; padding:2px 8px;" onclick="window.releaseTenantUserSeat('${escapeHTML(u.email || u.username)}')">
+                      ${t('seat.release_action', 'Giải phóng')}
+                    </button>
+                  </td>
+                </tr>
+              `;
+            });
+            
+            tableHtml += `
+                </tbody>
+              </table>
+            `;
+            container.innerHTML = tableHtml;
+          } catch (err) {
+            console.error('Failed to load user seats:', err);
+            const container = document.getElementById('tenant-user-seats-container');
+            if (container) {
+              container.innerHTML = `<div style="color:#EF4444; font-size:12px;">Failed to load user seats: ${escapeHTML(err.message)}</div>`;
+            }
+          }
+        }, 50);
+      }
       html += `</div> <!-- Close detail-left -->`;
     }
 
@@ -11369,6 +11516,33 @@ window.submitChangePassword = async function(event) {
   } catch (err) {
     errorMsg.textContent = err.message || 'Có lỗi xảy ra.';
     errorMsg.style.display = 'block';
+  }
+};
+
+window.releaseTenantUserSeat = async function(email) {
+  const confirmMsg = typeof t === 'function' 
+    ? t('seat.confirm_release', 'Bạn có chắc chắn muốn giải phóng seat cho user này không?') 
+    : 'Bạn có chắc chắn muốn giải phóng seat cho user này không?';
+    
+  if (!confirm(confirmMsg)) return;
+  
+  try {
+    const releasingMsg = typeof t === 'function' ? t('seat.releasing', 'Đang giải phóng seat...') : 'Đang giải phóng seat...';
+    showToast(releasingMsg, 'info');
+    
+    await apiPost('/employees/tenant-seats/release', { email });
+    
+    const successMsg = typeof t === 'function' ? t('seat.release_success', 'Giải phóng seat thành công') : 'Giải phóng seat thành công';
+    showToast(successMsg, 'success');
+    
+    // Refresh the detail view if we are still on the cms_tenant_info tab
+    const hash = window.location.hash;
+    const parts = hash.replace('#', '').split('/');
+    if (parts[0] === 'cms_tenant_info' && parts[1]) {
+      openDetailInternal('cms_tenant_info', parts[1], true);
+    }
+  } catch (err) {
+    showToast(err.message, 'error');
   }
 };
 
