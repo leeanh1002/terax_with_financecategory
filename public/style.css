@@ -3018,8 +3018,8 @@ body.setup-active .sidebar-nav .nav-item:not(#nav-setup)::after {
 
 /* ===== SLIDE-OVER FORM LIGHT THEME OVERRIDES ===== */
 .modal.slide-over {
-  width: 560px !important;
-  max-width: 560px !important;
+  width: 700px !important;
+  max-width: 700px !important;
   height: 100vh !important;
   max-height: 100vh !important;
   border-radius: 0 !important;
