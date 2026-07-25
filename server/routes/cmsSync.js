@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const pool = require('../db');
 const crypto = require('crypto');
+const bcrypt = require('bcryptjs');
 
 // Create table if not exists
 async function ensureCmsTenantTable() {
@@ -130,8 +131,7 @@ router.post('/tenant-sync', async (req, res) => {
 
 // ─── POST /init-tenant ────────────────────────────────────────────────────────
 // Called by CMS after deploying a new CRC instance.
-// Whitelists the super_admin Google email into the EMPLOYEE table so they can log in.
-// Protected by the same HMAC mechanism as tenant-sync.
+// Whitelists the super_admin credentials into the EMPLOYEE table so they can log in.
 router.post('/init-tenant', async (req, res) => {
   const signature = req.headers['x-cms-signature'];
   const timestamp = req.headers['x-cms-timestamp'];
@@ -145,7 +145,7 @@ router.post('/init-tenant', async (req, res) => {
     return res.status(401).json({ error: 'Timestamp expired or invalid' });
   }
 
-  const strPayload = JSON.stringify(bodyCopy);
+  const strPayload = JSON.stringify(req.body);
   const expectedSignature = crypto.createHmac('sha256', CMS_HMAC_SECRET).update(strPayload).digest('hex');
 
   try {
@@ -160,44 +160,37 @@ router.post('/init-tenant', async (req, res) => {
     return res.status(401).json({ error: 'Signature verification failed' });
   }
 
-  const { super_admin_email } = req.body;
-  if (!super_admin_email) {
-    return res.status(400).json({ error: 'super_admin_email is required' });
+  const { super_admin_email, temp_password, username } = req.body;
+  if (!super_admin_email && !username) {
+    return res.status(400).json({ error: 'super_admin_email or username is required' });
   }
 
+  const adminUsername = username || (super_admin_email ? super_admin_email.split('@')[0] : 'admin');
+  const adminEmail = super_admin_email || `${adminUsername}@tenant.local`;
+  const hashedPassword = temp_password ? await bcrypt.hash(temp_password, 10) : null;
+
   try {
-    // Ensure EMPLOYEE table exists (basic columns, app will manage the rest)
+    // Ensure EMPLOYEE table has required columns
     await pool.query(`
-      CREATE TABLE IF NOT EXISTS "employee" (
-        "id" SERIAL PRIMARY KEY,
-        "full_name" TEXT NOT NULL DEFAULT 'Super Admin',
-        "email" TEXT UNIQUE NOT NULL,
-        "role" TEXT NOT NULL DEFAULT 'Super Admin',
-        "employee_level" TEXT DEFAULT 'L1',
-        "position" TEXT DEFAULT 'Administrator',
-        "department_id" INTEGER,
-        "company_id" INTEGER DEFAULT 1,
-        "independent_id" INTEGER,
-        "status" TEXT NOT NULL DEFAULT 'Active',
-        "created_at" TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-      );
+      ALTER TABLE public.employee ADD COLUMN IF NOT EXISTS employee_id VARCHAR(50);
+      ALTER TABLE public.employee ADD COLUMN IF NOT EXISTS username VARCHAR(100);
+      ALTER TABLE public.employee ALTER COLUMN email DROP NOT NULL;
     `);
 
-    // Upsert: nếu email đã tồn tại thì cập nhật role thành Super Admin + Active
-    const { rows } = await pool.query(`
-      INSERT INTO "employee" (full_name, email, role, status)
-      VALUES ('Super Admin', $1, 'Super Admin', 'Active')
-      ON CONFLICT (email) DO UPDATE SET
-        role = 'Super Admin',
-        status = 'Active',
-        full_name = COALESCE(NULLIF("employee".full_name, ''), 'Super Admin')
-      RETURNING email, role, status
-    `, [super_admin_email]);
+    // Delete existing admin records first to prevent conflicts
+    await pool.query('DELETE FROM "employee" WHERE email = $1 OR employee_id = \'EMP-001\'', [adminEmail]);
 
-    console.log(`[CmsSync] ✅ init-tenant: Super admin created/updated for ${super_admin_email}`);
+    // Insert super admin record
+    const { rows } = await pool.query(`
+      INSERT INTO "employee" (employee_id, username, full_name, email, role, password, status)
+      VALUES ('EMP-001', $1, 'Super Admin', $2, 'Super Admin', $3, 'Active')
+      RETURNING employee_id, username, email, role, status
+    `, [adminUsername, adminEmail, hashedPassword]);
+
+    console.log(`[CmsSync] ✅ init-tenant: Super admin initialized for ${adminUsername} / ${adminEmail}`);
     res.json({
       success: true,
-      message: `Super admin ${super_admin_email} initialized successfully`,
+      message: `Super admin ${adminUsername} initialized successfully`,
       employee: rows[0]
     });
 

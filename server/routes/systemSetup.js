@@ -56,7 +56,8 @@ router.get('/status', async (req, res) => {
     
     res.json({
       setupCompleted,
-      tableCounts
+      tableCounts,
+      isHelpdesk: process.env.IS_HELPDESK === 'true'
     });
   } catch (err) {
     res.status(500).json({ error: err.message });
