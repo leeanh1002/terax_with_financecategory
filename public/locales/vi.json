@@ -485,6 +485,24 @@
   "action.ACT-TICKET-03-RE": "Đánh giá lại",
   "action.ACT-TICKET-05": "Yêu cầu huỷ",
   "action.ACT-TICKET-06": "Đóng ticket",
-  "action.ACT-TICKET-07": "Xác nhận hoàn thành"
+  "action.ACT-TICKET-07": "Xác nhận hoàn thành",
+  "login.error.app_disabled": "Tài khoản của bạn đã bị vô hiệu hóa quyền truy cập ứng dụng. Vui lòng liên hệ quản trị viên.",
+  "login.error.not_found": "Tài khoản không tồn tại hoặc đã bị khóa.",
+  "login.error.wrong_password": "Mật khẩu không chính xác.",
+  "login.error.google_fail": "Xác thực Google không thành công.",
+  "employee.error.seat_limit_exceeded": "Vượt quá giới hạn số lượng tài khoản đăng nhập. Vui lòng nâng cấp gói dịch vụ trên CMS.",
+  "seat.banner_title": "Trạng thái Tài khoản truy cập",
+  "seat.current_plan": "Gói dịch vụ",
+  "seat.usage": "Đã dùng",
+  "seat.used_label": "Đã sử dụng",
+  "seat.unlimited": "Không giới hạn",
+  "seat.user_seats_title": "Danh sách người dùng login (User Seats)",
+  "seat.no_active_users": "Chưa có người dùng hoạt động đăng ký",
+  "seat.no_login_yet": "Chưa login",
+  "seat.status_active": "Bật",
+  "seat.status_inactive": "Tắt",
+  "seat.release_action": "Giải phóng",
+  "seat.confirm_release": "Bạn có chắc chắn muốn xóa quyền sử dụng / giải phóng seat cho user này không?",
+  "seat.releasing": "Đang giải phóng seat...",
+  "seat.release_success": "Giải phóng seat thành công"
 }
-

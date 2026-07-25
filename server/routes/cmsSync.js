@@ -25,6 +25,9 @@ async function ensureCmsTenantTable() {
       "updated_at" TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     );
   `);
+  await pool.query(`
+    ALTER TABLE "cms_tenant_info" ADD COLUMN IF NOT EXISTS "user_limit" INTEGER;
+  `);
 }
 ensureCmsTenantTable().catch(err => {
   console.error('Error creating cms_tenant_info table at startup:', err);
@@ -79,7 +82,8 @@ router.post('/tenant-sync', async (req, res) => {
     super_admin_email,
     subscription_start_date,
     subscription_status,
-    last_billing_amount
+    last_billing_amount,
+    user_limit
   } = req.body;
 
   try {
@@ -90,8 +94,8 @@ router.post('/tenant-sync', async (req, res) => {
         tenant_domain, tenant_api_key, customer_id, plan_id, plan_name, 
         billing_status, next_payment_date, super_admin_email, 
         subscription_start_date, subscription_status, last_billing_amount,
-        last_sync_signature, last_sync_timestamp, updated_at
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, CURRENT_TIMESTAMP)
+        last_sync_signature, last_sync_timestamp, user_limit, updated_at
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, CURRENT_TIMESTAMP)
       ON CONFLICT (tenant_domain) DO UPDATE SET
         tenant_api_key = EXCLUDED.tenant_api_key,
         customer_id = EXCLUDED.customer_id,
@@ -105,6 +109,7 @@ router.post('/tenant-sync', async (req, res) => {
         last_billing_amount = EXCLUDED.last_billing_amount,
         last_sync_signature = EXCLUDED.last_sync_signature,
         last_sync_timestamp = EXCLUDED.last_sync_timestamp,
+        user_limit = EXCLUDED.user_limit,
         updated_at = CURRENT_TIMESTAMP
     `, [
       tenant_domain,
@@ -119,7 +124,8 @@ router.post('/tenant-sync', async (req, res) => {
       subscription_status,
       last_billing_amount,
       signature,
-      parseInt(timestamp)
+      parseInt(timestamp),
+      user_limit !== undefined && user_limit !== null ? parseInt(user_limit, 10) : null
     ]);
 
     res.json({ success: true, message: 'Tenant sync completed' });

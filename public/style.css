@@ -2814,14 +2814,16 @@ body.setup-active .sidebar-nav .nav-item:not(#nav-setup)::after {
 }
 
 /* My Requests Custom Dashboard Layout styling for Dashboard 2 */
-#view-my_request, #view-my_approval, #view-my_task, #view-my_team {
+#view-my_request, #view-my_approval, #view-my_task, #view-my_team, #view-my_company {
   background-color: #FFFFFF !important;
+  font-family: 'Inter', sans-serif !important;
 }
 
 #view-my_request .dv-filter-sidebar,
 #view-my_approval .dv-filter-sidebar,
 #view-my_task .dv-filter-sidebar,
-#view-my_team .dv-filter-sidebar {
+#view-my_team .dv-filter-sidebar,
+#view-my_company .dv-filter-sidebar {
   background-color: #FFFFFF !important;
   border-right: 1px solid #E5E7EB !important;
   padding: 24px 16px !important;
@@ -2830,21 +2832,24 @@ body.setup-active .sidebar-nav .nav-item:not(#nav-setup)::after {
 #view-my_request .dv-filter-checkbox,
 #view-my_approval .dv-filter-checkbox,
 #view-my_task .dv-filter-checkbox,
-#view-my_team .dv-filter-checkbox {
+#view-my_team .dv-filter-checkbox,
+#view-my_company .dv-filter-checkbox {
   display: none !important;
 }
 
 #view-my_request .dv-filter-option,
 #view-my_approval .dv-filter-option,
 #view-my_task .dv-filter-option,
-#view-my_team .dv-filter-option {
+#view-my_team .dv-filter-option,
+#view-my_company .dv-filter-option {
   padding: 6px 0 !important;
 }
 
 #view-my_request .dv-filter-text,
 #view-my_approval .dv-filter-text,
 #view-my_task .dv-filter-text,
-#view-my_team .dv-filter-text {
+#view-my_team .dv-filter-text,
+#view-my_company .dv-filter-text {
   font-size: 13px !important;
   color: #4B5563 !important;
   font-family: 'Inter', sans-serif !important;
@@ -2853,7 +2858,8 @@ body.setup-active .sidebar-nav .nav-item:not(#nav-setup)::after {
 #view-my_request .dv-filter-option input:checked ~ .dv-filter-text,
 #view-my_approval .dv-filter-option input:checked ~ .dv-filter-text,
 #view-my_task .dv-filter-option input:checked ~ .dv-filter-text,
-#view-my_team .dv-filter-option input:checked ~ .dv-filter-text {
+#view-my_team .dv-filter-option input:checked ~ .dv-filter-text,
+#view-my_company .dv-filter-option input:checked ~ .dv-filter-text {
   color: #F97316 !important;
   font-weight: 600 !important;
 }
@@ -2861,7 +2867,8 @@ body.setup-active .sidebar-nav .nav-item:not(#nav-setup)::after {
 #view-my_request .dv-filter-count,
 #view-my_approval .dv-filter-count,
 #view-my_task .dv-filter-count,
-#view-my_team .dv-filter-count {
+#view-my_team .dv-filter-count,
+#view-my_company .dv-filter-count {
   font-size: 11px !important;
   font-weight: 500 !important;
   color: #6B7280 !important;
@@ -2874,7 +2881,8 @@ body.setup-active .sidebar-nav .nav-item:not(#nav-setup)::after {
 #view-my_request .dv-filter-option input:checked ~ .dv-filter-count,
 #view-my_approval .dv-filter-option input:checked ~ .dv-filter-count,
 #view-my_task .dv-filter-option input:checked ~ .dv-filter-count,
-#view-my_team .dv-filter-option input:checked ~ .dv-filter-count {
+#view-my_team .dv-filter-option input:checked ~ .dv-filter-count,
+#view-my_company .dv-filter-option input:checked ~ .dv-filter-count {
   color: #F97316 !important;
   background-color: #FFF1E8 !important;
 }
@@ -2882,7 +2890,8 @@ body.setup-active .sidebar-nav .nav-item:not(#nav-setup)::after {
 #view-my_request .dv-filter-group-title,
 #view-my_approval .dv-filter-group-title,
 #view-my_task .dv-filter-group-title,
-#view-my_team .dv-filter-group-title {
+#view-my_team .dv-filter-group-title,
+#view-my_company .dv-filter-group-title {
   font-size: 11px !important;
   font-weight: 600 !important;
   color: #374151 !important;
