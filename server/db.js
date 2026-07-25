@@ -18,7 +18,7 @@ const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
   max: 30, // Tối đa 30 kết nối đồng thời từ 1 instance Node.js
   idleTimeoutMillis: 30000, // Đóng kết nối nhàn rỗi sau 30 giây
-  connectionTimeoutMillis: 2000, // Timeout nếu không kết nối được sau 2 giây
+  connectionTimeoutMillis: 10000, // Timeout nếu không kết nối được sau 10 giây
   ssl: needsSSL ? { rejectUnauthorized: false } : false
 });
 
@@ -31,17 +31,19 @@ pool.query(`
     IF EXISTS (SELECT FROM pg_tables WHERE schemaname = 'public' AND tablename = 'request_detail') THEN
       ALTER TABLE request_detail RENAME TO "comment";
     END IF;
-    IF EXISTS (SELECT FROM information_schema.columns WHERE table_name = 'comment' AND column_name = 'to') THEN
-      ALTER TABLE "comment" RENAME COLUMN "to" TO tag;
-    END IF;
-    IF EXISTS (SELECT FROM information_schema.columns WHERE table_name = 'comment' AND column_name = 'request_detail_id') THEN
-      ALTER TABLE "comment" RENAME COLUMN request_detail_id TO comment_id;
-    END IF;
-    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_name = 'comment' AND column_name = 'file') THEN
-      ALTER TABLE "comment" ADD COLUMN file TEXT;
-    END IF;
-    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_name = 'comment' AND column_name = 'reply_to') THEN
-      ALTER TABLE "comment" ADD COLUMN reply_to TEXT;
+    IF EXISTS (SELECT FROM pg_tables WHERE schemaname = 'public' AND tablename = 'comment') THEN
+      IF EXISTS (SELECT FROM information_schema.columns WHERE table_name = 'comment' AND column_name = 'to') THEN
+        ALTER TABLE "comment" RENAME COLUMN "to" TO tag;
+      END IF;
+      IF EXISTS (SELECT FROM information_schema.columns WHERE table_name = 'comment' AND column_name = 'request_detail_id') THEN
+        ALTER TABLE "comment" RENAME COLUMN request_detail_id TO comment_id;
+      END IF;
+      IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_name = 'comment' AND column_name = 'file') THEN
+        ALTER TABLE "comment" ADD COLUMN file TEXT;
+      END IF;
+      IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_name = 'comment' AND column_name = 'reply_to') THEN
+        ALTER TABLE "comment" ADD COLUMN reply_to TEXT;
+      END IF;
     END IF;
 
     -- Rename action_rules.table_name to view_name

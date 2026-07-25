@@ -74,7 +74,7 @@ router.post('/login', async (req, res) => {
 
   } catch (err) {
     console.error('Login error:', err);
-    res.status(500).json({ error: 'Lỗi server khi đăng nhập' });
+    res.status(500).json({ error: `Lỗi server khi đăng nhập: ${err.message}` });
   }
 });
 // DEV ONLY: Login endpoint by email (bypasses Google Auth)
@@ -134,7 +134,7 @@ router.post('/dev-login', async (req, res) => {
 
   } catch (err) {
     console.error('Dev Login error:', err);
-    res.status(500).json({ error: 'Lỗi server khi đăng nhập' });
+    res.status(500).json({ error: `Lỗi server khi đăng nhập: ${err.message}` });
   }
 });
 
