@@ -262,6 +262,33 @@ pool.query(`
     "created_date" TIMESTAMP DEFAULT CURRENT_TIMESTAMP
   );
 
+  -- Create or replace v_finance view
+  CREATE OR REPLACE VIEW public.v_finance AS
+  SELECT
+      f.id,
+      f.account_code,
+      f.account_type,
+      f.account_name,
+      f.description,
+      f.example,
+
+      CONCAT(
+          CASE 
+              WHEN NULLIF(TRIM(COALESCE(a.account_name, '')), '') IS NOT NULL OR NULLIF(TRIM(COALESCE(a.currency, '')), '') IS NOT NULL THEN
+                  CONCAT('(', COALESCE(a.account_name, ''), ' | ', COALESCE(a.currency, ''), ') | ')
+              ELSE ''
+          END,
+          COALESCE(f.account_type, ''),
+          ' | ',
+          COALESCE(f.account_name, ''),
+          ' | ',
+          COALESCE(f.example, '')
+      ) AS finance_label
+
+  FROM public.finance AS f
+  LEFT JOIN public.account AS a
+      ON a.account_id = f.account_code;
+
   -- Migrate action_rules constraint to UNIQUE (action_id)
   DO $$
   BEGIN
@@ -899,9 +926,12 @@ pool.query(`
       r RECORD;
   BEGIN
       FOR r IN (
-          SELECT table_name 
-          FROM information_schema.columns 
-          WHERE column_name = 'deleted_at' AND table_schema = current_schema()
+          SELECT t.table_name 
+          FROM information_schema.tables t
+          JOIN information_schema.columns c ON t.table_name = c.table_name AND t.table_schema = c.table_schema
+          WHERE c.column_name = 'deleted_at' 
+            AND t.table_schema = current_schema() 
+            AND t.table_type = 'BASE TABLE'
       ) LOOP
           EXECUTE format('DROP TRIGGER IF EXISTS trg_cascade_soft_delete ON %I', r.table_name);
           EXECUTE format('CREATE TRIGGER trg_cascade_soft_delete AFTER UPDATE ON %I FOR EACH ROW EXECUTE FUNCTION cascade_soft_delete_trigger()', r.table_name);

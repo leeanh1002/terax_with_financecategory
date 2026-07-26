@@ -897,7 +897,7 @@ async function getSelectOptions(moduleKey) {
   if (!mod) return [];
   
   let endpointUrl = mod.endpoint;
-  if (['employee', 'my_company', 'department', 'policy', 'company'].includes(moduleKey)) {
+  if (['employee', 'my_company', 'department', 'policy', 'company', 'operation_program', 'account', 'v_finance', 'finance'].includes(moduleKey)) {
     endpointUrl += (endpointUrl.includes('?') ? '&' : '?') + 'limit=1000000';
   }
 
@@ -922,7 +922,7 @@ async function prefetchLookups(moduleKey, dataArr = typeof currentData !== 'unde
   const mod = MODULES[moduleKey];
   if (!mod || !mod.fields) return;
   const promises = [];
-  const smallTables = ['employee', 'department', 'my_company', 'policy', 'company', 'operation_program', 'account'];
+  const smallTables = ['employee', 'department', 'my_company', 'policy', 'company', 'operation_program', 'account', 'v_finance', 'finance'];
   
   for (const f of mod.fields) {
     if (f.optionsFrom) {
@@ -2469,6 +2469,20 @@ function buildDropdownFiltersHTML(moduleKey) {
       data.forEach(r => { const val = r.province || 'N/A'; provinceCounts[val] = (provinceCounts[val] || 0) + 1; });
       filterGroups.push({ key: 'province', label: 'Province', values: provinceCounts });
     }
+  } else if (['my_request', 'my_approval', 'my_task', 'my_team'].includes(moduleKey)) {
+    // Compact report filters for the request workspaces.
+    const makeCounts = (key, fallback = 'N/A') => {
+      const counts = {};
+      data.forEach(row => {
+        const value = resolveLookupValue(moduleKey, key, row[key]) || row[key] || fallback;
+        counts[value] = (counts[value] || 0) + 1;
+      });
+      return counts;
+    };
+    filterGroups.push({ key: 'sr_status', label: 'Request Status', values: makeCounts('sr_status') });
+    filterGroups.push({ key: 'process_status', label: 'Process Status', values: makeCounts('process_status') });
+    filterGroups.push({ key: 'approval_status', label: 'Approval Status', values: makeCounts('approval_status') });
+    filterGroups.push({ key: 'request_type', label: 'Request Type', values: makeCounts('request_type') });
   } else {
     const mod = MODULES[moduleKey];
     if (mod && mod.groupBy) {
@@ -2579,6 +2593,39 @@ window.clearTableFilters = function(moduleKey) {
       renderTableView(moduleKey, 1, false);
   } else {
       applyAllFilters(moduleKey);
+  }
+};
+
+// The report filter panel stays out of the way until the user explicitly
+// opens it. Filtering behaviour and selected values are unchanged.
+window.tableFilterPanelOpen = window.tableFilterPanelOpen || {};
+window.tableFilterSidebarHidden = window.tableFilterSidebarHidden || {};
+window.toggleTableFilterPanel = function(moduleKey) {
+  const panel = document.getElementById(`table-filter-panel-${moduleKey}`);
+  if (!panel) return;
+  const isOpen = !panel.classList.contains('is-open');
+  panel.classList.toggle('is-open', isOpen);
+  window.tableFilterPanelOpen[moduleKey] = isOpen;
+  const button = document.getElementById(`table-filter-toggle-${moduleKey}`);
+  if (button) {
+    button.setAttribute('aria-expanded', String(isOpen));
+    const label = button.querySelector('.filter-toggle-label');
+    if (label) label.textContent = isOpen ? 'Ẩn filter' : 'Hiện filter';
+  }
+};
+
+window.toggleTableFilterSidebar = function(moduleKey) {
+  const sidebar = document.getElementById(`table-filter-sidebar-${moduleKey}`);
+  if (!sidebar) return;
+  const isHidden = !sidebar.classList.contains('is-hidden');
+  sidebar.classList.toggle('is-hidden', isHidden);
+  window.tableFilterSidebarHidden[moduleKey] = isHidden;
+
+  const button = document.getElementById(`table-filter-sidebar-toggle-${moduleKey}`);
+  if (button) {
+    button.setAttribute('aria-expanded', String(!isHidden));
+    const label = button.querySelector('.table-filter-sidebar-toggle-label');
+    if (label) label.textContent = isHidden ? 'Hiện filter' : 'Ẩn filter';
   }
 };
 
@@ -2801,19 +2848,21 @@ async function renderTableView(moduleKey, page = 1, skipFetch = false) {
     // Keep topbar clean
     document.getElementById('topbar-actions-custom').innerHTML = '';
 
+    const dropdownFiltersHTML = buildDropdownFiltersHTML(moduleKey);
+    const isSidebarModule = (moduleKey === 'employee' || moduleKey === 'employee_active' || moduleKey === 'payment' || moduleKey === 'expense' || moduleKey === 'request' || moduleKey === 'service' || moduleKey === 'asset' || moduleKey === 'mtr' || moduleKey === 'account' || moduleKey === 'my_company' || !!(mod && mod.groupBy));
+
     const actionsHTML = `
       ${await buildActionButtons(moduleKey)}
       ${['permissions', 'exception_rules', 'action_rules'].includes(moduleKey) ? `
         <button class="btn btn-outline btn-sm" id="bulk-edit-btn" onclick="openBulkEditModal('${moduleKey}')" style="display: none; background: #ea580c; color: white; border-color: #ea580c;"></button>
       ` : ''}
+      ${isSidebarModule ? `<button class="btn table-filter-sidebar-toggle" id="table-filter-sidebar-toggle-${moduleKey}" type="button" aria-expanded="${!window.tableFilterSidebarHidden[moduleKey]}" onclick="toggleTableFilterSidebar('${moduleKey}')"><span class="material-symbols-rounded">filter_list</span><span class="table-filter-sidebar-toggle-label">${window.tableFilterSidebarHidden[moduleKey] ? 'Hiện filter' : 'Ẩn filter'}</span></button>` : ''}
+      ${moduleKey === 'my_request' && dropdownFiltersHTML ? `<button class="btn btn-outline btn-sm table-filter-toggle" id="table-filter-toggle-${moduleKey}" type="button" aria-expanded="${window.tableFilterPanelOpen[moduleKey] ? 'true' : 'false'}" onclick="toggleTableFilterPanel('${moduleKey}')"><span class="material-symbols-rounded" style="font-size:16px;">filter_list</span><span class="filter-toggle-label">${window.tableFilterPanelOpen[moduleKey] ? 'Ẩn filter' : 'Hiện filter'}</span></button>` : ''}
       ${isActionAllowed(moduleKey, 'add') ? `<button class="btn btn-custom-action" onclick="openAddModal('${moduleKey}')"><span class="material-symbols-rounded">add</span><span>${t('table.add', 'Add')}</span></button>` : ''}
       <button class="btn btn-outline btn-sm" onclick="exportToCSV('${moduleKey}')"><span class="material-symbols-rounded" style="font-size:14px;">upload</span> ${t('table.export', 'Export')}</button>
     `;
 
     const statusCardsHTML = buildTableStatusCards(moduleKey, data);
-    const dropdownFiltersHTML = buildDropdownFiltersHTML(moduleKey);
-
-    const isSidebarModule = (moduleKey === 'employee' || moduleKey === 'employee_active' || moduleKey === 'payment' || moduleKey === 'expense' || moduleKey === 'request' || moduleKey === 'service' || moduleKey === 'asset' || moduleKey === 'mtr' || moduleKey === 'account' || moduleKey === 'my_company' || !!(mod && mod.groupBy));
 
     if (isSidebarModule) {
       content.innerHTML = `
@@ -2837,7 +2886,7 @@ async function renderTableView(moduleKey, page = 1, skipFetch = false) {
     <!-- Split Layout: Filter Sidebar (left 260px) + Table Area (right) -->
     <div class="dv-main-layout" style="flex:1; display:flex; min-height:0; overflow:hidden; background:#ffffff; gap:0;">
       <!-- Left Filter Sidebar -->
-      <div class="dv-filter-sidebar" style="width:260px; flex-shrink:0; background:#ffffff; border-right:1px solid #E5E7EB; overflow-y:auto; display:flex; flex-direction:column; padding:16px;">
+      <div class="dv-filter-sidebar ${window.tableFilterSidebarHidden[moduleKey] ? 'is-hidden' : ''}" id="table-filter-sidebar-${moduleKey}" style="width:260px; flex-shrink:0; background:#ffffff; border-right:1px solid #E5E7EB; overflow-y:auto; display:flex; flex-direction:column; padding:16px;">
       </div>
 
       <!-- Right: Table Area -->
@@ -2891,7 +2940,7 @@ async function renderTableView(moduleKey, page = 1, skipFetch = false) {
            <!-- Table Actions Inline -->
            <div class="table-actions-wrapper" id="table-actions-${moduleKey}" style="display:flex; gap:8px; align-items:center; flex-shrink:0;"></div>
          </div>
-         ${dropdownFiltersHTML}
+         ${dropdownFiltersHTML ? `<div class="table-filter-panel ${window.tableFilterPanelOpen[moduleKey] ? 'is-open' : ''}" id="table-filter-panel-${moduleKey}">${dropdownFiltersHTML}</div>` : ''}
       </div>
       <div class="table-wrapper">
         <table class="data-table">
@@ -3272,7 +3321,13 @@ function applyAllFilters(moduleKey) {
        let matchesGlobal = true;
        if (search) {
          let rowText = '';
-         for (const k in row) rowText += ' ' + String(row[k] || '');
+         for (const k in row) {
+           rowText += ' ' + String(row[k] || '');
+           const resolved = resolveLookupValue(moduleKey, k, row[k]);
+           if (resolved && resolved !== row[k]) {
+             rowText += ' ' + String(resolved);
+           }
+         }
          matchesGlobal = rowText.toLowerCase().includes(search);
        }
        if (!matchesGlobal) continue;
@@ -6907,6 +6962,8 @@ window.duplicateChildRecord = async function(childKey, parentKey, parentPkVal, i
 
 async function openAddModal(moduleKey, initialData = null) {
   const mod = MODULES[moduleKey];
+  const isRequestForm = ['request', 'my_request', 'my_approval', 'my_task', 'my_team'].includes(moduleKey);
+  document.getElementById('form-modal').classList.toggle('request-form-modal', isRequestForm);
 
   if (!initialData) initialData = {};
 
@@ -7055,6 +7112,8 @@ async function openAddModal(moduleKey, initialData = null) {
 
 async function openEditModal(moduleKey, pkVal) {
   const mod = MODULES[moduleKey];
+  const isRequestForm = ['request', 'my_request', 'my_approval', 'my_task', 'my_team'].includes(moduleKey);
+  document.getElementById('form-modal').classList.toggle('request-form-modal', isRequestForm);
   document.getElementById('form-modal-title').textContent = `${t('form.edit_title', 'Edit Record')}`;
 
   // Fetch latest record
@@ -7621,7 +7680,9 @@ async function buildFormHTML(moduleKey, record) {
 
   let html = '';
 
-  if (useTabs) {
+  const useRequestSections = ['request', 'my_request', 'my_approval', 'my_task', 'my_team'].includes(moduleKey);
+
+  if (useTabs && !useRequestSections) {
     // Generate tabs header
     html += '<div class="form-tabs-header">';
     activeSections.forEach((sec, idx) => {
@@ -7645,6 +7706,19 @@ async function buildFormHTML(moduleKey, record) {
 
       html += '</div></div>';
     }
+  } else if (useRequestSections) {
+    // Request forms retain their field order but present every configured section
+    // in one continuous form, matching the approved Add Request layout.
+    html += '<div class="request-form-sections">';
+    for (const sec of activeSections) {
+      const secLabel = (typeof t === 'function' ? t('section.' + sec.name.toLowerCase().replace(/[^a-z0-9]/g, '_'), sec.name) : sec.name).toUpperCase();
+      html += `<section class="request-form-section"><h3 class="request-form-section-title">${secLabel}</h3><div class="form-grid">`;
+      for (const field of sec.fields) {
+        html += await renderFieldHTML(moduleKey, field, record);
+      }
+      html += '</div></section>';
+    }
+    html += '</div>';
   } else {
     // Render standard single form-grid
     html += '<div class="form-grid">';
@@ -9054,7 +9128,7 @@ window.addEventListener('DOMContentLoaded', async () => {
 
   // Background prefetch for instant lookups
   setTimeout(() => {
-    ['employee', 'request', 'my_company', 'department', 'policy', 'company'].forEach(k => getSelectOptions(k).catch(()=>{}));
+    ['employee', 'request', 'my_company', 'department', 'policy', 'company', 'v_finance'].forEach(k => getSelectOptions(k).catch(()=>{}));
   }, 1500);
 
   // Start background auto-refresh
@@ -9692,6 +9766,7 @@ const DASHBOARD_META = {
 
 let dashboardData = [];
 let dashboardFilters = {};
+window.dashboardFilterSidebarHidden = window.dashboardFilterSidebarHidden || {};
 let currentDashboardPage = 1;
 const DASHBOARD_PAGE_SIZE = 50;
 
@@ -9840,6 +9915,7 @@ function renderDashboardView(viewKey, data) {
         </div>
         <!-- Table Actions Inline -->
         <div class="table-actions-wrapper" id="table-actions-${viewKey}" style="display:flex; gap:8px; align-items:center;">
+          <button class="btn dashboard-filter-toggle" id="dashboard-filter-toggle-${viewKey}" type="button" aria-expanded="${!window.dashboardFilterSidebarHidden[viewKey]}" onclick="toggleDashboardFilterSidebar('${viewKey}')"><span class="material-symbols-rounded">filter_list</span><span class="dashboard-filter-toggle-label">${window.dashboardFilterSidebarHidden[viewKey] ? 'Hiện filter' : 'Ẩn filter'}</span></button>
           ${isActionAllowed(viewKey, 'add') ? 
             `<button class="btn" onclick="openAddModal('request')" style="background:#FF6A00 !important; color:#ffffff !important; border:none !important; border-radius:8px !important; padding:8px 24px !important; font-weight:600 !important; font-size:13px !important; height:40px !important; display:inline-flex !important; align-items:center !important; justify-content:center !important; box-shadow: 0 4px 12px rgba(255, 106, 0, 0.15) !important; transition: all 0.2s ease !important;" onmouseover="this.style.background='#ea580c !important'" onmouseout="this.style.background='#FF6A00 !important'">+ Add</button>` : ''
           }
@@ -9849,7 +9925,7 @@ function renderDashboardView(viewKey, data) {
       <!-- Split Area: Sidebar (left) + Table (right) -->
       <div class="dv-main-layout" style="flex: 1; display: flex; min-height: 0; overflow: hidden; background: #ffffff; gap: 0;">
         <!-- Left Filter Sidebar -->
-        <div class="dv-filter-sidebar" style="width: 260px; flex-shrink: 0; background: #ffffff; border-right: 1px solid #E5E7EB; overflow-y: auto; display: flex; flex-direction: column; padding: 16px; border: none; border-right: 1px solid #E5E7EB; border-radius: 0; box-shadow: none; backdrop-filter: none;">
+        <div class="dv-filter-sidebar ${window.dashboardFilterSidebarHidden[viewKey] ? 'is-hidden' : ''}" id="dashboard-filter-sidebar-${viewKey}" style="width: 260px; flex-shrink: 0; background: #ffffff; border-right: 1px solid #E5E7EB; overflow-y: auto; display: flex; flex-direction: column; padding: 16px; border: none; border-right: 1px solid #E5E7EB; border-radius: 0; box-shadow: none; backdrop-filter: none;">
           <div class="dv-filter-header" onclick="toggleMobileFilterSidebarCollapse('${viewKey}', this)" style="display:flex; align-items:center; gap:6px; padding:2px 2px; font-size:12px; font-weight:700; color:#111827; border-bottom:1px solid #E5E7EB; flex-shrink:0; cursor:pointer; user-select:none; padding-bottom: 8px;">
             <span class="material-symbols-rounded" style="font-size:14px; color:#FF6A00;">filter_list</span>
             <span style="font-family: 'Inter', sans-serif; text-transform: uppercase; font-size: 12px; letter-spacing: 0.5px;">Filters</span>
@@ -9877,6 +9953,21 @@ function renderDashboardView(viewKey, data) {
   currentDashboardPage = 1;
   applyDashboardFilters(viewKey);
 }
+
+window.toggleDashboardFilterSidebar = function(viewKey) {
+  const sidebar = document.getElementById(`dashboard-filter-sidebar-${viewKey}`);
+  if (!sidebar) return;
+  const isHidden = !sidebar.classList.contains('is-hidden');
+  sidebar.classList.toggle('is-hidden', isHidden);
+  window.dashboardFilterSidebarHidden[viewKey] = isHidden;
+
+  const button = document.getElementById(`dashboard-filter-toggle-${viewKey}`);
+  if (button) {
+    button.setAttribute('aria-expanded', String(!isHidden));
+    const label = button.querySelector('.dashboard-filter-toggle-label');
+    if (label) label.textContent = isHidden ? 'Hiện filter' : 'Ẩn filter';
+  }
+};
 
 function buildStatusCards(viewKey, data) {
   const neutralColor = '#6B7280';
