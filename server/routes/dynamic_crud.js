@@ -134,7 +134,8 @@ const ALLOWED_TABLES = [
   'service',               'permission_levels',     
   'contact',               'permission_exceptions',
   'my_location',           'cms_tenant_info',
-  'ticket',                'ticket_comment',        'ticket_type'
+  'ticket',                'ticket_comment',        'ticket_type',
+  'v_finance',             'finance'
 ];
 
 // Validate dynamic table names to prevent SQL Injection and unauthorized table access
@@ -274,7 +275,7 @@ router.get('/:tableName', async (req, res) => {
     }
 
     if (search) {
-      whereClauses.push(`"${tableName}"::text ILIKE $${valIdx}`);
+      whereClauses.push(`("${tableName}".*)::text ILIKE $${valIdx}`);
       values.push(`%${search}%`);
       valIdx++;
     }
@@ -450,6 +451,11 @@ router.get('/:tableName', async (req, res) => {
             EXISTS (SELECT 1 FROM "employee" mgr WHERE LOWER(mgr.email) = $${valIdx} AND LOWER(mgr.email) = (SELECT LOWER(emp.direct_manager) FROM "employee" emp WHERE LOWER(emp.email) = ANY(SELECT LOWER(x) FROM UNNEST("request"."sr_owner") x) LIMIT 1))
           )`);
         } else if (tableName === 'mtr') {
+          let extraOwnerConds = [];
+          if (dbCols.includes('employee')) extraOwnerConds.push(`LOWER(COALESCE("${tableName}"."employee", '')) = $${valIdx}`);
+          if (dbCols.includes('created_by')) extraOwnerConds.push(`LOWER(COALESCE("${tableName}"."created_by", '')) = $${valIdx}`);
+          const extraStr = extraOwnerConds.length > 0 ? ' OR ' + extraOwnerConds.join(' OR ') : '';
+
           whereClauses.push(`(
             LOWER("${tableName}"."request") IN (
               SELECT LOWER(request_id)
@@ -469,9 +475,14 @@ router.get('/:tableName', async (req, res) => {
                 string_to_array(REPLACE(REPLACE(LOWER(COALESCE(acc.finance_control, '')), ' ', ''), '@mps-aisa.com', '@mps-asia.com'), ',') @> ARRAY[$${valIdx}] OR
                 string_to_array(REPLACE(REPLACE(LOWER(COALESCE(acc.transaction_managed_by, '')), ' ', ''), '@mps-aisa.com', '@mps-asia.com'), ',') @> ARRAY[$${valIdx}]
               )
-            )
+            )${extraStr}
           )`);
         } else {
+          let extraOwnerConds = [];
+          if (dbCols.includes('employee')) extraOwnerConds.push(`LOWER(COALESCE("${tableName}"."employee", '')) = $${valIdx}`);
+          if (dbCols.includes('created_by')) extraOwnerConds.push(`LOWER(COALESCE("${tableName}"."created_by", '')) = $${valIdx}`);
+          const extraStr = extraOwnerConds.length > 0 ? ' OR ' + extraOwnerConds.join(' OR ') : '';
+
           whereClauses.push(`(
             LOWER("${tableName}"."request") IN (
               SELECT LOWER(request_id)
@@ -485,7 +496,7 @@ router.get('/:tableName', async (req, res) => {
                 LOWER(COALESCE(tier_2_approval, '')) = $${valIdx} OR
                 LOWER(COALESCE(tier_3_approval, '')) = $${valIdx} OR
                 EXISTS (SELECT 1 FROM "employee" mgr WHERE LOWER(mgr.email) = $${valIdx} AND LOWER(mgr.email) = (SELECT LOWER(emp.direct_manager) FROM "employee" emp WHERE LOWER(emp.email) = ANY(SELECT LOWER(x) FROM UNNEST(sr_owner) x) LIMIT 1))
-            )
+            )${extraStr}
           )`);
         }
         values.push(userEmail);
