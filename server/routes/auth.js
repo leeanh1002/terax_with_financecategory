@@ -110,6 +110,7 @@ router.post('/login', async (req, res) => {
   if (!targetId) {
     return res.status(400).json({ error: 'Vui lòng nhập Username hoặc Email đăng nhập.' });
   }
+
   try {
     const result = await pool.query(
       `SELECT employee_id, username, full_name, email, role, employee_level, position, department_id, company_id, password, app_user_enabled

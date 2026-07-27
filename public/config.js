@@ -617,7 +617,7 @@ const MODULES = {
     columns: [
       { key: 'expense_id', label: 'ID', hidden: true },
       { key: 'description', label: 'Description' },
-      { key: 'expense', label: 'Expense name', optionsFrom: 'operation_program', optionValue: 'oper_id', optionLabel: 'expense_name' },
+      { key: 'expense', label: 'Expense name', optionsFrom: 'v_finance', optionValue: 'id', optionLabel: 'finance_label' },
       { key: 'request', label: 'Request', optionsFrom: 'request', optionValue: 'request_id', optionLabel: 'description' },
       { key: 'employee', label: 'Employee', optionsFrom: 'employee', optionValue: 'email', optionLabel: 'full_name' },
       { key: 'value_before_vat', label: 'Value' },
@@ -625,7 +625,7 @@ const MODULES = {
     ],
     fields: [
       { section: 'expense summary' },
-      { key: 'expense', label: 'EXPENSE', type: 'select', optionsFrom: 'operation_program', optionValue: 'oper_id', optionLabel: 'expense_name', required: true },
+      { key: 'expense', label: 'EXPENSE', type: 'select', optionsFrom: 'v_finance', optionValue: 'id', optionLabel: 'finance_label', required: true },
       { key: 'expense_type', label: 'EXPENSE TYPE', type: 'segmented', options: ['CAPEX', 'OPEX'], required: true },
       { key: 'my_company', label: 'MY COMPANY', labelKey: 'col.my_company', type: 'select', optionsFrom: 'my_company', optionValue: 'company_shortname', optionLabel: 'company_shortname', required: true },
       { key: 'cost_type', label: 'COST TYPE', type: 'text', required: true },
@@ -832,6 +832,18 @@ const MODULES = {
     ],
     displayName: (r) => r.expense_name || r.oper_id,
     children: ['expense']
+  },
+
+  v_finance: {
+    label: 'Finance',
+    subtitle: 'Manage finance list',
+    endpoint: '/table/v_finance',
+    pk: 'id',
+    columns: [
+      { key: 'id', label: 'ID', hidden: true },
+      { key: 'finance_label', label: 'Finance Label' }
+    ],
+    displayName: (r) => r.finance_label || r.id
   },
 
   account: {
@@ -1103,22 +1115,32 @@ const MODULES = {
   },
 
   request_activity_log: {
-    label: 'Request Activity Log',
-    subtitle: 'Track all requests updates and actions',
+    label: 'Audit and Backup',
+    subtitle: 'Track database activity logs and manage backups',
     endpoint: '/my-views/request-activity-log',
-    pk: 'request_id',
+    pk: 'id',
     icon: 'history',
+    hasRowActions: true,
     columns: [
       { key: 'log_time', label: 'Time' },
-      { key: 'request_id', label: 'Request ID' },
-      { key: 'description', label: 'Request Description' },
+      { key: 'table_name', label: 'Table' },
+      { key: 'request_id', label: 'Record ID' },
+      { key: 'description', label: 'Description' },
       { key: 'username', label: 'User Email' },
       { key: 'action', label: 'Action' },
       { key: 'changes', label: 'Changes' },
     ],
-    fields: [],
+    fields: [
+      { key: 'log_time', label: 'Time', type: 'text', readOnly: true },
+      { key: 'table_name', label: 'Table', type: 'text', readOnly: true },
+      { key: 'request_id', label: 'Record ID', type: 'text', readOnly: true },
+      { key: 'description', label: 'Description', type: 'text', readOnly: true },
+      { key: 'username', label: 'User Email', type: 'text', readOnly: true },
+      { key: 'action', label: 'Action', type: 'text', readOnly: true },
+      { key: 'changes', label: 'Changes', type: 'textarea', readOnly: true, full: true },
+    ],
     readOnly: true,
-    displayName: (r) => `${r.request_id} - ${r.action}`,
+    displayName: (r) => `${r.table_name ? (r.table_name.charAt(0).toUpperCase() + r.table_name.slice(1).replace(/_/g, ' ')) : ''} #${r.request_id} - ${r.action}`,
   },
 
   cms_tenant_info: {

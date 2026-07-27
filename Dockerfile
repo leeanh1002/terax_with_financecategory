@@ -1,6 +1,9 @@
 # Sử dụng Node.js 20
 FROM node:20-alpine
 
+# Cài đặt postgresql-client để chạy pg_dump và pg_restore
+RUN apk add --no-cache postgresql-client
+
 # Thư mục làm việc
 WORKDIR /app
 
