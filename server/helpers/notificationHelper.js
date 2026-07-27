@@ -23,7 +23,8 @@ async function initNotificationTable() {
 
 async function createNotification(users, title, body, link, context = null) {
     if (!users || users.length === 0) return;
-    const uniqueUsers = [...new Set(users.filter(u => u && u.trim() !== ''))];
+    const flatUsers = users.flat(Infinity);
+    const uniqueUsers = [...new Set(flatUsers.filter(u => u && typeof u === 'string' && u.trim() !== ''))];
     if (uniqueUsers.length === 0) return;
 
     try {
@@ -222,7 +223,9 @@ async function triggerNotifications(tableName, oldRecord, newRecord) {
                 } catch(e) {}
             }
 
-            const allUsers = [...new Set([...tags, ...owners])].filter(u => u && u.toLowerCase() !== (newRecord.comment_by || '').toLowerCase());
+            const flatOwners = owners.flat(Infinity).filter(Boolean);
+            const flatTags = tags.flat(Infinity).filter(Boolean);
+            const allUsers = [...new Set([...flatTags, ...flatOwners])].filter(u => u && typeof u === 'string' && u.toLowerCase() !== (newRecord.comment_by || '').toLowerCase());
             
             for (const u of allUsers) {
                 let title = `🏷️ Mentioned you in a comment`;
