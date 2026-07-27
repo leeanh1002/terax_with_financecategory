@@ -89,9 +89,12 @@ const MODULES = {
     label: 'Employees',
     subtitle: 'Manage employee records',
     endpoint: '/employees',
-    pk: 'email',
+    pk: 'employee_id',
     icon: '💼',
     columns: [
+      { key: 'employee_id', label: 'Employee ID' },
+      { key: 'username', label: 'Username' },
+      { key: 'app_user_enabled', label: 'App User Access' },
       { key: 'full_name', label: 'Full Name' },
       { key: 'email', label: 'Email' },
       { key: 'gen', label: 'Gender' },
@@ -101,7 +104,7 @@ const MODULES = {
       { key: 'role', label: 'Role' },
       { key: 'status', label: 'Status' },
       { key: 'location_base', label: 'Location Base' },
-      { key: 'direct_manager', label: 'Direct Manager', optionsFrom: 'employee', optionValue: 'email', optionLabel: 'full_name' },
+      { key: 'direct_manager', label: 'Direct Manager', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name' },
       { key: 'start_date', label: 'Start Date' },
       { key: 'end_date', label: 'End Date' },
       { key: 'contract_type', label: 'Contract Type' },
@@ -116,6 +119,11 @@ const MODULES = {
       { key: 'sow', label: 'SOW' }
     ],
     fields: [
+      { section: 'account & login credentials' },
+      { key: 'employee_id', label: 'EMPLOYEE ID', type: 'text', createReadonly: true, editReadonly: true, placeholder: 'Auto-generated' },
+      { key: 'username', label: 'USERNAME', type: 'text', placeholder: 'username (e.g. john.doe)' },
+      { key: 'password', label: 'PASSWORD', type: 'password', placeholder: 'Set password for account' },
+      { key: 'app_user_enabled', label: 'APP USER ACCESS', type: 'segmented', options: [{ value: 'true', label: 'Enabled' }, { value: 'false', label: 'Disabled' }], defaultValue: 'true' },
       { section: 'basic information' },
       { key: 'full_name', label: 'FULL NAME', type: 'text' },
       { key: 'gen', label: 'GEN', type: 'radio', options: ['Male', 'Female', 'Other'] },
@@ -130,7 +138,7 @@ const MODULES = {
       { key: 'position', label: 'POSITION', type: 'datalist' },
       { key: 'employee_level', label: 'EMPLOYEE LEVEL', type: 'datalist' },
       { key: 'department_id', label: 'DEPARMENT', type: 'select', optionsFrom: 'department', optionValue: 'department_id', optionLabel: 'department_name' },
-      { key: 'direct_manager', label: 'DIRECT MANAGER', type: 'select', optionsFrom: 'employee', optionValue: 'email', optionLabel: 'full_name' },
+      { key: 'direct_manager', label: 'DIRECT MANAGER', type: 'select', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name' },
       { key: 'contract_type', label: 'CONTACT TYPE', type: 'datalist' },
       { key: 'status', label: 'STATUS', type: 'segmented', options: ['Active', 'Inactive'], defaultValue: 'Active' },
       { key: 'role', label: 'ROLE TYPE', type: 'datalist' },
@@ -144,10 +152,12 @@ const MODULES = {
       { key: 'bank_account', label: 'BANK ACCOUNT', type: 'datalist' },
       { key: 'bank_name', label: 'BANK NAME', type: 'datalist' },
       { key: 'bank_city', label: 'BANK CITY', type: 'datalist' },
-      { key: 'avatar', label: 'Avatar', type: 'file', accept: '.png', full: true },
-      { key: 'independent_id', label: 'ID', hidden: true }
+      { key: 'avatar', label: 'Avatar', type: 'file', accept: '.png', full: true }
     ],
     detailFields: [
+      { section: 'account & login credentials' },
+      { key: 'employee_id', label: 'EMPLOYEE ID' },
+      { key: 'username', label: 'USERNAME' },
       { section: 'basic information' },
       { key: 'start_date', label: 'START DATE' },
       { key: 'gen', label: 'GEN' },
@@ -355,7 +365,7 @@ const MODULES = {
       const name = r.policy_name || r.policy_id || '';
       return name.toUpperCase().startsWith('OPPORTUNITY') ? 'Opportunity' : name;
     },
-    groupBy: 'policy_type',
+    groupBy: ['company_id', 'department_id', 'policy_type'],
     children: ['request']
   },
 
@@ -492,6 +502,88 @@ const MODULES = {
     },
   },
 
+  support: {
+    label: 'Support',
+    subtitle: 'Submit support tickets',
+    endpoint: '/table/ticket',
+    pk: 'ticket_id',
+    icon: 'support_agent',
+    children: ['ticket_comment'],
+    columns: [
+      { key: 'ticket_id', label: 'ID', hidden: true },
+      { key: 'subdomain', label: 'Subdomain' },
+      { key: 'ticket_type', label: 'Support Type', optionsFrom: 'helpdesk_policy', optionValue: 'policy_id', optionLabel: 'policy_name' },
+      { key: 'requester', label: 'Requester', optionsFrom: 'employee', optionValue: 'email', optionLabel: 'full_name' },
+      { key: 'description', label: 'Description' },
+      { key: 'sr_coordinator', label: 'SR Coordinator', labelKey: 'col.sr_coordinator', optionsFrom: 'employee', optionValue: 'email', optionLabel: 'full_name' },
+      { key: 'process_status', label: 'Status', badge: true },
+      { key: 'rating', label: 'Rating' }
+    ],
+    fields: [
+      { key: 'subdomain', label: 'SUBDOMAIN', type: 'text', createReadonly: true, editReadonly: true, defaultValue: () => window.location.host },
+      { key: 'ticket_type', label: 'SUPPORT TYPE', type: 'select', optionsFrom: 'helpdesk_policy', optionValue: 'policy_id', optionLabel: 'policy_name' },
+      { key: 'description', label: 'DESCRIPTION', type: 'textarea', full: true, required: true },
+      { key: 'comment', label: 'COMMENT', type: 'textarea', full: true },
+      { key: 'file', label: 'FILE', type: 'file', full: true }
+    ],
+    detailFields: [
+      { section: 'ticket information' },
+      { key: 'ticket_id', label: 'Ticket ID' },
+      { key: 'ticket_type', label: 'Support Type', optionsFrom: 'helpdesk_policy', optionValue: 'policy_id', optionLabel: 'policy_name' },
+      { key: 'description', label: 'Description', full: true },
+      { key: 'process_status', label: 'Status', badge: true },
+      { key: 'rating', label: 'Rating' },
+      { key: 'subdomain', label: 'Subdomain' },
+      { section: 'assignment & requester' },
+      { key: 'sr_coordinator', label: 'SR Coordinator', labelKey: 'col.sr_coordinator', optionsFrom: 'employee', optionValue: 'email', optionLabel: 'full_name' },
+      { key: 'requester', label: 'Requester', optionsFrom: 'employee', optionValue: 'email', optionLabel: 'full_name' },
+      { key: 'processing_flow', label: 'Processing Flow', hidden: true }
+    ],
+    displayName: (r) => {
+      let pName = r.ticket_type;
+      try {
+         if (typeof selectCache !== 'undefined' && selectCache['helpdesk_policy']) {
+            const p = selectCache['helpdesk_policy'].find(x => x.policy_id === r.ticket_type);
+            if (p) pName = p.policy_name;
+         }
+      } catch(e){}
+      return `${pName || 'Support'} | ${r.description || ''} (${r.ticket_id})`;
+    }
+  },
+
+  helpdesk_policy: {
+    label: 'Ticket Type',
+    icon: 'label',
+    endpoint: '/support/ticket-types',
+    pk: 'policy_id',
+    columns: [],
+    fields: []
+  },
+
+  ticket_comment: {
+    label: 'Chat',
+    subtitle: 'Comments and attachments for tickets',
+    endpoint: '/table/ticket_comment',
+    pk: 'comment_id',
+    icon: 'chat',
+    columns: [
+      { key: 'comment_id', label: 'ID', hidden: true },
+      { key: 'ticket', label: 'Ticket ID' },
+      { key: 'comment', label: 'Comment' },
+      { key: 'tag', label: 'Tag' },
+      { key: 'link', label: 'Link' }
+    ],
+    fields: [
+      { key: 'ticket', label: 'Ticket ID', type: 'select', optionsFrom: 'support', optionValue: 'ticket_id', optionLabel: 'ticket_id', createReadonly: true, editReadonly: true },
+      { key: 'comment', label: 'Comment', type: 'textarea', full: true },
+      { key: 'file', label: 'File', type: 'file', full: true },
+      { key: 'link', label: 'Link', type: 'text', full: true },
+      { key: 'reply_to', label: 'Reply To', type: 'text', hidden: true },
+      { key: 'tag', label: 'Tag', type: 'multiselect', optionsFrom: 'employee', optionValue: 'email', optionLabel: 'full_name', full: true }
+    ],
+    displayName: (r) => r.comment_id || r.comment || 'Comment'
+  },
+
   comment: {
     label: 'Comment',
     subtitle: 'Comments and attachments for requests',
@@ -525,7 +617,7 @@ const MODULES = {
     columns: [
       { key: 'expense_id', label: 'ID', hidden: true },
       { key: 'description', label: 'Description' },
-      { key: 'expense', label: 'Expense name', optionsFrom: 'operation_program', optionValue: 'oper_id', optionLabel: 'expense_name' },
+      { key: 'expense', label: 'Expense name', optionsFrom: 'v_finance', optionValue: 'id', optionLabel: 'finance_label' },
       { key: 'request', label: 'Request', optionsFrom: 'request', optionValue: 'request_id', optionLabel: 'description' },
       { key: 'employee', label: 'Employee', optionsFrom: 'employee', optionValue: 'email', optionLabel: 'full_name' },
       { key: 'value_before_vat', label: 'Value' },
@@ -533,7 +625,7 @@ const MODULES = {
     ],
     fields: [
       { section: 'expense summary' },
-      { key: 'expense', label: 'EXPENSE', type: 'select', optionsFrom: 'operation_program', optionValue: 'oper_id', optionLabel: 'expense_name', required: true },
+      { key: 'expense', label: 'EXPENSE', type: 'select', optionsFrom: 'v_finance', optionValue: 'id', optionLabel: 'finance_label', required: true },
       { key: 'expense_type', label: 'EXPENSE TYPE', type: 'segmented', options: ['CAPEX', 'OPEX'], required: true },
       { key: 'my_company', label: 'MY COMPANY', labelKey: 'col.my_company', type: 'select', optionsFrom: 'my_company', optionValue: 'company_shortname', optionLabel: 'company_shortname', required: true },
       { key: 'cost_type', label: 'COST TYPE', type: 'text', required: true },
@@ -636,7 +728,7 @@ const MODULES = {
       { key: 'bank_info', label: 'BANK INFO', type: 'textarea', full: true },
       { key: 'request', label: 'REQUEST', type: 'select', optionsFrom: 'request', optionValue: 'request_id', optionLabel: 'description', hidden: true },
       { key: 'payment_request', label: 'PAYMENT REQUEST', type: 'select', optionsFrom: 'request', optionValue: 'request_id', optionLabel: 'description', hidden: true },
-      { key: 'transaction_id', label: 'MONEY TRANSACTION', type: 'select', optionsFrom: 'mtr', optionValue: 'transaction_id', optionLabel: 'transaction_id', hidden: true }
+      { key: 'transaction_id', label: 'MONEY TRANSACTION', type: 'select', optionsFrom: 'mtr', optionValue: 'transaction_id', optionLabel: 'description', hidden: true }
     ],
     detailFields: [
       { section: 'payment summary' },
@@ -740,6 +832,18 @@ const MODULES = {
     ],
     displayName: (r) => r.expense_name || r.oper_id,
     children: ['expense']
+  },
+
+  v_finance: {
+    label: 'Finance',
+    subtitle: 'Manage finance list',
+    endpoint: '/table/v_finance',
+    pk: 'id',
+    columns: [
+      { key: 'id', label: 'ID', hidden: true },
+      { key: 'finance_label', label: 'Finance Label' }
+    ],
+    displayName: (r) => r.finance_label || r.id
   },
 
   account: {
@@ -1011,22 +1115,32 @@ const MODULES = {
   },
 
   request_activity_log: {
-    label: 'Request Activity Log',
-    subtitle: 'Track all requests updates and actions',
+    label: 'Audit and Backup',
+    subtitle: 'Track database activity logs and manage backups',
     endpoint: '/my-views/request-activity-log',
-    pk: 'request_id',
+    pk: 'id',
     icon: 'history',
+    hasRowActions: true,
     columns: [
       { key: 'log_time', label: 'Time' },
-      { key: 'request_id', label: 'Request ID' },
-      { key: 'description', label: 'Request Description' },
+      { key: 'table_name', label: 'Table' },
+      { key: 'request_id', label: 'Record ID' },
+      { key: 'description', label: 'Description' },
       { key: 'username', label: 'User Email' },
       { key: 'action', label: 'Action' },
       { key: 'changes', label: 'Changes' },
     ],
-    fields: [],
+    fields: [
+      { key: 'log_time', label: 'Time', type: 'text', readOnly: true },
+      { key: 'table_name', label: 'Table', type: 'text', readOnly: true },
+      { key: 'request_id', label: 'Record ID', type: 'text', readOnly: true },
+      { key: 'description', label: 'Description', type: 'text', readOnly: true },
+      { key: 'username', label: 'User Email', type: 'text', readOnly: true },
+      { key: 'action', label: 'Action', type: 'text', readOnly: true },
+      { key: 'changes', label: 'Changes', type: 'textarea', readOnly: true, full: true },
+    ],
     readOnly: true,
-    displayName: (r) => `${r.request_id} - ${r.action}`,
+    displayName: (r) => `${r.table_name ? (r.table_name.charAt(0).toUpperCase() + r.table_name.slice(1).replace(/_/g, ' ')) : ''} #${r.request_id} - ${r.action}`,
   },
 
   cms_tenant_info: {

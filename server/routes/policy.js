@@ -33,12 +33,16 @@ router.get('/', async (req, res) => {
         t1.full_name AS tier1_name,
         t2.full_name AS tier2_name,
         t3.full_name AS tier3_name,
-        sr.full_name AS sr_owner_name
+        sr.full_name AS sr_owner_name,
+        mc.company_shortname,
+        d.department_name
       FROM POLICY_AND_PROGRAM p
       LEFT JOIN EMPLOYEE t1 ON p.tier1_approval = t1.email
       LEFT JOIN EMPLOYEE t2 ON p.tier2_approval = t2.email
       LEFT JOIN EMPLOYEE t3 ON p.tier3_approval = t3.email
       LEFT JOIN EMPLOYEE sr ON p.sr_owner = sr.email
+      LEFT JOIN MY_COMPANY mc ON CAST(p.company_id AS text) = CAST(mc.my_company_id AS text)
+      LEFT JOIN DEPARTMENT d ON CAST(p.department_id AS text) = CAST(d.department_id AS text)
       ${whereStr}
       ORDER BY p.policy_name
     `;
@@ -58,12 +62,16 @@ router.get('/:id', async (req, res) => {
         t1.full_name AS tier1_name,
         t2.full_name AS tier2_name,
         t3.full_name AS tier3_name,
-        sr.full_name AS sr_owner_name
+        sr.full_name AS sr_owner_name,
+        mc.company_shortname,
+        d.department_name
       FROM POLICY_AND_PROGRAM p
       LEFT JOIN EMPLOYEE t1 ON p.tier1_approval = t1.email
       LEFT JOIN EMPLOYEE t2 ON p.tier2_approval = t2.email
       LEFT JOIN EMPLOYEE t3 ON p.tier3_approval = t3.email
       LEFT JOIN EMPLOYEE sr ON p.sr_owner = sr.email
+      LEFT JOIN MY_COMPANY mc ON CAST(p.company_id AS text) = CAST(mc.my_company_id AS text)
+      LEFT JOIN DEPARTMENT d ON CAST(p.department_id AS text) = CAST(d.department_id AS text)
       WHERE p.policy_id = $1
     `;
     if (!isSuperAdmin) {

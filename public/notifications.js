@@ -192,6 +192,11 @@ Object.defineProperty(window, 'evtSource', {
                         updateNotificationBadge();
                         if (isNotificationOpen) renderNotifications();
 
+                        // Sync to Dashboard Home if open
+                        if (typeof window.dashboardSyncNewNotification === 'function') {
+                            window.dashboardSyncNewNotification(notif);
+                        }
+
                         // Remove HTML tags for plain text display
                         const plainBody = (notif.body || '').replace(/<[^>]*>?/gm, '');
 

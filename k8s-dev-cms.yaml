@@ -67,7 +67,7 @@ metadata:
   namespace: default
 stringData:
   DATABASE_URL: "postgres://teraxadmin:TeraX123!%40%23@terax-postgres-service:5432/cms_terax"
-  CRC_DATABASE_URL: "postgres://teraxadmin:TeraX123!%40%23@terax-postgres-service:5432/crcdevdb"
+  CRC_DATABASE_URL: "postgres://helpdesk_admin:Helpdesk123!%40%23@terax-postgres-service:5432/crc_helpdesk_db"
   PORT: "5300"
   VPS_HOST: "10.91.1.51"
   VPS_PORT: "22"
