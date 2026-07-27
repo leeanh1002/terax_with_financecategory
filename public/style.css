@@ -4324,7 +4324,7 @@ tr.soft-deleted-row .child-count-badge {
   opacity: 0.5;
 }
 
-<<<<<<< HEAD
+
 /* ===================================================
    DASHBOARD HOME – Layout & Components
    =================================================== */
@@ -4922,7 +4922,7 @@ tr.soft-deleted-row .child-count-badge {
   }
 }
 
-=======
+
 /* Filter checkboxes remain visible so users can see exactly what is selected. */
 .dv-filter-option .dv-filter-checkbox {
   display: inline-block !important;
@@ -4988,4 +4988,4 @@ tr.soft-deleted-row .child-count-badge {
   }
   .table-filter-sidebar-toggle-label { display: none; }
 }
->>>>>>> origin/dev
+
