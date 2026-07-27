@@ -461,14 +461,6 @@
   "action.ACT-TICKET-03-RE": "Rate Again",
   "action.ACT-TICKET-05": "Request Cancel",
   "action.ACT-TICKET-06": "Request Closed",
-<<<<<<< HEAD
-<<<<<<< Updated upstream
-  "action.ACT-TICKET-07": "Request Complete"
-}
-
-=======
-=======
->>>>>>> origin/dev
   "action.ACT-TICKET-07": "Request Complete",
   "login.error.app_disabled": "Your account has been disabled. Please contact your administrator.",
   "login.error.not_found": "Account does not exist or has been locked.",
@@ -488,7 +480,6 @@
   "seat.release_action": "Release",
   "seat.confirm_release": "Are you sure you want to release the seat for this user?",
   "seat.releasing": "Releasing user seat...",
-<<<<<<< HEAD
   "seat.release_success": "User seat released successfully",
   "nav.home": "Dashboard",
   "dash.title": "Dashboard",
@@ -538,8 +529,3 @@
   "dash.time.hours_ago": "hours ago",
   "dash.time.days_ago": "days ago"
 }
->>>>>>> Stashed changes
-=======
-  "seat.release_success": "User seat released successfully"
-}
->>>>>>> origin/dev

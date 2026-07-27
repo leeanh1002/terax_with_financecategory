@@ -3079,7 +3079,7 @@ async function renderTableView(moduleKey, page = 1, skipFetch = false) {
     document.getElementById('topbar-actions-custom').innerHTML = '';
 
     const dropdownFiltersHTML = buildDropdownFiltersHTML(moduleKey);
-    const isSidebarModule = (moduleKey === 'employee' || moduleKey === 'employee_active' || moduleKey === 'payment' || moduleKey === 'expense' || moduleKey === 'request' || moduleKey === 'service' || moduleKey === 'asset' || moduleKey === 'mtr' || moduleKey === 'account' || moduleKey === 'my_company' || !!(mod && mod.groupBy));
+    const isSidebarModule = (moduleKey === 'employee' || moduleKey === 'employee_active' || moduleKey === 'payment' || moduleKey === 'expense' || moduleKey === 'request' || moduleKey === 'service' || moduleKey === 'asset' || moduleKey === 'mtr' || moduleKey === 'account' || moduleKey === 'my_company' || moduleKey === 'request_activity_log' || !!(mod && mod.groupBy));
 
     const actionsHTML = `
       ${await buildActionButtons(moduleKey)}
@@ -3093,12 +3093,7 @@ async function renderTableView(moduleKey, page = 1, skipFetch = false) {
     `;
 
     const statusCardsHTML = buildTableStatusCards(moduleKey, data);
-<<<<<<< HEAD
-    const dropdownFiltersHTML = buildDropdownFiltersHTML(moduleKey);
 
-    const isSidebarModule = (moduleKey === 'employee' || moduleKey === 'employee_active' || moduleKey === 'payment' || moduleKey === 'expense' || moduleKey === 'request' || moduleKey === 'service' || moduleKey === 'asset' || moduleKey === 'mtr' || moduleKey === 'account' || moduleKey === 'my_company' || moduleKey === 'request_activity_log' || !!(mod && mod.groupBy));
-=======
->>>>>>> origin/dev
 
     if (isSidebarModule) {
       content.innerHTML = `
