@@ -262,6 +262,33 @@ pool.query(`
     "created_date" TIMESTAMP DEFAULT CURRENT_TIMESTAMP
   );
 
+  -- Create or replace v_finance view
+  CREATE OR REPLACE VIEW public.v_finance AS
+  SELECT
+      f.id,
+      f.account_code,
+      f.account_type,
+      f.account_name,
+      f.description,
+      f.example,
+
+      CONCAT(
+          CASE 
+              WHEN NULLIF(TRIM(COALESCE(a.account_name, '')), '') IS NOT NULL OR NULLIF(TRIM(COALESCE(a.currency, '')), '') IS NOT NULL THEN
+                  CONCAT('(', COALESCE(a.account_name, ''), ' | ', COALESCE(a.currency, ''), ') | ')
+              ELSE ''
+          END,
+          COALESCE(f.account_type, ''),
+          ' | ',
+          COALESCE(f.account_name, ''),
+          ' | ',
+          COALESCE(f.example, '')
+      ) AS finance_label
+
+  FROM public.finance AS f
+  LEFT JOIN public.account AS a
+      ON a.account_id = f.account_code;
+
   -- Migrate action_rules constraint to UNIQUE (action_id)
   DO $$
   BEGIN
@@ -636,32 +663,83 @@ pool.query(`
       END LOOP;
   END $$;
 
+  -- Create the centralized audit_logs table if not exists
+  CREATE TABLE IF NOT EXISTS audit_logs (
+      id BIGSERIAL PRIMARY KEY,
+      table_name VARCHAR(100) NOT NULL,
+      record_id VARCHAR(100) NOT NULL,
+      action VARCHAR(50) NOT NULL,
+      changes JSONB,
+      changed_by VARCHAR(100),
+      tx_id BIGINT DEFAULT txid_current(),
+      created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_audit_logs_table_record ON audit_logs(table_name, record_id);
+  CREATE INDEX IF NOT EXISTS idx_audit_logs_created_at ON audit_logs(created_at DESC);
+
   -- Register / update the audit_log_trigger function and apply to all tables
   CREATE OR REPLACE FUNCTION audit_log_trigger()
   RETURNS TRIGGER AS $$
   DECLARE
-      changed_fields jsonb;
-      log_entry jsonb;
-      new_json jsonb;
-      user_val text;
+      v_pk_col TEXT;
+      v_record_id TEXT;
+      v_action TEXT;
+      user_val TEXT;
+      changed_fields JSONB;
   BEGIN
-      IF TG_OP = 'INSERT' THEN
-          new_json = to_jsonb(NEW);
-          user_val = COALESCE(new_json->>'created_by', new_json->>'updated_by', 'system');
+      -- Query the primary key column name dynamically from postgres catalogs
+      SELECT a.attname INTO v_pk_col
+      FROM pg_index i
+      JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = ANY(i.indkey)
+      WHERE i.indrelid = TG_RELID AND i.indisprimary
+      LIMIT 1;
+
+      IF v_pk_col IS NULL THEN
+          v_pk_col := 'id'; -- Fallback
+      END IF;
+
+      -- Resolve the record_id based on operation
+      IF (TG_OP = 'DELETE') THEN
+          v_record_id := COALESCE(to_jsonb(OLD) ->> v_pk_col, 'unknown');
+      ELSE
+          v_record_id := COALESCE(to_jsonb(NEW) ->> v_pk_col, 'unknown');
+      END IF;
+
+      -- Resolve the user executing the change
+      BEGIN
+          user_val := current_setting('app.current_user', true);
+      EXCEPTION WHEN OTHERS THEN
+          user_val := NULL;
+      END;
+
+      IF user_val IS NULL OR user_val = '' THEN
+          IF (TG_OP = 'DELETE') THEN
+              user_val := COALESCE(OLD.updated_by, OLD.created_by, 'system');
+          ELSE
+              user_val := COALESCE(NEW.updated_by, NEW.created_by, 'system');
+          END IF;
+      END IF;
+
+      IF (TG_OP = 'INSERT') THEN
+          v_action := 'created record';
           
           SELECT jsonb_object_agg(key, jsonb_build_object('old', null, 'new', value)) INTO changed_fields
-          FROM jsonb_each(new_json)
-          WHERE key NOT IN ('updated_date', 'log', 'updated_by', 'created_date', 'created_by', 'notification_logs') AND value IS NOT NULL;
+          FROM jsonb_each(to_jsonb(NEW))
+          WHERE key NOT IN ('log', 'updated_date', 'updated_by', 'created_date', 'created_by') AND value IS NOT NULL;
 
-          log_entry = jsonb_build_object(
-              'timestamp', to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
-              'user', user_val,
-              'action', 'created record',
-              'changes', COALESCE(changed_fields, '{}'::jsonb)
-          );
-          NEW.log = jsonb_build_array(log_entry);
-      ELSIF TG_OP = 'UPDATE' THEN
-          NEW.updated_date = CURRENT_TIMESTAMP;
+          INSERT INTO audit_logs (table_name, record_id, action, changes, changed_by)
+          VALUES (TG_TABLE_NAME, v_record_id, v_action, COALESCE(changed_fields, '{}'::jsonb), user_val);
+
+      ELSIF (TG_OP = 'UPDATE') THEN
+          v_action := 'updated record';
+          
+          -- Set updated_date automatically in NEW record if columns exist
+          BEGIN
+              NEW.updated_date := CURRENT_TIMESTAMP;
+          EXCEPTION WHEN OTHERS THEN
+              -- Ignore if column doesn't exist
+          END;
 
           SELECT jsonb_object_agg(key, jsonb_build_object('old', old_val, 'new', new_val)) INTO changed_fields
           FROM (
@@ -669,45 +747,22 @@ pool.query(`
               FROM jsonb_each(to_jsonb(OLD)) o
               JOIN jsonb_each(to_jsonb(NEW)) n ON o.key = n.key
               WHERE o.value IS DISTINCT FROM n.value
-                AND o.key NOT IN ('updated_date', 'log', 'updated_by', 'created_date', 'created_by', 'notification_logs')
+                AND o.key NOT IN ('log', 'updated_date', 'updated_by', 'created_date', 'created_by')
           ) t;
 
           IF changed_fields IS NOT NULL AND changed_fields != '{}'::jsonb THEN
-              DECLARE
-                  old_len int = 0;
-                  new_len int = 0;
-              BEGIN
-                  IF OLD.log IS NOT NULL AND jsonb_typeof(OLD.log) = 'array' THEN
-                      old_len = jsonb_array_length(OLD.log);
-                  END IF;
-                  IF NEW.log IS NOT NULL AND jsonb_typeof(NEW.log) = 'array' THEN
-                      new_len = jsonb_array_length(NEW.log);
-                  END IF;
-
-                  IF new_len > old_len THEN
-                      -- A manual log was appended. Let's merge the changed_fields into the last element of NEW.log
-                      DECLARE
-                          last_idx int = new_len - 1;
-                          last_entry jsonb = NEW.log -> last_idx;
-                      BEGIN
-                          IF last_entry ? 'changes' THEN
-                              NEW.log = jsonb_set(NEW.log, array[last_idx::text], last_entry || jsonb_build_object('changes', (last_entry->'changes') || changed_fields));
-                          ELSE
-                              NEW.log = jsonb_set(NEW.log, array[last_idx::text], last_entry || jsonb_build_object('changes', changed_fields));
-                          END IF;
-                      END;
-                  ELSE
-                      -- No manual log was appended. Create a generic "updated record" log entry.
-                      log_entry = jsonb_build_object(
-                          'timestamp', to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
-                          'user', COALESCE(NEW.updated_by, OLD.updated_by, 'system'),
-                          'action', 'updated record',
-                          'changes', changed_fields
-                      );
-                      NEW.log = COALESCE(NEW.log, OLD.log, '[]'::jsonb) || jsonb_build_array(log_entry);
-                  END IF;
-              END;
+              INSERT INTO audit_logs (table_name, record_id, action, changes, changed_by)
+              VALUES (TG_TABLE_NAME, v_record_id, v_action, changed_fields, user_val);
           END IF;
+
+      ELSIF (TG_OP = 'DELETE') THEN
+          v_action := 'deleted record';
+          
+          -- Storing the entire old record state as the changes payload during delete
+          INSERT INTO audit_logs (table_name, record_id, action, changes, changed_by)
+          VALUES (TG_TABLE_NAME, v_record_id, v_action, to_jsonb(OLD), user_val);
+          
+          RETURN OLD;
       END IF;
 
       RETURN NEW;
@@ -728,7 +783,7 @@ pool.query(`
           WHERE column_name = 'updated_date' AND table_schema = current_schema()
       ) LOOP
           EXECUTE format('DROP TRIGGER IF EXISTS trg_audit_log ON %I', r.table_name);
-          EXECUTE format('CREATE TRIGGER trg_audit_log BEFORE INSERT OR UPDATE ON %I FOR EACH ROW EXECUTE FUNCTION audit_log_trigger()', r.table_name);
+          EXECUTE format('CREATE TRIGGER trg_audit_log BEFORE INSERT OR UPDATE OR DELETE ON %I FOR EACH ROW EXECUTE FUNCTION audit_log_trigger()', r.table_name);
       END LOOP;
   END;
   $$;
@@ -899,9 +954,12 @@ pool.query(`
       r RECORD;
   BEGIN
       FOR r IN (
-          SELECT table_name 
-          FROM information_schema.columns 
-          WHERE column_name = 'deleted_at' AND table_schema = current_schema()
+          SELECT t.table_name 
+          FROM information_schema.tables t
+          JOIN information_schema.columns c ON t.table_name = c.table_name AND t.table_schema = c.table_schema
+          WHERE c.column_name = 'deleted_at' 
+            AND t.table_schema = current_schema() 
+            AND t.table_type = 'BASE TABLE'
       ) LOOP
           EXECUTE format('DROP TRIGGER IF EXISTS trg_cascade_soft_delete ON %I', r.table_name);
           EXECUTE format('CREATE TRIGGER trg_cascade_soft_delete AFTER UPDATE ON %I FOR EACH ROW EXECUTE FUNCTION cascade_soft_delete_trigger()', r.table_name);

@@ -20,7 +20,8 @@ const ALLOWED_TABLES = [
   'service', 'permission_levels',
   'contact', 'permission_exceptions',
   'my_location', 'ticket',
-  'ticket_type', 'ticket_comment'
+  'ticket_type', 'ticket_comment',
+  'v_finance', 'finance'
 ];
 
 function isValidTable(tableName) {
