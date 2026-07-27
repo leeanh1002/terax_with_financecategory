@@ -9704,7 +9704,7 @@ function buildRequestCards(viewKey, data) {
 
   if (data.length === 0) {
     if (isDashboard) {
-      return `<tr><td colspan="8" style="padding:40px; text-align:center; color:var(--text-muted);"><div class="empty-state"><div class="empty-icon material-symbols-rounded">inbox</div><div class="empty-title">No requests found</div></div></td></tr>`;
+      return `<tr><td colspan="7" style="padding:40px; text-align:center; color:var(--text-muted);"><div class="empty-state"><div class="empty-icon material-symbols-rounded">inbox</div><div class="empty-title">No requests found</div></div></td></tr>`;
     }
     return `<div class="empty-state" style="padding:40px;"><div class="empty-icon material-symbols-rounded">inbox</div><div class="empty-title">No requests found</div></div>`;
   }
@@ -9726,7 +9726,9 @@ function buildRequestCards(viewKey, data) {
     const userApprovalStatus = r._cache?.approvalStatus || getApprovalStatusForUser(r);
 
     if (isDashboard) {
-      const createdDateOnly = r.sr_submitted_date ? formatDateOnly(r.sr_submitted_date) : (r.created_date ? formatDateOnly(r.created_date) : 'N/A');
+      const createdDateOnly = viewKey === 'my_request'
+        ? (r.created_date ? formatDateOnly(r.created_date) : (r.sr_submitted_date ? formatDateOnly(r.sr_submitted_date) : 'N/A'))
+        : (r.sr_submitted_date ? formatDateOnly(r.sr_submitted_date) : (r.created_date ? formatDateOnly(r.created_date) : 'N/A'));
 
       const getBadgeStyles = (status) => {
         const s = String(status || '').toLowerCase().trim();
@@ -9767,14 +9769,14 @@ function buildRequestCards(viewKey, data) {
               <span>${escapeHTML(policyName)}</span>
             </div>
           </td>
-          <td style="padding: 12px 16px; font-size: 13px; font-weight: 400; color: #6B7280; font-family: 'Inter', sans-serif; white-space: nowrap;">${escapeHTML(requesterName || '-')}</td>
+          ${viewKey === 'my_request' ? '' : `<td style="padding: 12px 16px; font-size: 13px; font-weight: 400; color: #6B7280; font-family: 'Inter', sans-serif; white-space: nowrap;">${escapeHTML(requesterName || '-')}</td>`}
           <td style="padding: 12px 16px; font-size: 13px; font-family: 'Inter', sans-serif; white-space: nowrap;">
             <span style="display:inline-flex; align-items:center; padding:4px 8px; border-radius:6px; font-size:12px; font-weight:500; ${getBadgeStyles(processStatus)}">${escapeHTML(t_val(processStatus))}</span>
           </td>
           <td style="padding: 12px 16px; font-size: 13px; font-family: 'Inter', sans-serif; white-space: nowrap;">
             <span style="display:inline-flex; align-items:center; padding:4px 8px; border-radius:6px; font-size:12px; font-weight:500; ${getBadgeStyles(approvalDisplay)}">${escapeHTML(t_val(approvalDisplay))}</span>
           </td>
-          <td style="padding: 12px 16px; font-size: 13px; font-family: 'Inter', sans-serif; white-space: nowrap;">${ratingHTML}</td>
+          ${viewKey === 'my_request' ? `<td style="padding: 12px 16px; font-size: 13px; font-family: 'Inter', sans-serif; white-space: nowrap;">${ratingHTML}</td>` : ''}
           <td style="padding: 12px 16px; font-size: 13px; font-weight: 400; color: #6B7280; font-family: 'Inter', sans-serif; white-space: nowrap;">${escapeHTML(createdDateOnly)}</td>
           <td style="padding: 12px 16px; text-align: center; white-space: nowrap;" onclick="event.stopPropagation();">
             <button class="btn-table-action" onclick="event.stopPropagation(); duplicateRecord('request', '${requestId}')" title="Duplicate" style="margin-right: 4px;">
@@ -9873,7 +9875,7 @@ function applyDashboardFilters(viewKey) {
   // Render cards
   if (['my_request', 'my_approval', 'my_task', 'my_team'].includes(viewKey)) {
     if (paginatedData.length === 0) {
-      container.innerHTML = `<table class="dv-table-container" style="width: 100%; border-collapse: collapse; background: #ffffff; font-family: 'Inter', sans-serif;"><tbody><tr><td colspan="8" style="padding:40px; text-align:center; color:var(--text-muted);"><div class="empty-state"><div class="empty-icon material-symbols-rounded">inbox</div><div class="empty-title">No requests found</div></div></td></tr></tbody></table>`;
+      container.innerHTML = `<table class="dv-table-container" style="width: 100%; border-collapse: collapse; background: #ffffff; font-family: 'Inter', sans-serif;"><tbody><tr><td colspan="7" style="padding:40px; text-align:center; color:var(--text-muted);"><div class="empty-state"><div class="empty-icon material-symbols-rounded">inbox</div><div class="empty-title">No requests found</div></div></td></tr></tbody></table>`;
     } else {
       container.innerHTML = `
         <table class="dv-table-container" style="width: 100%; border-collapse: collapse; background: #ffffff; font-family: 'Inter', sans-serif;">
@@ -9881,11 +9883,11 @@ function applyDashboardFilters(viewKey) {
             <tr style="height: 48px; border-bottom: 1px solid #E5E7EB; background: #F8FAFC;">
               <th style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: left; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">Description</th>
               <th style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: left; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">Type</th>
-              <th style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: left; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">Requester</th>
+              ${viewKey === 'my_request' ? '' : `<th style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: left; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">Requester</th>`}
               <th style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: left; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">Process Status</th>
               <th style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: left; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">SR Status</th>
-              <th style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: left; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">Rating</th>
-              <th style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: left; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">Created Date</th>
+              ${viewKey === 'my_request' ? `<th style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: left; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">Rating</th>` : ''}
+              <th style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: left; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">${viewKey === 'my_request' ? 'Created Date' : 'Submit Date'}</th>
               <th style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: center; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">Actions</th>
             </tr>
           </thead>
