@@ -7,7 +7,11 @@ const SRC_DIR = '/opt/app/dev/crc_app';
 const FILES_TO_SYNC = [
   'public/config.js',
   'public/app.js',
-  'server/routes/support.js'
+  'server/routes/support.js',
+  'server/routes/employee.js',
+  'server/helpers/validation.js',
+  'server/helpers/cmsSeats.js',
+  'server/routes/auth.js'
 ];
 
 const LOCAL_TARGETS = [

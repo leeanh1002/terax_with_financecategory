@@ -27,7 +27,8 @@ const employeeSchema = z.object({
   bank_name: z.string().optional().nullable(),
   bank_city: z.string().optional().nullable(),
   sow: z.string().optional().nullable(),
-  avatar: z.string().optional().nullable()
+  avatar: z.string().optional().nullable(),
+  app_user_enabled: z.any().optional()
 }).passthrough();
 
 // Schema for Request validation
@@ -121,7 +122,7 @@ const assetSchema = z.object({
 
 // Schema for Ticket validation
 const ticketSchema = z.object({
-  ticket_type: z.string().optional().nullable(),
+  ticket_type: z.string().min(1, 'Support type là bắt buộc'),
   description: z.string().min(1, 'Description là bắt buộc'),
   subdomain: z.string().optional().nullable()
 }).passthrough();

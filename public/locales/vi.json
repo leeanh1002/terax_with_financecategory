@@ -485,11 +485,14 @@
   "action.ACT-TICKET-03-RE": "Đánh giá lại",
   "action.ACT-TICKET-05": "Yêu cầu huỷ",
   "action.ACT-TICKET-06": "Đóng ticket",
+<<<<<<< HEAD
 <<<<<<< Updated upstream
   "action.ACT-TICKET-07": "Xác nhận hoàn thành"
 }
 
 =======
+=======
+>>>>>>> origin/dev
   "action.ACT-TICKET-07": "Xác nhận hoàn thành",
   "login.error.app_disabled": "Tài khoản của bạn đã bị vô hiệu hóa quyền truy cập ứng dụng. Vui lòng liên hệ quản trị viên.",
   "login.error.not_found": "Tài khoản không tồn tại hoặc đã bị khóa.",
@@ -509,6 +512,7 @@
   "seat.release_action": "Giải phóng",
   "seat.confirm_release": "Bạn có chắc chắn muốn xóa quyền sử dụng / giải phóng seat cho user này không?",
   "seat.releasing": "Đang giải phóng seat...",
+<<<<<<< HEAD
   "seat.release_success": "Giải phóng seat thành công",
   "nav.home": "Dashboard",
   "dash.title": "Dashboard",
@@ -559,3 +563,7 @@
   "dash.time.days_ago": "ngày trước"
 }
 >>>>>>> Stashed changes
+=======
+  "seat.release_success": "Giải phóng seat thành công"
+}
+>>>>>>> origin/dev

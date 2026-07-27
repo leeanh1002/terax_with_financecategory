@@ -218,10 +218,12 @@ async function apiFetch(endpoint, method = 'GET', body = null) {
 
   if (isJson) {
     if (res.status === 403) {
-      throw new Error(json.error || 'Access denied (403)');
+      const msg = json.error_code ? (typeof t === 'function' ? t(json.error_code, json.error) : json.error) : (json.error || 'Access denied (403)');
+      throw new Error(msg);
     }
     if (!res.ok) {
-      throw new Error(json.error || 'Request failed');
+      const msg = json.error_code ? (typeof t === 'function' ? t(json.error_code, json.error) : json.error) : (json.error || 'Request failed');
+      throw new Error(msg);
     }
     return json;
   } else {
@@ -393,14 +395,15 @@ function formatDateTime(val) {
   const m = pad(date.getMinutes());
   const s = pad(date.getSeconds());
   const D = pad(date.getDate());
-  const M = pad(date.getMonth() + 1);
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const monthStr = months[date.getMonth()];
   const Y = date.getFullYear();
 
   // If time is 00:00:00, return only the date
   if (h === '00' && m === '00' && s === '00') {
-    return `${D}/${M}/${Y}`;
+    return `${D}-${monthStr}-${Y}`;
   }
-  return `${h}:${m}:${s} ${D}/${M}/${Y}`;
+  return `${D}-${monthStr}-${Y} ${h}:${m}:${s}`;
 }
 
 /**
@@ -894,7 +897,7 @@ async function getSelectOptions(moduleKey) {
   if (!mod) return [];
   
   let endpointUrl = mod.endpoint;
-  if (['employee', 'my_company', 'department', 'policy', 'company'].includes(moduleKey)) {
+  if (['employee', 'my_company', 'department', 'policy', 'company', 'operation_program', 'account', 'v_finance', 'finance'].includes(moduleKey)) {
     endpointUrl += (endpointUrl.includes('?') ? '&' : '?') + 'limit=1000000';
   }
 
@@ -919,7 +922,7 @@ async function prefetchLookups(moduleKey, dataArr = typeof currentData !== 'unde
   const mod = MODULES[moduleKey];
   if (!mod || !mod.fields) return;
   const promises = [];
-  const smallTables = ['employee', 'department', 'my_company', 'policy', 'company', 'operation_program', 'account'];
+  const smallTables = ['employee', 'department', 'my_company', 'policy', 'company', 'operation_program', 'account', 'v_finance', 'finance'];
   
   for (const f of mod.fields) {
     if (f.optionsFrom) {
@@ -1585,7 +1588,146 @@ function resolveCompanyForRecord(rowData) {
 }
 
 function buildTableStatusCards(moduleKey, data) {
-  if (!['employee', 'employee_active', 'payment', 'expense', 'request', 'service', 'asset', 'mtr', 'account'].includes(moduleKey)) {
+  // Employee dashboard: show headcount by company. The signed-in user's
+  // company is displayed first so a company manager sees their own headcount
+  // immediately, followed by the remaining companies.
+  if (moduleKey === 'employee' || moduleKey === 'employee_active') {
+    const companyCounts = {
+      ...(currentFacetedSummary?.company_shortname || originalFacetedSummary[moduleKey]?.company_shortname || {})
+    };
+    if (Object.keys(companyCounts).length === 0) {
+      data.forEach(row => {
+        const company = row.company_shortname || 'Unassigned';
+        companyCounts[company] = (companyCounts[company] || 0) + 1;
+      });
+    }
+
+    const ownCompany = (selectCache.my_company || []).find(company =>
+      String(company.my_company_id) === String(authUser.company_id)
+    );
+    const ownCompanyName = ownCompany && (ownCompany.company_shortname || ownCompany.company_fullname);
+    const companies = Object.entries(companyCounts).sort(([nameA], [nameB]) => {
+      if (nameA === ownCompanyName) return -1;
+      if (nameB === ownCompanyName) return 1;
+      return nameA.localeCompare(nameB);
+    });
+    const palette = [
+      { color: '#f97316', bg: '#fff1e8' },
+      { color: '#3b82f6', bg: '#eff6ff' },
+      { color: '#10b981', bg: '#ecfdf5' },
+      { color: '#7c3aed', bg: '#f5f3ff' },
+      { color: '#64748b', bg: '#f3f4f6' }
+    ];
+    const cards = [
+      { label: 'Total Employees', count: currentTableTotal || data.length, icon: 'person', ...palette[0] },
+      ...companies.map(([company, count], index) => ({
+        label: company === ownCompanyName ? `${company} Employees` : company,
+        count,
+        icon: 'person',
+        ...palette[(index + 1) % palette.length]
+      }))
+    ];
+    return `<div class="dv-status-cards employee-company-cards" style="display:flex; gap:12px; width:100%; overflow-x:auto; padding-bottom:2px;">${cards.map(card => `
+      <div class="dv-status-card" style="flex:1; min-width:150px; height:64px; background:#ffffff; border:1px solid #E5E7EB; border-radius:12px; padding:10px 12px; display:flex; align-items:center; gap:12px; box-shadow:0 1px 2px rgba(16,24,40,0.04); border-bottom:3px solid ${card.color};">
+        <div style="width:28px; height:28px; border-radius:50%; display:flex; align-items:center; justify-content:center; background:${card.bg}; color:${card.color}; flex-shrink:0;"><span class="material-symbols-rounded" style="font-size:14px;">${card.icon}</span></div>
+        <div style="display:flex; flex-direction:column; gap:2px; min-width:0;"><div style="font-size:16px; font-weight:700; color:#111827; line-height:1; font-family:Inter,sans-serif;">${formatNumber(card.count)}</div><div style="font-size:11px; font-weight:500; color:#6B7280; font-family:Inter,sans-serif; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;" title="${escapeHTML(String(card.label))}">${escapeHTML(String(card.label))}</div></div>
+      </div>`).join('')}</div>`;
+  }
+  // My Company uses the same top KPI card pattern as My Requests, but with
+  // organization-specific indicators instead of request statuses.
+  if (moduleKey === 'my_company') {
+    const cards = [
+      { label: 'Total Companies', count: currentTableTotal || data.length, icon: 'domain', color: '#f97316', bg: '#fff1e8' },
+      { label: 'Website Added', count: data.filter(r => r.website).length, icon: 'language', color: '#7c3aed', bg: '#f5f3ff' },
+      { label: 'Countries', count: new Set(data.map(r => r.country).filter(Boolean)).size, icon: 'public', color: '#10b981', bg: '#ecfdf5' },
+      { label: 'Base Currency Set', count: data.filter(r => r.base_currency).length, icon: 'payments', color: '#64748b', bg: '#f3f4f6' }
+    ];
+    return `<div class="dv-status-cards" style="display:flex; gap:12px; width:100%; overflow-x:auto; padding-bottom:2px;">${cards.map(card => `
+      <div class="dv-status-card" style="flex:1; min-width:140px; height:64px; background:#ffffff; border:1px solid #E5E7EB; border-radius:12px; padding:10px 12px; display:flex; align-items:center; gap:12px; box-shadow:0 1px 2px rgba(16,24,40,0.04); border-bottom:3px solid ${card.color};">
+        <div style="width:28px; height:28px; border-radius:50%; display:flex; align-items:center; justify-content:center; background:${card.bg}; color:${card.color}; flex-shrink:0;"><span class="material-symbols-rounded" style="font-size:14px;">${card.icon}</span></div>
+        <div style="display:flex; flex-direction:column; gap:2px; min-width:0;"><div style="font-size:16px; font-weight:700; color:#111827; line-height:1; font-family:Inter,sans-serif;">${formatNumber(card.count)}</div><div style="font-size:11px; font-weight:500; color:#6B7280; font-family:Inter,sans-serif; white-space:nowrap;">${card.label}</div></div>
+      </div>`).join('')}</div>`;
+  }
+  if (moduleKey === 'account') {
+    const currencySums = {};
+    (data || []).forEach(r => {
+      const curr = (r.currency || 'VND').trim().toUpperCase();
+      const bal = parseFloat(r.balance) || 0;
+      currencySums[curr] = (currencySums[curr] || 0) + bal;
+    });
+
+    const palette = [
+      { color: '#10b981', bg: '#ecfdf5', icon: 'account_balance_wallet' },
+      { color: '#3b82f6', bg: '#eff6ff', icon: 'payments' },
+      { color: '#7c3aed', bg: '#f5f3ff', icon: 'currency_exchange' },
+      { color: '#f97316', bg: '#fff1e8', icon: 'account_balance' },
+      { color: '#64748b', bg: '#f3f4f6', icon: 'savings' }
+    ];
+
+    const entries = Object.entries(currencySums);
+    if (entries.length === 0) {
+      entries.push(['VND', 0]);
+    }
+
+    const cards = entries.map(([curr, sum], index) => {
+      const style = palette[index % palette.length];
+      return {
+        label: `Total Balance (${curr})`,
+        countStr: `${curr} ${formatNumber(sum)}`,
+        ...style
+      };
+    });
+
+    return `<div class="dv-status-cards" style="display:flex; gap:12px; width:100%; overflow-x:auto; padding-bottom:2px;">${cards.map(card => `
+      <div class="dv-status-card" style="flex:1; min-width:160px; height:64px; background:#ffffff; border:1px solid #E5E7EB; border-radius:12px; padding:10px 12px; display:flex; align-items:center; gap:12px; box-shadow:0 1px 2px rgba(16,24,40,0.04); border-bottom:3px solid ${card.color};">
+        <div style="width:28px; height:28px; border-radius:50%; display:flex; align-items:center; justify-content:center; background:${card.bg}; color:${card.color}; flex-shrink:0;"><span class="material-symbols-rounded" style="font-size:14px;">${card.icon}</span></div>
+        <div style="display:flex; flex-direction:column; gap:2px; min-width:0;"><div style="font-size:15px; font-weight:700; color:#111827; line-height:1; font-family:Inter,sans-serif;">${card.countStr}</div><div style="font-size:11px; font-weight:500; color:#6B7280; font-family:Inter,sans-serif; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;" title="${escapeHTML(String(card.label))}">${escapeHTML(String(card.label))}</div></div>
+      </div>`).join('')}</div>`;
+  }
+  if (moduleKey === 'policy') {
+    const deptCounts = {};
+    (data || []).forEach(r => {
+      let dept = resolveLookupValue('policy', 'department_id', r.department_id);
+      if (!dept || dept === 'N/A' || dept === 'null') {
+        dept = r.department_name || 'Unassigned';
+      }
+      deptCounts[dept] = (deptCounts[dept] || 0) + 1;
+    });
+
+    const palette = [
+      { color: '#3b82f6', bg: '#eff6ff', icon: 'business' },
+      { color: '#10b981', bg: '#ecfdf5', icon: 'apartment' },
+      { color: '#7c3aed', bg: '#f5f3ff', icon: 'corporate_fare' },
+      { color: '#f97316', bg: '#fff1e8', icon: 'domain' },
+      { color: '#0284c7', bg: '#e0f2fe', icon: 'account_tree' },
+      { color: '#64748b', bg: '#f3f4f6', icon: 'folder' }
+    ];
+
+    const cards = [
+      {
+        label: 'Total Processes',
+        count: currentTableTotal || data.length,
+        color: '#6366f1',
+        bg: '#e0e7ff',
+        icon: 'account_tree'
+      },
+      ...Object.entries(deptCounts).map(([dept, count], index) => {
+        const style = palette[index % palette.length];
+        return {
+          label: dept,
+          count,
+          ...style
+        };
+      })
+    ];
+
+    return `<div class="dv-status-cards" style="display:flex; gap:12px; width:100%; overflow-x:auto; padding-bottom:2px;">${cards.map(card => `
+      <div class="dv-status-card" style="flex:1; min-width:150px; height:64px; background:#ffffff; border:1px solid #E5E7EB; border-radius:12px; padding:10px 12px; display:flex; align-items:center; gap:12px; box-shadow:0 1px 2px rgba(16,24,40,0.04); border-bottom:3px solid ${card.color};">
+        <div style="width:28px; height:28px; border-radius:50%; display:flex; align-items:center; justify-content:center; background:${card.bg}; color:${card.color}; flex-shrink:0;"><span class="material-symbols-rounded" style="font-size:14px;">${card.icon}</span></div>
+        <div style="display:flex; flex-direction:column; gap:2px; min-width:0;"><div style="font-size:16px; font-weight:700; color:#111827; line-height:1; font-family:Inter,sans-serif;">${formatNumber(card.count)}</div><div style="font-size:11px; font-weight:500; color:#6B7280; font-family:Inter,sans-serif; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;" title="${escapeHTML(String(card.label))}">${escapeHTML(String(card.label))}</div></div>
+      </div>`).join('')}</div>`;
+  }
+  if (!['employee', 'employee_active', 'payment', 'expense', 'request', 'service', 'asset', 'mtr'].includes(moduleKey)) {
     return '';
   }
   let counts = {};
@@ -1659,7 +1801,19 @@ function buildTableStatusCards(moduleKey, data) {
   if (moduleKey === 'employee' || moduleKey === 'employee_active') {
     colorMap = { 'Active': '#10b981', 'Inactive': '#ef4444' };
   } else if (moduleKey === 'payment') {
-    colorMap = { 'Pending': '#3b82f6', 'Processing': '#7c3aed', 'Paid': '#10b981', 'Failed': '#ef4444' };
+    colorMap = {
+      'Draft': '#64748b',
+      'Paid': '#10b981',
+      'Not Due Yet': '#0284c7',
+      'Overdue': '#ef4444',
+      'Submitted For Payment': '#f59e0b',
+      'Submitted for Payment': '#f59e0b',
+      'Pending': '#3b82f6',
+      'Processing': '#8b5cf6',
+      'Failed': '#dc2626',
+      'Cancelled': '#64748b',
+      'Rejected': '#f43f5e'
+    };
   } else if (moduleKey === 'expense') {
     colorMap = { 'CAPEX': '#7c3aed', 'OPEX': '#ea580c' };
   } else if (moduleKey === 'request') {
@@ -1683,12 +1837,19 @@ function buildTableStatusCards(moduleKey, data) {
   }
 
   const icons = { 
+    'Draft': 'edit_note',
+    'Paid': 'task_alt',
+    'Not Due Yet': 'schedule',
+    'Overdue': 'warning',
+    'Submitted For Payment': 'send',
+    'Submitted for Payment': 'send',
+    'Pending': 'hourglass_top',
+    'Processing': 'sync',
+    'Failed': 'cancel',
+    'Cancelled': 'block',
+    'Rejected': 'highlight_off',
     'Active': 'check_circle', 
     'Inactive': 'cancel', 
-    'Pending': 'hourglass_top', 
-    'Processing': 'sync', 
-    'Paid': 'task_alt', 
-    'Failed': 'error', 
     'CAPEX': 'account_balance', 
     'OPEX': 'trending_up',
     'Not started yet': 'hourglass_empty',
@@ -1712,12 +1873,13 @@ function buildTableStatusCards(moduleKey, data) {
 
   const getBgLight = (hex) => {
     const h = hex.toLowerCase();
-    if (['#10b981', '#22c55e'].includes(h)) return '#ecfdf5';
-    if (['#ef4444'].includes(h)) return '#fef2f2';
-    if (['#f59e0b', '#d97706'].includes(h)) return '#fffbeb';
-    if (['#3b82f6', '#2563eb'].includes(h)) return '#eff6ff';
-    if (['#7c3aed'].includes(h)) return '#f5f3ff';
+    if (['#10b981', '#22c55e', '#16a34a'].includes(h)) return '#ecfdf5';
+    if (['#ef4444', '#dc2626', '#f43f5e'].includes(h)) return '#fef2f2';
+    if (['#f59e0b', '#d97706', '#eab308'].includes(h)) return '#fffbeb';
+    if (['#3b82f6', '#2563eb', '#0284c7', '#06b6d4'].includes(h)) return '#eff6ff';
+    if (['#7c3aed', '#8b5cf6'].includes(h)) return '#f5f3ff';
     if (['#ea580c', '#f97316', '#ff6a00'].includes(h)) return '#fff1e8';
+    if (['#64748b', '#94a3b8'].includes(h)) return '#f8fafc';
     return '#f3f4f6';
   };
 
@@ -1784,21 +1946,6 @@ function buildDropdownFiltersHTML(moduleKey) {
   let filterGroups = [];
 
   if (moduleKey === 'employee' || moduleKey === 'employee_active') {
-    if (moduleKey === 'employee') {
-      const statusCounts = {};
-      if (originalFacetedSummary[moduleKey] && originalFacetedSummary[moduleKey].status) {
-         for (const k of Object.keys(originalFacetedSummary[moduleKey].status)) statusCounts[k] = originalFacetedSummary[moduleKey].status[k] || 0;
-      }
-      if (currentFacetedSummary && currentFacetedSummary.status) {
-         for (const k of Object.keys(statusCounts)) statusCounts[k] = 0;
-         for (const [k, v] of Object.entries(currentFacetedSummary.status)) statusCounts[k] = v;
-      } else {
-         for (const k of Object.keys(statusCounts)) statusCounts[k] = 0;
-         data.forEach(r => { const val = r.status || 'Inactive'; statusCounts[val] = (statusCounts[val] || 0) + 1; });
-      }
-      filterGroups.push({ key: 'status', label: 'Status', values: statusCounts });
-    }
-
     const companyCounts = {};
     if (originalFacetedSummary[moduleKey] && originalFacetedSummary[moduleKey].company_shortname) {
        for (const k of Object.keys(originalFacetedSummary[moduleKey].company_shortname)) companyCounts[k] = originalFacetedSummary[moduleKey].company_shortname[k] || 0;
@@ -1822,6 +1969,42 @@ function buildDropdownFiltersHTML(moduleKey) {
        data.forEach(r => { const val = r.department_name || 'N/A'; deptCounts[val] = (deptCounts[val] || 0) + 1; });
     }
     filterGroups.push({ key: 'department_name', label: 'Department', values: deptCounts });
+
+    if (moduleKey === 'employee') {
+      const statusCounts = {};
+      if (originalFacetedSummary[moduleKey] && originalFacetedSummary[moduleKey].status) {
+         for (const k of Object.keys(originalFacetedSummary[moduleKey].status)) statusCounts[k] = originalFacetedSummary[moduleKey].status[k] || 0;
+      }
+      if (currentFacetedSummary && currentFacetedSummary.status) {
+         for (const k of Object.keys(statusCounts)) statusCounts[k] = 0;
+         for (const [k, v] of Object.entries(currentFacetedSummary.status)) statusCounts[k] = v;
+      } else {
+         for (const k of Object.keys(statusCounts)) statusCounts[k] = 0;
+         data.forEach(r => { const val = r.status || 'Inactive'; statusCounts[val] = (statusCounts[val] || 0) + 1; });
+      }
+      filterGroups.push({ key: 'status', label: 'Status', values: statusCounts });
+
+      const seatCounts = {};
+      if (originalFacetedSummary[moduleKey] && originalFacetedSummary[moduleKey].app_user_enabled) {
+         for (const k of Object.keys(originalFacetedSummary[moduleKey].app_user_enabled)) {
+            const name = k === 'true' ? 'Enabled' : 'Disabled';
+            seatCounts[name] = originalFacetedSummary[moduleKey].app_user_enabled[k] || 0;
+         }
+      }
+      if (currentFacetedSummary && currentFacetedSummary.app_user_enabled) {
+         for (const k of Object.keys(seatCounts)) seatCounts[k] = 0;
+         for (const [k, v] of Object.entries(currentFacetedSummary.app_user_enabled)) {
+            const name = k === 'true' ? 'Enabled' : 'Disabled';
+            seatCounts[name] = v;
+         }
+      } else {
+         data.forEach(r => {
+            const val = r.app_user_enabled === true || r.app_user_enabled === 'true' ? 'Enabled' : 'Disabled';
+            seatCounts[val] = (seatCounts[val] || 0) + 1;
+         });
+      }
+      filterGroups.push({ key: 'app_user_enabled', label: 'App User Access', values: seatCounts });
+    }
 
   } else if (moduleKey === 'payment') {
     // 1. FY
@@ -2368,6 +2551,20 @@ function buildDropdownFiltersHTML(moduleKey) {
       }
       filterGroups.push({ key: 'year', label: 'Year', values: yearCounts });
     }
+  } else if (['my_request', 'my_approval', 'my_task', 'my_team'].includes(moduleKey)) {
+    // Compact report filters for the request workspaces.
+    const makeCounts = (key, fallback = 'N/A') => {
+      const counts = {};
+      data.forEach(row => {
+        const value = resolveLookupValue(moduleKey, key, row[key]) || row[key] || fallback;
+        counts[value] = (counts[value] || 0) + 1;
+      });
+      return counts;
+    };
+    filterGroups.push({ key: 'sr_status', label: 'Request Status', values: makeCounts('sr_status') });
+    filterGroups.push({ key: 'process_status', label: 'Process Status', values: makeCounts('process_status') });
+    filterGroups.push({ key: 'approval_status', label: 'Approval Status', values: makeCounts('approval_status') });
+    filterGroups.push({ key: 'request_type', label: 'Request Type', values: makeCounts('request_type') });
   } else {
     const mod = MODULES[moduleKey];
     if (mod && mod.groupBy) {
@@ -2502,6 +2699,39 @@ window.clearTableFilters = function(moduleKey) {
   }
 };
 
+// The report filter panel stays out of the way until the user explicitly
+// opens it. Filtering behaviour and selected values are unchanged.
+window.tableFilterPanelOpen = window.tableFilterPanelOpen || {};
+window.tableFilterSidebarHidden = window.tableFilterSidebarHidden || {};
+window.toggleTableFilterPanel = function(moduleKey) {
+  const panel = document.getElementById(`table-filter-panel-${moduleKey}`);
+  if (!panel) return;
+  const isOpen = !panel.classList.contains('is-open');
+  panel.classList.toggle('is-open', isOpen);
+  window.tableFilterPanelOpen[moduleKey] = isOpen;
+  const button = document.getElementById(`table-filter-toggle-${moduleKey}`);
+  if (button) {
+    button.setAttribute('aria-expanded', String(isOpen));
+    const label = button.querySelector('.filter-toggle-label');
+    if (label) label.textContent = isOpen ? 'Ẩn filter' : 'Hiện filter';
+  }
+};
+
+window.toggleTableFilterSidebar = function(moduleKey) {
+  const sidebar = document.getElementById(`table-filter-sidebar-${moduleKey}`);
+  if (!sidebar) return;
+  const isHidden = !sidebar.classList.contains('is-hidden');
+  sidebar.classList.toggle('is-hidden', isHidden);
+  window.tableFilterSidebarHidden[moduleKey] = isHidden;
+
+  const button = document.getElementById(`table-filter-sidebar-toggle-${moduleKey}`);
+  if (button) {
+    button.setAttribute('aria-expanded', String(!isHidden));
+    const label = button.querySelector('.table-filter-sidebar-toggle-label');
+    if (label) label.textContent = isHidden ? 'Hiện filter' : 'Ẩn filter';
+  }
+};
+
 window.drawFilterSidebar = function(moduleKey) {
   const sidebar = document.querySelector(`#view-${moduleKey} .dv-filter-sidebar`);
   if (!sidebar) return;
@@ -2541,7 +2771,7 @@ window.toggleMobileFilterSidebarCollapse = function(moduleKey, btnEl) {
 
   const btn = sidebar.querySelector('#dv-filter-collapse-btn');
   if (btn) {
-    btn.textContent = isCollapsed ? 'expand_more' : 'expand_less';
+btn.textContent = isCollapsed ? 'expand_more' : 'expand_less';
   }
 };
 
@@ -2682,6 +2912,48 @@ async function renderTableView(moduleKey, page = 1, skipFetch = false) {
   const meta = getModuleMeta(moduleKey);
   const content = document.getElementById('content');
 
+  let seatWidgetHTML = '';
+  if (moduleKey === 'employee') {
+    try {
+      const summary = await apiGet('/employees/seat-summary');
+      if (summary) {
+        const limitStr = summary.seat_limit === -1 ? (typeof t === 'function' ? t('seat.unlimited', 'Unlimited') : 'Unlimited') : summary.seat_limit;
+        const isOver = summary.seat_limit !== -1 && summary.seat_count >= summary.seat_limit;
+        const statusColor = isOver ? '#EF4444' : '#10B981';
+        const bgColor = isOver ? '#FEF2F2' : '#ECFDF5';
+        const borderColor = isOver ? '#FCA5A5' : '#A7F3D0';
+        const progressPercent = summary.seat_limit > 0 ? Math.min(100, Math.round((summary.seat_count / summary.seat_limit) * 100)) : 0;
+        
+        seatWidgetHTML = `
+          <div class="seat-summary-banner" style="margin: 16px 24px 0 24px; padding: 16px; background: ${bgColor}; border: 1px solid ${borderColor}; border-radius: 12px; display: flex; align-items: center; justify-content: space-between; font-family: 'Inter', sans-serif; flex-shrink: 0;">
+            <div style="display: flex; align-items: center; gap: 12px;">
+              <div style="width: 48px; height: 48px; border-radius: 10px; background: ${isOver ? '#FEE2E2' : '#D1FAE5'}; display: flex; align-items: center; justify-content: center;">
+                <span class="material-symbols-rounded" style="color: ${statusColor}; font-size: 24px;">group</span>
+              </div>
+              <div>
+                <h4 style="margin: 0 0 4px 0; font-size: 14px; font-weight: 600; color: #1F2937;">${t('seat.banner_title', 'App Access Seat Status')}</h4>
+                <p style="margin: 0; font-size: 12px; color: #4B5563;">
+                  ${t('seat.current_plan', 'Plan')}: <strong>${summary.plan_name || 'Starter'}</strong> | 
+                  ${t('seat.usage', 'Usage')}: <strong style="color: ${statusColor};">${summary.seat_count}</strong> / <strong>${limitStr}</strong>
+                </p>
+              </div>
+            </div>
+            ${summary.seat_limit > 0 ? `
+            <div style="display: flex; flex-direction: column; align-items: flex-end; gap: 6px; width: 180px;">
+              <div style="width: 100%; background: #E5E7EB; height: 8px; border-radius: 4px; overflow: hidden;">
+                <div style="width: ${progressPercent}%; background: ${statusColor}; height: 100%; border-radius: 4px; transition: width 0.3s ease;"></div>
+              </div>
+              <span style="font-size: 11px; color: #6B7280; font-weight: 500;">${progressPercent}% ${t('seat.used_label', 'Used')}</span>
+            </div>
+            ` : ''}
+          </div>
+        `;
+      }
+    } catch (err) {
+      console.warn('Failed to load seat summary widget:', err);
+    }
+  }
+
   try {
     if (!skipFetch) {
       // Pass moduleKey as 'slice' parameter for backend permission checking
@@ -2737,6 +3009,12 @@ async function renderTableView(moduleKey, page = 1, skipFetch = false) {
       currentTableTotal = res.meta ? res.meta.total : (res.total || data.length);
       currentTableLimit = res.meta ? res.meta.limit : (res.limit || limit);
       currentTablePage = res.meta ? res.meta.page : (res.page || page);
+      if (moduleKey === 'my_company') {
+        const companyBadge = document.getElementById('nav-badge-my_company');
+        if (companyBadge) {
+          companyBadge.style.display = 'none';
+        }
+      }
       if (page === 1) {
         currentTableSummary = res.meta ? res.meta.summary : null;
         currentFacetedSummary = res.meta ? res.meta.faceted_summary : null;
@@ -2800,19 +3078,27 @@ async function renderTableView(moduleKey, page = 1, skipFetch = false) {
     // Keep topbar clean
     document.getElementById('topbar-actions-custom').innerHTML = '';
 
+    const dropdownFiltersHTML = buildDropdownFiltersHTML(moduleKey);
+    const isSidebarModule = (moduleKey === 'employee' || moduleKey === 'employee_active' || moduleKey === 'payment' || moduleKey === 'expense' || moduleKey === 'request' || moduleKey === 'service' || moduleKey === 'asset' || moduleKey === 'mtr' || moduleKey === 'account' || moduleKey === 'my_company' || !!(mod && mod.groupBy));
+
     const actionsHTML = `
       ${await buildActionButtons(moduleKey)}
       ${['permissions', 'exception_rules', 'action_rules'].includes(moduleKey) ? `
         <button class="btn btn-outline btn-sm" id="bulk-edit-btn" onclick="openBulkEditModal('${moduleKey}')" style="display: none; background: #ea580c; color: white; border-color: #ea580c;"></button>
       ` : ''}
+      ${isSidebarModule ? `<button class="btn table-filter-sidebar-toggle" id="table-filter-sidebar-toggle-${moduleKey}" type="button" aria-expanded="${!window.tableFilterSidebarHidden[moduleKey]}" onclick="toggleTableFilterSidebar('${moduleKey}')"><span class="material-symbols-rounded">filter_list</span><span class="table-filter-sidebar-toggle-label">${window.tableFilterSidebarHidden[moduleKey] ? 'Hiện filter' : 'Ẩn filter'}</span></button>` : ''}
+      ${moduleKey === 'my_request' && dropdownFiltersHTML ? `<button class="btn btn-outline btn-sm table-filter-toggle" id="table-filter-toggle-${moduleKey}" type="button" aria-expanded="${window.tableFilterPanelOpen[moduleKey] ? 'true' : 'false'}" onclick="toggleTableFilterPanel('${moduleKey}')"><span class="material-symbols-rounded" style="font-size:16px;">filter_list</span><span class="filter-toggle-label">${window.tableFilterPanelOpen[moduleKey] ? 'Ẩn filter' : 'Hiện filter'}</span></button>` : ''}
       ${isActionAllowed(moduleKey, 'add') ? `<button class="btn btn-custom-action" onclick="openAddModal('${moduleKey}')"><span class="material-symbols-rounded">add</span><span>${t('table.add', 'Add')}</span></button>` : ''}
       <button class="btn btn-outline btn-sm" onclick="exportToCSV('${moduleKey}')"><span class="material-symbols-rounded" style="font-size:14px;">upload</span> ${t('table.export', 'Export')}</button>
     `;
 
     const statusCardsHTML = buildTableStatusCards(moduleKey, data);
+<<<<<<< HEAD
     const dropdownFiltersHTML = buildDropdownFiltersHTML(moduleKey);
 
     const isSidebarModule = (moduleKey === 'employee' || moduleKey === 'employee_active' || moduleKey === 'payment' || moduleKey === 'expense' || moduleKey === 'request' || moduleKey === 'service' || moduleKey === 'asset' || moduleKey === 'mtr' || moduleKey === 'account' || moduleKey === 'my_company' || moduleKey === 'request_activity_log' || !!(mod && mod.groupBy));
+=======
+>>>>>>> origin/dev
 
     if (isSidebarModule) {
       content.innerHTML = `
@@ -2820,6 +3106,9 @@ async function renderTableView(moduleKey, page = 1, skipFetch = false) {
 
     <!-- KPI Status Cards (full width, at top) -->
     ${statusCardsHTML ? `<div class="dv-status-cards-outer" style="flex-shrink:0; padding:16px 24px 8px 24px; border-bottom:1px solid #E5E7EB; background:#F8FAFC;">${statusCardsHTML}</div>` : ''}
+
+    <!-- User Seat Banner (if employee module) -->
+    ${seatWidgetHTML}
 
     <!-- Search Header (full width, below KPI cards) -->
     <div class="dv-search-header" style="padding:12px 24px; display:flex; gap:12px; align-items:center; border-bottom:1px solid #E5E7EB; background:#ffffff; flex-shrink:0; height:72px;">
@@ -2833,7 +3122,7 @@ async function renderTableView(moduleKey, page = 1, skipFetch = false) {
     <!-- Split Layout: Filter Sidebar (left 260px) + Table Area (right) -->
     <div class="dv-main-layout" style="flex:1; display:flex; min-height:0; overflow:hidden; background:#ffffff; gap:0;">
       <!-- Left Filter Sidebar -->
-      <div class="dv-filter-sidebar" style="width:260px; flex-shrink:0; background:#ffffff; border-right:1px solid #E5E7EB; overflow-y:auto; display:flex; flex-direction:column; padding:16px;">
+      <div class="dv-filter-sidebar ${window.tableFilterSidebarHidden[moduleKey] ? 'is-hidden' : ''}" id="table-filter-sidebar-${moduleKey}" style="width:260px; flex-shrink:0; background:#ffffff; border-right:1px solid #E5E7EB; overflow-y:auto; display:flex; flex-direction:column; padding:16px;">
       </div>
 
       <!-- Right: Table Area -->
@@ -2887,7 +3176,7 @@ async function renderTableView(moduleKey, page = 1, skipFetch = false) {
            <!-- Table Actions Inline -->
            <div class="table-actions-wrapper" id="table-actions-${moduleKey}" style="display:flex; gap:8px; align-items:center; flex-shrink:0;"></div>
          </div>
-         ${dropdownFiltersHTML}
+         ${dropdownFiltersHTML ? `<div class="table-filter-panel ${window.tableFilterPanelOpen[moduleKey] ? 'is-open' : ''}" id="table-filter-panel-${moduleKey}">${dropdownFiltersHTML}</div>` : ''}
       </div>
       <div class="table-wrapper">
         <table class="data-table">
@@ -3131,11 +3420,8 @@ function buildSingleRowHTML(moduleKey, row, parentGroupId = '', visibleCols = nu
 
     if (col.type === 'child_count') {
       const v = Number(val) || 0;
-      if (v > 0) {
-         return `<td class="col-${col.key} child-count-cell" data-label="${escapeHTML(col.label)}"><div class="child-count-badge"><span class="material-symbols-rounded icon" style="font-size:13px; margin-right:4px;">${col.icon || 'folder'}</span><span class="count">${v}</span></div></td>`;
-      } else {
-         return `<td class="col-${col.key} child-count-cell empty" data-label="${escapeHTML(col.label)}"><div class="child-count-badge empty"><span class="material-symbols-rounded icon" style="font-size:13px; margin-right:4px;">${col.icon || 'folder'}</span><span class="count">-</span></div></td>`;
-      }
+      const colLabel = col.label || '';
+      return `<td class="col-${col.key} child-count-cell" data-label="${escapeHTML(colLabel)}" style="white-space:nowrap;"><span style="font-size:13px; font-weight:500; color:var(--text-primary);">${escapeHTML(colLabel)} (${v})</span></td>`;
     }
 
 
@@ -3267,7 +3553,13 @@ function applyAllFilters(moduleKey) {
        let matchesGlobal = true;
        if (search) {
          let rowText = '';
-         for (const k in row) rowText += ' ' + String(row[k] || '');
+         for (const k in row) {
+           rowText += ' ' + String(row[k] || '');
+           const resolved = resolveLookupValue(moduleKey, k, row[k]);
+           if (resolved && resolved !== row[k]) {
+             rowText += ' ' + String(resolved);
+           }
+         }
          matchesGlobal = rowText.toLowerCase().includes(search);
        }
        if (!matchesGlobal) continue;
@@ -5160,6 +5452,85 @@ function buildDetailViewHTML(moduleKey, record) {
         </div> <!-- Close detail-left -->
       `;
     } else {
+      if (moduleKey === 'cms_tenant_info') {
+        html += `
+          <!-- SECTION TITLE ABOVE CARD -->
+          <div style="font-size: 14px; font-weight: 600; color: #374151; margin: 24px 0 12px 0; display: flex; align-items: center; gap: 6px; text-transform: uppercase; letter-spacing: 0.3px;">
+            <span>${t('seat.user_seats_title', 'Danh sách người dùng login (User Seats)')}</span>
+          </div>
+          <!-- SECTION VALUE CARD CONTAINER -->
+          <div class="section-card" style="border: 1px solid #E5E7EB; border-radius: 8px; padding: 16px; background: #FFFFFF; display: flex; flex-direction: column; width: 100%; box-sizing: border-box; margin-bottom: 24px; box-shadow: 0 1px 3px rgba(0,0,0,0.02);">
+            <div id="tenant-user-seats-container" style="overflow-x: auto; width: 100%;">
+              <div style="color:#9CA3AF; font-size:12px; padding: 8px 0;">Loading...</div>
+            </div>
+          </div>
+        `;
+        
+        setTimeout(async () => {
+          try {
+            const res = await apiGet('/employees/tenant-seats');
+            const container = document.getElementById('tenant-user-seats-container');
+            if (!container) return;
+            
+            if (!res.data || res.data.length === 0) {
+              container.innerHTML = `<div style="color:#9CA3AF; font-style:italic; font-size:13px; padding: 8px 0;">${t('seat.no_active_users', 'Chưa có người dùng hoạt động đăng ký')}</div>`;
+              return;
+            }
+            
+            let tableHtml = `
+              <table style="width:100%; border-collapse:collapse; font-size:13px; text-align:left;">
+                <thead>
+                  <tr style="border-bottom:2px solid #E5E7EB; color:#4B5563; font-weight:600;">
+                    <th style="padding:10px 8px;">Email</th>
+                    <th style="padding:10px 8px;">Username</th>
+                    <th style="padding:10px 8px;">Tên đầy đủ</th>
+                    <th style="padding:10px 8px;">Trạng thái</th>
+                    <th style="padding:10px 8px;">Đăng nhập cuối</th>
+                    <th style="padding:10px 8px; text-align:center;">Thao tác</th>
+                  </tr>
+                </thead>
+                <tbody>
+            `;
+            
+            res.data.forEach(u => {
+              const lastLogin = u.last_login_at ? formatDateTime(u.last_login_at) : t('seat.no_login_yet', 'Chưa login');
+              const statusLabel = u.is_active ? t('seat.status_active', 'Bật') : t('seat.status_inactive', 'Tắt');
+              const badgeStyles = u.is_active 
+                ? 'background: #ECFDF5; color: #10B981; border: 1px solid rgba(16, 185, 129, 0.2);' 
+                : 'background: #FEF2F2; color: #EF4444; border: 1px solid rgba(239, 68, 68, 0.2);';
+                
+              tableHtml += `
+                <tr style="border-bottom:1px solid #F3F4F6;">
+                  <td style="padding:10px 8px;"><code>${escapeHTML(u.email || 'N/A')}</code></td>
+                  <td style="padding:10px 8px;"><code>${escapeHTML(u.username || 'N/A')}</code></td>
+                  <td style="padding:10px 8px;">${escapeHTML(u.full_name || 'N/A')}</td>
+                  <td style="padding:10px 8px;">
+                    <span style="display:inline-flex; align-items:center; padding: 2px 6px; border-radius: 4px; font-size: 11px; font-weight: 600; ${badgeStyles}">${escapeHTML(statusLabel)}</span>
+                  </td>
+                  <td style="padding:10px 8px;">${lastLogin}</td>
+                  <td style="padding:10px 8px; text-align:center;">
+                    <button class="btn btn-outline btn-sm" style="background:#FEF2F2; color:#EF4444; border:1px solid #FCA5A5; font-size:11px; padding:2px 8px;" onclick="window.releaseTenantUserSeat('${escapeHTML(u.email || u.username)}')">
+                      ${t('seat.release_action', 'Giải phóng')}
+                    </button>
+                  </td>
+                </tr>
+              `;
+            });
+            
+            tableHtml += `
+                </tbody>
+              </table>
+            `;
+            container.innerHTML = tableHtml;
+          } catch (err) {
+            console.error('Failed to load user seats:', err);
+            const container = document.getElementById('tenant-user-seats-container');
+            if (container) {
+              container.innerHTML = `<div style="color:#EF4444; font-size:12px;">Failed to load user seats: ${escapeHTML(err.message)}</div>`;
+            }
+          }
+        }, 50);
+      }
       html += `</div> <!-- Close detail-left -->`;
     }
 
@@ -6050,8 +6421,8 @@ async function loadChildTable(childKey, parentKey, parentPkVal) {
         fkVal = currentRecord.company_shortname;
       }
     } else if (childKey === 'policy') {
-      fkCol = null;
-      fkVal = null;
+      fkCol = 'company_id';
+      fkVal = parentPkVal;
     } else if (childKey === 'operation_program') {
       fkCol = null;
       fkVal = null;
@@ -6089,12 +6460,12 @@ async function loadChildTable(childKey, parentKey, parentPkVal) {
     let data = [];
     let empOpts = [];
     
-    if (parentKey === 'my_company' && (childKey === 'policy' || childKey === 'operation_program') && parentPkVal !== '1') {
-      data = [];
-    } else if (parentKey === 'payment' && childKey === 'mtr' && (!fkVal || fkVal === 'null')) {
+    let lastRes = null;
+    if (parentKey === 'payment' && childKey === 'mtr' && (!fkVal || fkVal === 'null')) {
       data = [];
     } else if (childKey === 'opportunity_list' && parentPkVal === 'VIRTUAL_OPPORTUNITY') {
       const res = await apiGet('/policies');
+      lastRes = res;
       const allPol = res.data && Array.isArray(res.data) ? res.data : (Array.isArray(res) ? res : []);
       data = allPol.filter(r => (r.policy_name || '').toUpperCase().startsWith('OPPORTUNITY') && String(r.policy_id) !== 'VIRTUAL_OPPORTUNITY');
     } else if (childKey === 'comment' || childKey === 'ticket_comment') {
@@ -6103,9 +6474,10 @@ async function loadChildTable(childKey, parentKey, parentPkVal) {
       let queryCol = fkCol;
       if (childKey === 'ticket_comment') queryCol = 'ticket';
       const url = (queryCol && fkVal)
-        ? `${mod.endpoint}?${queryCol}=${fkVal}&slice=${normalizedParentKey}&summary=false`
-        : `${mod.endpoint}?slice=${normalizedParentKey}&summary=false`;
+        ? `${mod.endpoint}?${queryCol}=${fkVal}&slice=${normalizedParentKey}&summary=false&limit=1000`
+        : `${mod.endpoint}?slice=${normalizedParentKey}&summary=false&limit=1000`;
       const res = await apiGet(url);
+      lastRes = res;
       data = res.data && Array.isArray(res.data) ? res.data : (Array.isArray(res) ? res : []);
       // Use cached employees immediately if available
       empOpts = selectCache['employee'] || [];
@@ -6122,9 +6494,10 @@ async function loadChildTable(childKey, parentKey, parentPkVal) {
       }
     } else {
       const url = (fkCol && fkVal)
-        ? `${mod.endpoint}?${fkCol}=${fkVal}&slice=${normalizedParentKey}&summary=false`
-        : `${mod.endpoint}?slice=${normalizedParentKey}&summary=false`;
+        ? `${mod.endpoint}?${fkCol}=${fkVal}&slice=${normalizedParentKey}&summary=false&limit=1000`
+        : `${mod.endpoint}?slice=${normalizedParentKey}&summary=false&limit=1000`;
       const res = await apiGet(url);
+      lastRes = res;
       data = res.data && Array.isArray(res.data) ? res.data : (Array.isArray(res) ? res : []);
     }
 
@@ -6133,7 +6506,7 @@ async function loadChildTable(childKey, parentKey, parentPkVal) {
     prefetchLookups(childKey, data).catch(e => console.warn('Prefetch warn:', e));
     
     // Update count in tab header button and sum span
-    const count = data.length;
+    const count = (lastRes && lastRes.meta && typeof lastRes.meta.total !== 'undefined') ? lastRes.meta.total : data.length;
     const tabBtn = contentPane.querySelector(`#tab-btn-${childKey}`);
     if (tabBtn) {
       // For Detail View 2: update the dedicated count badge span
@@ -6333,18 +6706,7 @@ async function loadChildTable(childKey, parentKey, parentPkVal) {
             
             const isMyComment = (typeof authUser !== 'undefined' && authUser.email === cmt.created_by);
             
-            const rawDate = new Date(cmt.created_date);
-            let formattedDate = date;
-            if (!isNaN(rawDate)) {
-                const hrs = rawDate.getHours();
-                const mins = rawDate.getMinutes().toString().padStart(2, '0');
-                const ampm = hrs >= 12 ? 'PM' : 'AM';
-                const h12 = hrs % 12 || 12;
-                const dd = rawDate.getDate().toString().padStart(2, '0');
-                const mm = (rawDate.getMonth() + 1).toString().padStart(2, '0');
-                const yy = rawDate.getFullYear().toString().slice(2);
-                formattedDate = `${h12}:${mins} ${ampm} ${dd}/${mm}/${yy}`;
-            }
+            const formattedDate = formatDateTime(cmt.created_date) || date;
 
             const requesterEmail = currentRecord ? (currentRecord.requester || currentRecord.sr_creater || currentRecord.created_by) : null;
             const isDevComment = (childKey === 'ticket_comment') && (
@@ -6864,6 +7226,8 @@ window.duplicateChildRecord = async function(childKey, parentKey, parentPkVal, i
 
 async function openAddModal(moduleKey, initialData = null) {
   const mod = MODULES[moduleKey];
+  const isRequestForm = ['request', 'my_request', 'my_approval', 'my_task', 'my_team'].includes(moduleKey);
+  document.getElementById('form-modal').classList.toggle('request-form-modal', isRequestForm);
 
   if (!initialData) initialData = {};
 
@@ -7012,6 +7376,8 @@ async function openAddModal(moduleKey, initialData = null) {
 
 async function openEditModal(moduleKey, pkVal) {
   const mod = MODULES[moduleKey];
+  const isRequestForm = ['request', 'my_request', 'my_approval', 'my_task', 'my_team'].includes(moduleKey);
+  document.getElementById('form-modal').classList.toggle('request-form-modal', isRequestForm);
   document.getElementById('form-modal-title').textContent = `${t('form.edit_title', 'Edit Record')}`;
 
   // Fetch latest record
@@ -7578,7 +7944,9 @@ async function buildFormHTML(moduleKey, record) {
 
   let html = '';
 
-  if (useTabs) {
+  const useRequestSections = ['request', 'my_request', 'my_approval', 'my_task', 'my_team'].includes(moduleKey);
+
+  if (useTabs && !useRequestSections) {
     // Generate tabs header
     html += '<div class="form-tabs-header">';
     activeSections.forEach((sec, idx) => {
@@ -7602,6 +7970,19 @@ async function buildFormHTML(moduleKey, record) {
 
       html += '</div></div>';
     }
+  } else if (useRequestSections) {
+    // Request forms retain their field order but present every configured section
+    // in one continuous form, matching the approved Add Request layout.
+    html += '<div class="request-form-sections">';
+    for (const sec of activeSections) {
+      const secLabel = (typeof t === 'function' ? t('section.' + sec.name.toLowerCase().replace(/[^a-z0-9]/g, '_'), sec.name) : sec.name).toUpperCase();
+      html += `<section class="request-form-section"><h3 class="request-form-section-title">${secLabel}</h3><div class="form-grid">`;
+      for (const field of sec.fields) {
+        html += await renderFieldHTML(moduleKey, field, record);
+      }
+      html += '</div></section>';
+    }
+    html += '</div>';
   } else {
     // Render standard single form-grid
     html += '<div class="form-grid">';
@@ -9011,7 +9392,7 @@ window.addEventListener('DOMContentLoaded', async () => {
 
   // Background prefetch for instant lookups
   setTimeout(() => {
-    ['employee', 'request', 'my_company', 'department', 'policy', 'company'].forEach(k => getSelectOptions(k).catch(()=>{}));
+    ['employee', 'request', 'my_company', 'department', 'policy', 'company', 'v_finance'].forEach(k => getSelectOptions(k).catch(()=>{}));
   }, 1500);
 
   // Start background auto-refresh
@@ -9649,6 +10030,7 @@ const DASHBOARD_META = {
 
 let dashboardData = [];
 let dashboardFilters = {};
+window.dashboardFilterSidebarHidden = window.dashboardFilterSidebarHidden || {};
 let currentDashboardPage = 1;
 const DASHBOARD_PAGE_SIZE = 50;
 
@@ -9797,6 +10179,7 @@ function renderDashboardView(viewKey, data) {
         </div>
         <!-- Table Actions Inline -->
         <div class="table-actions-wrapper" id="table-actions-${viewKey}" style="display:flex; gap:8px; align-items:center;">
+          <button class="btn dashboard-filter-toggle" id="dashboard-filter-toggle-${viewKey}" type="button" aria-expanded="${!window.dashboardFilterSidebarHidden[viewKey]}" onclick="toggleDashboardFilterSidebar('${viewKey}')"><span class="material-symbols-rounded">filter_list</span><span class="dashboard-filter-toggle-label">${window.dashboardFilterSidebarHidden[viewKey] ? 'Hiện filter' : 'Ẩn filter'}</span></button>
           ${isActionAllowed(viewKey, 'add') ? 
             `<button class="btn" onclick="openAddModal('request')" style="background:#FF6A00 !important; color:#ffffff !important; border:none !important; border-radius:8px !important; padding:8px 24px !important; font-weight:600 !important; font-size:13px !important; height:40px !important; display:inline-flex !important; align-items:center !important; justify-content:center !important; box-shadow: 0 4px 12px rgba(255, 106, 0, 0.15) !important; transition: all 0.2s ease !important;" onmouseover="this.style.background='#ea580c !important'" onmouseout="this.style.background='#FF6A00 !important'">+ Add</button>` : ''
           }
@@ -9806,7 +10189,7 @@ function renderDashboardView(viewKey, data) {
       <!-- Split Area: Sidebar (left) + Table (right) -->
       <div class="dv-main-layout" style="flex: 1; display: flex; min-height: 0; overflow: hidden; background: #ffffff; gap: 0;">
         <!-- Left Filter Sidebar -->
-        <div class="dv-filter-sidebar" style="width: 260px; flex-shrink: 0; background: #ffffff; border-right: 1px solid #E5E7EB; overflow-y: auto; display: flex; flex-direction: column; padding: 16px; border: none; border-right: 1px solid #E5E7EB; border-radius: 0; box-shadow: none; backdrop-filter: none;">
+        <div class="dv-filter-sidebar ${window.dashboardFilterSidebarHidden[viewKey] ? 'is-hidden' : ''}" id="dashboard-filter-sidebar-${viewKey}" style="width: 260px; flex-shrink: 0; background: #ffffff; border-right: 1px solid #E5E7EB; overflow-y: auto; display: flex; flex-direction: column; padding: 16px; border: none; border-right: 1px solid #E5E7EB; border-radius: 0; box-shadow: none; backdrop-filter: none;">
           <div class="dv-filter-header" onclick="toggleMobileFilterSidebarCollapse('${viewKey}', this)" style="display:flex; align-items:center; gap:6px; padding:2px 2px; font-size:12px; font-weight:700; color:#111827; border-bottom:1px solid #E5E7EB; flex-shrink:0; cursor:pointer; user-select:none; padding-bottom: 8px;">
             <span class="material-symbols-rounded" style="font-size:14px; color:#FF6A00;">filter_list</span>
             <span style="font-family: 'Inter', sans-serif; text-transform: uppercase; font-size: 12px; letter-spacing: 0.5px;">Filters</span>
@@ -9834,6 +10217,21 @@ function renderDashboardView(viewKey, data) {
   currentDashboardPage = 1;
   applyDashboardFilters(viewKey);
 }
+
+window.toggleDashboardFilterSidebar = function(viewKey) {
+  const sidebar = document.getElementById(`dashboard-filter-sidebar-${viewKey}`);
+  if (!sidebar) return;
+  const isHidden = !sidebar.classList.contains('is-hidden');
+  sidebar.classList.toggle('is-hidden', isHidden);
+  window.dashboardFilterSidebarHidden[viewKey] = isHidden;
+
+  const button = document.getElementById(`dashboard-filter-toggle-${viewKey}`);
+  if (button) {
+    button.setAttribute('aria-expanded', String(!isHidden));
+    const label = button.querySelector('.dashboard-filter-toggle-label');
+    if (label) label.textContent = isHidden ? 'Hiện filter' : 'Ẩn filter';
+  }
+};
 
 function buildStatusCards(viewKey, data) {
   const neutralColor = '#6B7280';
@@ -10083,9 +10481,10 @@ function formatDateOnly(dateStr) {
     const d = new Date(dateStr);
     if (isNaN(d.getTime())) return dateStr;
     const day = String(d.getDate()).padStart(2, '0');
-    const month = String(d.getMonth() + 1).padStart(2, '0');
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const monthStr = months[d.getMonth()];
     const year = d.getFullYear();
-    return `${day}/${month}/${year}`;
+    return `${day}-${monthStr}-${year}`;
   } catch (e) {
     return dateStr;
   }
@@ -11627,6 +12026,33 @@ window.submitChangePassword = async function(event) {
   } catch (err) {
     errorMsg.textContent = err.message || 'Có lỗi xảy ra.';
     errorMsg.style.display = 'block';
+  }
+};
+
+window.releaseTenantUserSeat = async function(email) {
+  const confirmMsg = typeof t === 'function' 
+    ? t('seat.confirm_release', 'Bạn có chắc chắn muốn giải phóng seat cho user này không?') 
+    : 'Bạn có chắc chắn muốn giải phóng seat cho user này không?';
+    
+  if (!confirm(confirmMsg)) return;
+  
+  try {
+    const releasingMsg = typeof t === 'function' ? t('seat.releasing', 'Đang giải phóng seat...') : 'Đang giải phóng seat...';
+    showToast(releasingMsg, 'info');
+    
+    await apiPost('/employees/tenant-seats/release', { email });
+    
+    const successMsg = typeof t === 'function' ? t('seat.release_success', 'Giải phóng seat thành công') : 'Giải phóng seat thành công';
+    showToast(successMsg, 'success');
+    
+    // Refresh the detail view if we are still on the cms_tenant_info tab
+    const hash = window.location.hash;
+    const parts = hash.replace('#', '').split('/');
+    if (parts[0] === 'cms_tenant_info' && parts[1]) {
+      openDetailInternal('cms_tenant_info', parts[1], true);
+    }
+  } catch (err) {
+    showToast(err.message, 'error');
   }
 };
 

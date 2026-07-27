@@ -17,7 +17,8 @@ const ALLOWED_TABLES = [
   'request',               'service',
   'permission_levels',     'contact',
   'permission_exceptions',
-  'my_location'
+  'my_location',
+  'v_finance',             'finance'
 ];
 
 

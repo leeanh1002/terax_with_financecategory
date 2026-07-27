@@ -94,6 +94,7 @@ const MODULES = {
     columns: [
       { key: 'employee_id', label: 'Employee ID' },
       { key: 'username', label: 'Username' },
+      { key: 'app_user_enabled', label: 'App User Access' },
       { key: 'full_name', label: 'Full Name' },
       { key: 'email', label: 'Email' },
       { key: 'gen', label: 'Gender' },
@@ -122,6 +123,7 @@ const MODULES = {
       { key: 'employee_id', label: 'EMPLOYEE ID', type: 'text', createReadonly: true, editReadonly: true, placeholder: 'Auto-generated' },
       { key: 'username', label: 'USERNAME', type: 'text', placeholder: 'username (e.g. john.doe)' },
       { key: 'password', label: 'PASSWORD', type: 'password', placeholder: 'Set password for account' },
+      { key: 'app_user_enabled', label: 'APP USER ACCESS', type: 'segmented', options: [{ value: 'true', label: 'Enabled' }, { value: 'false', label: 'Disabled' }], defaultValue: 'true' },
       { section: 'basic information' },
       { key: 'full_name', label: 'FULL NAME', type: 'text' },
       { key: 'gen', label: 'GEN', type: 'radio', options: ['Male', 'Female', 'Other'] },
@@ -363,7 +365,7 @@ const MODULES = {
       const name = r.policy_name || r.policy_id || '';
       return name.toUpperCase().startsWith('OPPORTUNITY') ? 'Opportunity' : name;
     },
-    groupBy: 'policy_type',
+    groupBy: ['company_id', 'department_id', 'policy_type'],
     children: ['request']
   },
 
@@ -615,7 +617,7 @@ const MODULES = {
     columns: [
       { key: 'expense_id', label: 'ID', hidden: true },
       { key: 'description', label: 'Description' },
-      { key: 'expense', label: 'Expense name', optionsFrom: 'operation_program', optionValue: 'oper_id', optionLabel: 'expense_name' },
+      { key: 'expense', label: 'Expense name', optionsFrom: 'v_finance', optionValue: 'id', optionLabel: 'finance_label' },
       { key: 'request', label: 'Request', optionsFrom: 'request', optionValue: 'request_id', optionLabel: 'description' },
       { key: 'employee', label: 'Employee', optionsFrom: 'employee', optionValue: 'email', optionLabel: 'full_name' },
       { key: 'value_before_vat', label: 'Value' },
@@ -623,7 +625,7 @@ const MODULES = {
     ],
     fields: [
       { section: 'expense summary' },
-      { key: 'expense', label: 'EXPENSE', type: 'select', optionsFrom: 'operation_program', optionValue: 'oper_id', optionLabel: 'expense_name', required: true },
+      { key: 'expense', label: 'EXPENSE', type: 'select', optionsFrom: 'v_finance', optionValue: 'id', optionLabel: 'finance_label', required: true },
       { key: 'expense_type', label: 'EXPENSE TYPE', type: 'segmented', options: ['CAPEX', 'OPEX'], required: true },
       { key: 'my_company', label: 'MY COMPANY', labelKey: 'col.my_company', type: 'select', optionsFrom: 'my_company', optionValue: 'company_shortname', optionLabel: 'company_shortname', required: true },
       { key: 'cost_type', label: 'COST TYPE', type: 'text', required: true },
@@ -830,6 +832,18 @@ const MODULES = {
     ],
     displayName: (r) => r.expense_name || r.oper_id,
     children: ['expense']
+  },
+
+  v_finance: {
+    label: 'Finance',
+    subtitle: 'Manage finance list',
+    endpoint: '/table/v_finance',
+    pk: 'id',
+    columns: [
+      { key: 'id', label: 'ID', hidden: true },
+      { key: 'finance_label', label: 'Finance Label' }
+    ],
+    displayName: (r) => r.finance_label || r.id
   },
 
   account: {

@@ -4,6 +4,7 @@ const pool = require('../db');
 const jwt = require('jsonwebtoken');
 const bcrypt = require('bcryptjs');
 const { OAuth2Client } = require('google-auth-library');
+const { pushLoginToCMS } = require('../helpers/cmsSeats');
 
 const JWT_SECRET = process.env.JWT_SECRET;
 if (!JWT_SECRET) {
@@ -52,37 +53,55 @@ router.post('/login', async (req, res) => {
       const email = payload['email'];
 
       const result = await pool.query(
-        `SELECT employee_id, username, full_name, email, role, employee_level, position, department_id, company_id, password
+        `SELECT employee_id, username, full_name, email, role, employee_level, position, department_id, company_id, password, app_user_enabled
          FROM EMPLOYEE 
          WHERE (email = $1 OR username = $1) AND (status = 'Active' OR status IS NULL)`,
         [email]
       );
 
       if (result.rows.length === 0) {
-        return res.status(401).json({ error: 'Tài khoản không tồn tại trong hệ thống hoặc đã bị khóa.' });
+        return res.status(401).json({ error: 'Account does not exist or has been locked.', error_code: 'login.error.not_found' });
       }
 
       const user = result.rows[0];
+
+      // Check app_user_enabled — false means access revoked
+      if (user.app_user_enabled === false) {
+        return res.status(403).json({ error: 'Your account has been disabled. Please contact your administrator.', error_code: 'login.error.app_disabled' });
+      }
+
       const token = createAuthToken(user);
+
+      // Push login event to CMS async (non-blocking)
+      const seatInfo = await pushLoginToCMS({
+        email:     user.email,
+        username:  user.username,
+        full_name: user.full_name
+      }).catch(() => null);
 
       return res.json({
         message: 'Đăng nhập thành công',
         token,
         user: {
-          employee_id: user.employee_id,
-          username: user.username,
-          full_name: user.full_name,
-          email: user.email,
-          role: user.role,
+          employee_id:    user.employee_id,
+          username:       user.username,
+          full_name:      user.full_name,
+          email:          user.email,
+          role:           user.role,
           employee_level: user.employee_level,
-          position: user.position,
-          company_id: user.company_id,
-          department_id: user.department_id
-        }
+          position:       user.position,
+          company_id:     user.company_id,
+          department_id:  user.department_id
+        },
+        ...(seatInfo?.over_limit ? {
+          seat_warning: true,
+          seat_count:   seatInfo.seat_count,
+          seat_limit:   seatInfo.seat_limit
+        } : {})
       });
     } catch (err) {
       console.error('Google Auth error:', err);
-      return res.status(500).json({ error: 'Xác thực Google không thành công' });
+      return res.status(500).json({ error: 'Google authentication failed.', error_code: 'login.error.google_fail' });
     }
   }
 
@@ -94,43 +113,60 @@ router.post('/login', async (req, res) => {
 
   try {
     const result = await pool.query(
-      `SELECT employee_id, username, full_name, email, role, employee_level, position, department_id, company_id, password
+      `SELECT employee_id, username, full_name, email, role, employee_level, position, department_id, company_id, password, app_user_enabled
        FROM EMPLOYEE 
        WHERE (email = $1 OR username = $1 OR employee_id = $1) AND (status = 'Active' OR status IS NULL)`,
       [targetId]
     );
 
     if (result.rows.length === 0) {
-      return res.status(401).json({ error: 'Tài khoản không tồn tại hoặc đã bị khóa.' });
+      return res.status(401).json({ error: 'Account does not exist or has been locked.', error_code: 'login.error.not_found' });
     }
 
     const user = result.rows[0];
+
+    // Check app_user_enabled — false means access revoked
+    if (user.app_user_enabled === false) {
+      return res.status(403).json({ error: 'Your account has been disabled. Please contact your administrator.', error_code: 'login.error.app_disabled' });
+    }
 
     // Password verification if password is set on user
     if (password && user.password) {
       const isMatch = await bcrypt.compare(password, user.password).catch(() => false);
       const isPlainMatch = user.password === password;
       if (!isMatch && !isPlainMatch) {
-        return res.status(401).json({ error: 'Mật khẩu không chính xác.' });
+        return res.status(401).json({ error: 'Incorrect password.', error_code: 'login.error.wrong_password' });
       }
     }
 
     const token = createAuthToken(user);
 
+    // Push login event to CMS async (non-blocking)
+    const seatInfo = await pushLoginToCMS({
+      email:     user.email,
+      username:  user.username,
+      full_name: user.full_name
+    }).catch(() => null);
+
     return res.json({
       message: 'Đăng nhập thành công',
       token,
       user: {
-        employee_id: user.employee_id,
-        username: user.username,
-        full_name: user.full_name,
-        email: user.email,
-        role: user.role,
+        employee_id:    user.employee_id,
+        username:       user.username,
+        full_name:      user.full_name,
+        email:          user.email,
+        role:           user.role,
         employee_level: user.employee_level,
-        position: user.position,
-        company_id: user.company_id,
-        department_id: user.department_id
-      }
+        position:       user.position,
+        company_id:     user.company_id,
+        department_id:  user.department_id
+      },
+      ...(seatInfo?.over_limit ? {
+        seat_warning: true,
+        seat_count:   seatInfo.seat_count,
+        seat_limit:   seatInfo.seat_limit
+      } : {})
     });
 
   } catch (err) {
