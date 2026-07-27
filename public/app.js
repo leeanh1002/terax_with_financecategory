@@ -250,7 +250,7 @@ function getRecordEndpoint(moduleKey, pkVal, withParams = true) {
     return `/permissions/column-permissions/${pkVal}`;
   }
   let endpoint = mod.endpoint;
-  if (endpoint.startsWith('/my-views/')) {
+  if (endpoint.startsWith('/my-views/') && moduleKey !== 'request_activity_log') {
     endpoint = `/table/${mod.writeTable || 'request'}`;
   }
   let path = `${endpoint}/${pkVal}`;
@@ -1283,7 +1283,7 @@ function handleHashChange() {
     if (window.setupCompleted === false) {
       window.location.hash = 'setup';
     } else {
-      window.location.hash = 'my_request';
+      window.location.hash = 'home';
     }
     return;
   }
@@ -1410,6 +1410,20 @@ function handleHashChange() {
 
   if (moduleKey === 'setup') {
     loadSetupView();
+  } else if (moduleKey === 'home') {
+    // Dashboard Home View
+    document.querySelectorAll('.nav-item').forEach(el => {
+      el.classList.toggle('active', el.id === 'nav-home');
+    });
+    currentModule = 'home';
+    currentView = 'dashboard';
+    const topbarTitle = document.getElementById('topbar-title');
+    if (topbarTitle) topbarTitle.innerHTML = 'Dashboard';
+    const topbarSubtitle = document.getElementById('topbar-subtitle');
+    if (topbarSubtitle) topbarSubtitle.textContent = 'Tổng quan & Thông báo';
+    if (typeof loadHomeDashboard === 'function') {
+      loadHomeDashboard();
+    }
   } else if (DASHBOARD_VIEWS.includes(moduleKey)) {
     // Dashboard View
     if (pkVal) {
@@ -1454,7 +1468,7 @@ function handleHashChange() {
       }
     }
   } else {
-    window.location.hash = 'my_request';
+    window.location.hash = 'home';
   }
 }
 
@@ -1479,13 +1493,20 @@ async function loadModule(moduleKey, skipFetch = false) {
   // Update topbar
   const mod = MODULES[moduleKey];
   const meta = getModuleMeta(moduleKey);
-  document.getElementById('topbar-title').innerHTML = meta.title || mod.label || moduleKey;
+  const titleText = meta.title || (mod ? mod.label : '') || moduleKey;
+  document.getElementById('topbar-title').innerHTML = titleText;
   document.getElementById('topbar-subtitle').textContent = meta.subtitle || '';
   document.getElementById('topbar-actions-custom').innerHTML = ''; // Clear old actions
-  updatePaneMeta(meta.title || mod.label || moduleKey);
+  updatePaneMeta(titleText);
 
-  const savedPage = moduleStates[moduleKey] ? moduleStates[moduleKey].page : 1;
-  await renderTableView(moduleKey, savedPage, skipFetch);
+  if (moduleKey === 'home') {
+    if (typeof loadHomeDashboard === 'function') {
+      await loadHomeDashboard();
+    }
+  } else {
+    const savedPage = moduleStates[moduleKey] ? moduleStates[moduleKey].page : 1;
+    await renderTableView(moduleKey, savedPage, skipFetch);
+  }
 }
 
 // ============================================================
@@ -1706,7 +1727,7 @@ function buildTableStatusCards(moduleKey, data) {
         <div style="display:flex; flex-direction:column; gap:2px; min-width:0;"><div style="font-size:16px; font-weight:700; color:#111827; line-height:1; font-family:Inter,sans-serif;">${formatNumber(card.count)}</div><div style="font-size:11px; font-weight:500; color:#6B7280; font-family:Inter,sans-serif; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;" title="${escapeHTML(String(card.label))}">${escapeHTML(String(card.label))}</div></div>
       </div>`).join('')}</div>`;
   }
-  if (!['employee', 'employee_active', 'payment', 'expense', 'invoice', 'request', 'service', 'asset', 'mtr'].includes(moduleKey)) {
+  if (!['employee', 'employee_active', 'payment', 'expense', 'request', 'service', 'asset', 'mtr'].includes(moduleKey)) {
     return '';
   }
   let counts = {};
@@ -1720,7 +1741,6 @@ function buildTableStatusCards(moduleKey, data) {
        if (moduleKey === 'employee' || moduleKey === 'employee_active') facetKey = 'status';
        else if (moduleKey === 'payment') facetKey = 'payment_status';
        else if (moduleKey === 'expense') facetKey = 'expense_type';
-       else if (moduleKey === 'invoice') facetKey = 'invoice_status';
        else if (moduleKey === 'request') facetKey = 'sr_status';
        else if (moduleKey === 'service') facetKey = 'status';
        else if (moduleKey === 'asset') facetKey = 'status';
@@ -1747,11 +1767,6 @@ function buildTableStatusCards(moduleKey, data) {
     } else if (moduleKey === 'expense') {
       data.forEach(r => {
         const s = r.expense_type || 'OPEX';
-        counts[s] = (counts[s] || 0) + 1;
-      });
-    } else if (moduleKey === 'invoice') {
-      data.forEach(r => {
-        const s = r.invoice_status || 'Draft';
         counts[s] = (counts[s] || 0) + 1;
       });
     } else if (moduleKey === 'request') {
@@ -1801,20 +1816,6 @@ function buildTableStatusCards(moduleKey, data) {
     };
   } else if (moduleKey === 'expense') {
     colorMap = { 'CAPEX': '#7c3aed', 'OPEX': '#ea580c' };
-  } else if (moduleKey === 'invoice') {
-    counts = {
-      'Draft': 0,
-      'Issued': 0,
-      'Paid': 0,
-      'Void': 0,
-      ...counts
-    };
-    colorMap = {
-      'Draft': '#64748b',
-      'Issued': '#3b82f6',
-      'Paid': '#10b981',
-      'Void': '#ef4444'
-    };
   } else if (moduleKey === 'request') {
     colorMap = { 'Draft': '#64748b', 'Submitted': '#3b82f6', 'Pending Approval': '#3b82f6', 'Approved': '#10b981', 'Rejected': '#ef4444', 'Closed': '#64748b', 'Open': '#64748b' };
   } else if (moduleKey === 'service') {
@@ -1837,9 +1838,7 @@ function buildTableStatusCards(moduleKey, data) {
 
   const icons = { 
     'Draft': 'edit_note',
-    'Issued': 'receipt_long',
     'Paid': 'task_alt',
-    'Void': 'block',
     'Not Due Yet': 'schedule',
     'Overdue': 'warning',
     'Submitted For Payment': 'send',
@@ -1928,15 +1927,21 @@ window.toggleMoreFilterOptions = function(btn, groupUniqueKey) {
 
 function buildDropdownFiltersHTML(moduleKey) {
   const mod = MODULES[moduleKey];
-  const allowedModules = ['employee', 'employee_active', 'payment', 'expense', 'invoice', 'my_request', 'my_approval', 'my_task', 'request', 'service', 'asset', 'mtr', 'account', 'my_company'];
+  const allowedModules = ['employee', 'employee_active', 'payment', 'expense', 'my_request', 'my_approval', 'my_task', 'request', 'service', 'asset', 'mtr', 'account', 'my_company', 'request_activity_log'];
   if (!allowedModules.includes(moduleKey) && !(mod && mod.groupBy)) {
     return '';
   }
-
   // For client-side filtered modules, use original unfiltered data so sidebar counts don't disappear when a filter is active
-  const serverFilteredModulesForBuild = ['employee', 'employee_active', 'payment', 'expense', 'invoice', 'request', 'service', 'asset', 'mtr', 'account'];
+  const serverFilteredModulesForBuild = ['employee', 'employee_active', 'payment', 'expense', 'request', 'service', 'asset', 'mtr', 'account', 'request_activity_log'];
   const isClientSideModule = !serverFilteredModulesForBuild.includes(moduleKey);
   const data = (isClientSideModule && originalClientData[moduleKey]) ? originalClientData[moduleKey] : (currentData || []);
+  
+  console.log('buildDropdownFiltersHTML:', moduleKey, {
+    currentFacetedSummary,
+    originalFacetedSummary: originalFacetedSummary[moduleKey],
+    dataLength: data.length
+  });
+
   const filters = activeDropdownFilters[moduleKey] || {};
   let filterGroups = [];
 
@@ -2168,47 +2173,6 @@ function buildDropdownFiltersHTML(moduleKey) {
     }
     filterGroups.push({ key: 'my_company', label: 'Company', values: companyCounts });
 
-  } else if (moduleKey === 'invoice') {
-    const buildInvoiceFacet = (facetKey, rowKey, fallbackValue) => {
-      const counts = {};
-      const originalFacet = originalFacetedSummary[moduleKey]?.[facetKey];
-      const currentFacet = currentFacetedSummary?.[facetKey];
-
-      if (originalFacet) {
-        for (const [key, value] of Object.entries(originalFacet)) {
-          counts[key === 'Unknown' ? fallbackValue : key] = value || 0;
-        }
-      }
-
-      if (currentFacet) {
-        for (const key of Object.keys(counts)) counts[key] = 0;
-        for (const [key, value] of Object.entries(currentFacet)) {
-          counts[key === 'Unknown' ? fallbackValue : key] = value || 0;
-        }
-      } else if (!originalFacet) {
-        data.forEach(row => {
-          const value = row[rowKey] || fallbackValue;
-          counts[value] = (counts[value] || 0) + 1;
-        });
-      }
-
-      return counts;
-    };
-
-    const statusCounts = {
-      Draft: 0,
-      Issued: 0,
-      Paid: 0,
-      Void: 0,
-      ...buildInvoiceFacet('invoice_status', 'invoice_status', 'Draft')
-    };
-    const typeCounts = buildInvoiceFacet('invoice_type', 'invoice_type', 'N/A');
-    const currencyCounts = buildInvoiceFacet('currency', 'currency', 'N/A');
-
-    filterGroups.push({ key: 'invoice_status', label: 'Invoice Status', values: statusCounts });
-    filterGroups.push({ key: 'invoice_type', label: 'Invoice Type', values: typeCounts });
-    filterGroups.push({ key: 'currency', label: 'Currency', values: currencyCounts });
-
   } else if (['my_request', 'my_approval', 'my_task', 'request'].includes(moduleKey)) {
     const statusCounts = {};
     
@@ -2247,7 +2211,7 @@ function buildDropdownFiltersHTML(moduleKey) {
        data.forEach(r => { const val = r.policy_name || resolveLookupValue(moduleKey, 'request_type', r.request_type) || 'N/A'; policyCounts[val] = (policyCounts[val] || 0) + 1; });
     }
     filterGroups.push({ key: 'policy_name', label: 'Policy / Type', values: policyCounts });
-  } else if (moduleKey === 'service' || moduleKey === 'asset' || moduleKey === 'mtr' || moduleKey === 'account' || moduleKey === 'my_company') {
+  } else if (moduleKey === 'service' || moduleKey === 'asset' || moduleKey === 'mtr' || moduleKey === 'account' || moduleKey === 'my_company' || moduleKey === 'request_activity_log') {
     if (moduleKey === 'service') {
       // 1. Fiscal Year
       const fyCounts = {};
@@ -2531,6 +2495,61 @@ function buildDropdownFiltersHTML(moduleKey) {
       const provinceCounts = {};
       data.forEach(r => { const val = r.province || 'N/A'; provinceCounts[val] = (provinceCounts[val] || 0) + 1; });
       filterGroups.push({ key: 'province', label: 'Province', values: provinceCounts });
+    } else if (moduleKey === 'request_activity_log') {
+      // 1. Table filter
+      const tableCounts = {};
+      if (originalFacetedSummary[moduleKey] && originalFacetedSummary[moduleKey].table_name) {
+         for (const k of Object.keys(originalFacetedSummary[moduleKey].table_name)) {
+            tableCounts[k] = originalFacetedSummary[moduleKey].table_name[k] || 0;
+         }
+      }
+      if (currentFacetedSummary && currentFacetedSummary.table_name) {
+         for (const k of Object.keys(tableCounts)) tableCounts[k] = 0;
+         for (const [k, v] of Object.entries(currentFacetedSummary.table_name)) tableCounts[k] = v;
+      } else {
+         data.forEach(r => { const val = r.table_name || 'N/A'; tableCounts[val] = (tableCounts[val] || 0) + 1; });
+      }
+      filterGroups.push({ key: 'table_name', label: 'Table', values: tableCounts });
+
+      // 2. Month filter
+      const monthCounts = {};
+      if (originalFacetedSummary[moduleKey] && originalFacetedSummary[moduleKey].month) {
+         for (const k of Object.keys(originalFacetedSummary[moduleKey].month)) {
+            monthCounts[k] = originalFacetedSummary[moduleKey].month[k] || 0;
+         }
+      }
+      if (currentFacetedSummary && currentFacetedSummary.month) {
+         for (const k of Object.keys(monthCounts)) monthCounts[k] = 0;
+         for (const [k, v] of Object.entries(currentFacetedSummary.month)) monthCounts[k] = v;
+      } else {
+         data.forEach(r => {
+           if (r.log_time) {
+             const m = String(new Date(r.log_time).getMonth() + 1).padStart(2, '0');
+             monthCounts[m] = (monthCounts[m] || 0) + 1;
+           }
+         });
+      }
+      filterGroups.push({ key: 'month', label: 'Month', values: monthCounts });
+
+      // 3. Year filter
+      const yearCounts = {};
+      if (originalFacetedSummary[moduleKey] && originalFacetedSummary[moduleKey].year) {
+         for (const k of Object.keys(originalFacetedSummary[moduleKey].year)) {
+            yearCounts[k] = originalFacetedSummary[moduleKey].year[k] || 0;
+         }
+      }
+      if (currentFacetedSummary && currentFacetedSummary.year) {
+         for (const k of Object.keys(yearCounts)) yearCounts[k] = 0;
+         for (const [k, v] of Object.entries(currentFacetedSummary.year)) yearCounts[k] = v;
+      } else {
+         data.forEach(r => {
+           if (r.log_time) {
+             const y = String(new Date(r.log_time).getFullYear());
+             yearCounts[y] = (yearCounts[y] || 0) + 1;
+           }
+         });
+      }
+      filterGroups.push({ key: 'year', label: 'Year', values: yearCounts });
     }
   } else if (['my_request', 'my_approval', 'my_task', 'my_team'].includes(moduleKey)) {
     // Compact report filters for the request workspaces.
@@ -2579,12 +2598,22 @@ function buildDropdownFiltersHTML(moduleKey) {
         <div class="dv-filter-group-title">${group.label}</div>
         ${first5.map(([val, count]) => {
           const isChecked = filters[group.key] instanceof Set && filters[group.key].has(val) ? 'checked' : '';
+          let displayVal = val;
+          if (group.key === 'month') {
+            const monthNames = {
+              en: { '01': 'Jan', '02': 'Feb', '03': 'Mar', '04': 'Apr', '05': 'May', '06': 'Jun', '07': 'Jul', '08': 'Aug', '09': 'Sep', '10': 'Oct', '11': 'Nov', '12': 'Dec' },
+              vi: { '01': 'Tháng 1', '02': 'Tháng 2', '03': 'Tháng 3', '04': 'Tháng 4', '05': 'Tháng 5', '06': 'Tháng 6', '07': 'Tháng 7', '08': 'Tháng 8', '09': 'Tháng 9', '10': 'Tháng 10', '11': 'Tháng 11', '12': 'Tháng 12' }
+            };
+            displayVal = monthNames[currentLang === 'vi' ? 'vi' : 'en'][val] || val;
+          } else if (group.key === 'table_name') {
+            displayVal = val ? (val.charAt(0).toUpperCase() + val.slice(1).replace(/_/g, ' ')) : '';
+          }
           return `
-            <label class="dv-filter-option" title="${escapeHTML(val)}">
+            <label class="dv-filter-option" title="${escapeHTML(displayVal)}">
               <input type="checkbox" data-module="${moduleKey}" data-filter-key="${group.key}" data-filter-value="${escapeHTML(val)}" ${isChecked}
                 onchange="toggleTableFilter('${moduleKey}', '${group.key}', '${val.replace(/'/g, "\\'")}', this.checked)" />
               <span class="dv-filter-checkbox"></span>
-              <span class="dv-filter-text" title="${escapeHTML(val)}">${escapeHTML(val)}</span>
+              <span class="dv-filter-text" title="${escapeHTML(displayVal)}">${escapeHTML(displayVal)}</span>
               <span class="dv-filter-count">${formatNumber(count)}</span>
             </label>
           `;
@@ -2594,12 +2623,22 @@ function buildDropdownFiltersHTML(moduleKey) {
           <div class="dv-filter-more-options" style="display: ${isExpanded ? 'block' : 'none'};">
             ${remaining.map(([val, count]) => {
               const isChecked = filters[group.key] instanceof Set && filters[group.key].has(val) ? 'checked' : '';
+              let displayVal = val;
+              if (group.key === 'month') {
+                const monthNames = {
+                  en: { '01': 'Jan', '02': 'Feb', '03': 'Mar', '04': 'Apr', '05': 'May', '06': 'Jun', '07': 'Jul', '08': 'Aug', '09': 'Sep', '10': 'Oct', '11': 'Nov', '12': 'Dec' },
+                  vi: { '01': 'Tháng 1', '02': 'Tháng 2', '03': 'Tháng 3', '04': 'Tháng 4', '05': 'Tháng 5', '06': 'Tháng 6', '07': 'Tháng 7', '08': 'Tháng 8', '09': 'Tháng 9', '10': 'Tháng 10', '11': 'Tháng 11', '12': 'Tháng 12' }
+                };
+                displayVal = monthNames[currentLang === 'vi' ? 'vi' : 'en'][val] || val;
+              } else if (group.key === 'table_name') {
+                displayVal = val ? (val.charAt(0).toUpperCase() + val.slice(1).replace(/_/g, ' ')) : '';
+              }
               return `
-                <label class="dv-filter-option" title="${escapeHTML(val)}">
+                <label class="dv-filter-option" title="${escapeHTML(displayVal)}">
                   <input type="checkbox" data-module="${moduleKey}" data-filter-key="${group.key}" data-filter-value="${escapeHTML(val)}" ${isChecked}
                     onchange="toggleTableFilter('${moduleKey}', '${group.key}', '${val.replace(/'/g, "\\'")}', this.checked)" />
                   <span class="dv-filter-checkbox"></span>
-                  <span class="dv-filter-text" title="${escapeHTML(val)}">${escapeHTML(val)}</span>
+                  <span class="dv-filter-text" title="${escapeHTML(displayVal)}">${escapeHTML(displayVal)}</span>
                   <span class="dv-filter-count">${formatNumber(count)}</span>
                 </label>
               `;
@@ -2610,6 +2649,7 @@ function buildDropdownFiltersHTML(moduleKey) {
       </div>
     `;
   }
+  console.log('buildDropdownFiltersHTML generated HTML:', html);
   return html;
 }
 
@@ -2633,7 +2673,7 @@ window.toggleTableFilter = function(moduleKey, filterKey, filterValue, checked) 
   moduleStates[moduleKey].page = 1;
   moduleStates[moduleKey].scrollTop = 0;
   
-  const serverFilteredModules = ['employee', 'employee_active', 'payment', 'expense', 'invoice', 'request', 'service', 'asset', 'mtr', 'account'];
+  const serverFilteredModules = ['employee', 'employee_active', 'payment', 'expense', 'request', 'service', 'asset', 'mtr', 'account', 'request_activity_log'];
   if (serverFilteredModules.includes(moduleKey)) {
       renderTableView(moduleKey, 1, false);
   } else {
@@ -2651,7 +2691,7 @@ window.clearTableFilters = function(moduleKey) {
   // Manually uncheck to avoid full DOM redraw which resets faceted counts
   document.querySelectorAll(`#view-${moduleKey} .dv-filter-option input[type="checkbox"]`).forEach(cb => cb.checked = false);
   
-  const serverFilteredModules = ['employee', 'employee_active', 'payment', 'expense', 'invoice', 'request', 'service', 'asset', 'mtr', 'account'];
+  const serverFilteredModules = ['employee', 'employee_active', 'payment', 'expense', 'request', 'service', 'asset', 'mtr', 'account', 'request_activity_log'];
   if (serverFilteredModules.includes(moduleKey)) {
       renderTableView(moduleKey, 1, false);
   } else {
@@ -2736,9 +2776,136 @@ btn.textContent = isCollapsed ? 'expand_more' : 'expand_less';
 };
 
 async function buildActionButtons(moduleKey) {
-  // Returns custom buttons if any
+  if (moduleKey === 'request_activity_log') {
+    return `
+      <button class="btn btn-custom-action" onclick="triggerDbBackup()" style="background: #10B981; color: white; border-color: #10B981; display: inline-flex; align-items: center; gap: 4px; padding: 6px 12px; border-radius: 6px; font-weight:600; font-size:12px;">
+        <span class="material-symbols-rounded" style="font-size:16px;">backup</span>
+        <span>Backup Database</span>
+      </button>
+      <button class="btn btn-outline btn-sm" onclick="showBackupManagementModal()" style="display: inline-flex; align-items: center; gap: 4px; padding: 6px 12px; border-radius: 6px; font-weight:600; font-size:12px; border:1px solid #E5E7EB; color:#374151; background:#FFFFFF;">
+        <span class="material-symbols-rounded" style="font-size:16px;">settings_backup_restore</span>
+        <span>Manage Snapshots</span>
+      </button>
+    `;
+  }
   return '';
 }
+
+window.triggerDbBackup = async function() {
+  try {
+    showToast('Creating database snapshot...', 'info');
+    const res = await apiPost('/backup/snapshot');
+    showToast(res.message || 'Backup created successfully.', 'success');
+  } catch (err) {
+    showToast(`Backup failed: ${err.message}`, 'error');
+  }
+};
+
+window.showBackupManagementModal = async function() {
+  try {
+    showToast('Loading snapshots...', 'info');
+    const res = await apiGet('/backup/snapshots');
+    const snapshots = res.snapshots || [];
+
+    const existingModal = document.getElementById('backup-management-modal');
+    if (existingModal) existingModal.remove();
+
+    const modalHTML = `
+      <div id="backup-management-modal" class="modal-overlay" style="position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(15, 23, 42, 0.6); backdrop-filter: blur(4px); display: flex; align-items: center; justify-content: center; z-index: 9999; opacity: 0; transition: opacity 0.2s ease;">
+        <div class="modal-container" style="background: #ffffff; border-radius: 12px; width: 100%; max-width: 600px; max-height: 85vh; display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04);">
+          <div class="modal-header" style="padding: 16px 24px; border-bottom: 1px solid #e2e8f0; display: flex; justify-content: space-between; align-items: center; background: #f8fafc;">
+            <div style="display: flex; align-items: center; gap: 8px;">
+              <span class="material-symbols-rounded" style="color: var(--accent); font-size: 22px;">settings_backup_restore</span>
+              <h3 style="margin: 0; font-size: 16px; font-weight: 600; color: #0f172a;">Database Snapshots</h3>
+            </div>
+            <button onclick="closeModal('backup-management-modal')" style="background: none; border: none; font-size: 20px; color: #94a3b8; cursor: pointer; display: flex; align-items: center; justify-content: center; transition: color 0.15s ease;">&times;</button>
+          </div>
+          <div class="modal-body" style="padding: 24px; overflow-y: auto; flex: 1;">
+            <div style="margin-bottom: 16px; font-size: 13px; color: #475569; line-height: 1.5;">
+              Select a previous snapshot database version to restore. 
+              <span style="color: #ef4444; font-weight: 600;">Warning: Restoring will overwrite the current database and discard any subsequent modifications.</span>
+            </div>
+            
+            ${snapshots.length === 0 ? `
+              <div style="text-align: center; padding: 32px; color: #94a3b8;">
+                <span class="material-symbols-rounded" style="font-size: 48px; margin-bottom: 8px;">cloud_off</span>
+                <div style="font-size: 14px; font-weight: 500;">No snapshots found</div>
+                <div style="font-size: 12px; margin-top: 4px;">Click "Backup Database" to create one.</div>
+              </div>
+            ` : `
+              <div style="display: flex; flex-direction: column; gap: 10px;">
+                ${snapshots.map(s => {
+                  const sizeMB = (s.sizeBytes / (1024 * 1024)).toFixed(2);
+                  const dateStr = new Date(s.createdAt).toLocaleString(currentLang === 'vi' ? 'vi-VN' : 'en-GB');
+                  return `
+                    <div style="display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; border: 1px solid #e2e8f0; border-radius: 8px; background: #f8fafc; transition: all 0.15s ease;">
+                      <div style="text-align:left;">
+                        <div style="font-size: 13px; font-weight: 600; color: #0f172a; word-break: break-all;">${s.filename}</div>
+                        <div style="font-size: 11px; color: #64748b; margin-top: 4px;">
+                          Created: <strong>${dateStr}</strong> | Size: <strong>${sizeMB} MB</strong>
+                        </div>
+                      </div>
+                      <button class="btn btn-sm" onclick="triggerSnapshotRestore('${s.filename}')" style="background: #ef4444; color: white; border: none; font-size: 11px; padding: 6px 12px; border-radius: 4px; font-weight: 600; cursor: pointer; transition: background 0.15s;">
+                        Restore
+                      </button>
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+            `}
+          </div>
+        </div>
+      </div>
+    `;
+
+    document.body.insertAdjacentHTML('beforeend', modalHTML);
+    setTimeout(() => {
+      const el = document.getElementById('backup-management-modal');
+      if (el) {
+        el.style.opacity = '1';
+        openModal('backup-management-modal');
+      }
+    }, 10);
+
+  } catch (err) {
+    showToast(`Failed to load snapshots: ${err.message}`, 'error');
+  }
+};
+
+window.triggerSnapshotRestore = async function(filename) {
+  const confirmMsg = currentLang === 'vi' 
+    ? `CẢNH BÁO CỰC KỲ QUAN TRỌNG: Bạn có chắc chắn muốn khôi phục cơ sở dữ liệu về phiên bản "${filename}" không? Hành động này sẽ ghi đè và làm mất toàn bộ dữ liệu mới phát sinh sau thời điểm backup!`
+    : `CRITICAL WARNING: Are you sure you want to restore the database to snapshot "${filename}"? This will overwrite the current database and delete all modifications made after this snapshot!`;
+
+  if (!confirm(confirmMsg)) return;
+
+  try {
+    closeModal('backup-management-modal');
+    showToast('Restoring database from snapshot...', 'info');
+    const res = await apiPost(`/backup/snapshot/${filename}/restore`);
+    showToast(res.message || 'Database restored successfully.', 'success');
+    setTimeout(() => window.location.reload(), 1500); // Reload application to fetch new database state
+  } catch (err) {
+    showToast(`Restore failed: ${err.message}`, 'error');
+  }
+};
+
+window.triggerRowRevert = async function(tableName, recordId, logId) {
+  const confirmMsg = currentLang === 'vi'
+    ? `Bạn có chắc chắn muốn khôi phục dòng dữ liệu này (Bảng: ${tableName}, ID: ${recordId}) về trạng thái tại Log ID: ${logId} không?`
+    : `Are you sure you want to revert this record (Table: ${tableName}, ID: ${recordId}) to the state at Log ID: ${logId}?`;
+
+  if (!confirm(confirmMsg)) return;
+
+  try {
+    showToast('Reverting record...', 'info');
+    const res = await apiPost('/backup/revert', { tableName, recordId, targetLogId: logId });
+    showToast(res.message || 'Record reverted successfully.', 'success');
+    loadModule(currentModule, false); // Reload table view
+  } catch (err) {
+    showToast(`Revert failed: ${err.message}`, 'error');
+  }
+};
 
 async function renderTableView(moduleKey, page = 1, skipFetch = false) {
   const mod = MODULES[moduleKey];
@@ -2833,7 +3000,7 @@ async function renderTableView(moduleKey, page = 1, skipFetch = false) {
          const tbody = document.getElementById(`tbody-${moduleKey}`);
          if (tbody && currentView === 'table' && currentModule === moduleKey) {
             applyAllFilters(moduleKey);
-            if (['employee', 'employee_active', 'payment', 'expense', 'request', 'account', 'mtr', 'asset', 'service', 'my_company', 'department'].includes(moduleKey)) {
+            if (['employee', 'employee_active', 'payment', 'expense', 'request', 'account', 'mtr', 'asset', 'service', 'my_company', 'department', 'request_activity_log'].includes(moduleKey)) {
               drawFilterSidebar(moduleKey);
             }
           }
@@ -2857,7 +3024,7 @@ async function renderTableView(moduleKey, page = 1, skipFetch = false) {
             }
         }
         // Cache original unfiltered data for client-side filtered modules (preserves filter sidebar counts)
-        const serverFilteredModules = ['employee', 'employee_active', 'payment', 'expense', 'invoice', 'request', 'service', 'asset', 'mtr', 'account'];
+        const serverFilteredModules = ['employee', 'employee_active', 'payment', 'expense', 'request', 'service', 'asset', 'mtr', 'account', 'request_activity_log'];
         if (!serverFilteredModules.includes(moduleKey) && filterParams === '') {
           originalClientData[moduleKey] = [...data];
         }
@@ -2882,12 +3049,12 @@ async function renderTableView(moduleKey, page = 1, skipFetch = false) {
         const isActive = pageNum === currentTablePage;
         if (totalPages > 5 && pageNum !== 1 && pageNum !== totalPages && Math.abs(pageNum - currentTablePage) > 1) {
           if (pageNum === 2 || pageNum === totalPages - 1) {
-          return `<span class="pagination-ellipsis">...</span>`;
+            return `<span style="color: #9CA3AF; padding: 0 4px;">...</span>`;
           }
           return '';
         }
         return `
-          <button class="btn pagination-page-btn ${isActive ? 'is-active' : ''}" onclick="changePage('${moduleKey}', ${pageNum})">${pageNum}</button>
+          <button class="btn" onclick="changePage('${moduleKey}', ${pageNum})" style="height: 36px !important; width: 36px !important; padding: 0 !important; display: inline-flex !important; align-items: center !important; justify-content: center !important; font-size: 13px !important; border: 1px solid ${isActive ? '#FF6A00' : '#E5E7EB'} !important; border-radius: 6px !important; background: ${isActive ? '#FFF1E8' : '#FFFFFF'} !important; color: ${isActive ? '#FF6A00' : '#374151'} !important; font-weight: ${isActive ? '600' : '500'} !important; cursor: pointer; transition: all 0.2s ease;">${pageNum}</button>
         `;
       }).join('');
     }
@@ -2901,9 +3068,9 @@ async function renderTableView(moduleKey, page = 1, skipFetch = false) {
           Showing <strong style="color: #111827;">${startRecord}-${endRecord}</strong> of <strong style="color: #111827;">${total}</strong> records
         </div>
         <div class="pagination-controls" style="display: flex; gap: 8px; align-items: center; height: 48px;">
-          <button class="btn pagination-nav-btn" onclick="changePage('${moduleKey}', ${currentTablePage - 1})" ${currentTablePage <= 1 ? 'disabled' : ''}>${t('table.prev', 'Prev')}</button>
+          <button class="btn" onclick="changePage('${moduleKey}', ${currentTablePage - 1})" ${currentTablePage <= 1 ? 'disabled' : ''} style="height: 36px !important; padding: 6px 12px !important; font-size: 13px !important; border: 1px solid #E5E7EB !important; border-radius: 6px !important; background: #FFFFFF !important; color: #374151 !important; font-weight: 500 !important; cursor: pointer; transition: all 0.2s ease;">${t('table.prev', 'Prev')}</button>
           ${pageButtonsHTML}
-          <button class="btn pagination-nav-btn" onclick="changePage('${moduleKey}', ${currentTablePage + 1})" ${currentTablePage >= totalPages ? 'disabled' : ''}>${t('table.next', 'Next')}</button>
+          <button class="btn" onclick="changePage('${moduleKey}', ${currentTablePage + 1})" ${currentTablePage >= totalPages ? 'disabled' : ''} style="height: 36px !important; padding: 6px 12px !important; font-size: 13px !important; border: 1px solid #E5E7EB !important; border-radius: 6px !important; background: #FFFFFF !important; color: #374151 !important; font-weight: 500 !important; cursor: pointer; transition: all 0.2s ease;">${t('table.next', 'Next')}</button>
         </div>
       </div>
     ` : '';
@@ -2912,8 +3079,7 @@ async function renderTableView(moduleKey, page = 1, skipFetch = false) {
     document.getElementById('topbar-actions-custom').innerHTML = '';
 
     const dropdownFiltersHTML = buildDropdownFiltersHTML(moduleKey);
-    const isSidebarModule = (moduleKey === 'employee' || moduleKey === 'employee_active' || moduleKey === 'payment' || moduleKey === 'expense' || moduleKey === 'invoice' || moduleKey === 'request' || moduleKey === 'service' || moduleKey === 'asset' || moduleKey === 'mtr' || moduleKey === 'account' || moduleKey === 'my_company' || !!(mod && mod.groupBy));
-    const financeListModules = new Set(['payment', 'expense', 'invoice', 'account']);
+    const isSidebarModule = (moduleKey === 'employee' || moduleKey === 'employee_active' || moduleKey === 'payment' || moduleKey === 'expense' || moduleKey === 'request' || moduleKey === 'service' || moduleKey === 'asset' || moduleKey === 'mtr' || moduleKey === 'account' || moduleKey === 'my_company' || moduleKey === 'request_activity_log' || !!(mod && mod.groupBy));
 
     const actionsHTML = `
       ${await buildActionButtons(moduleKey)}
@@ -2922,11 +3088,12 @@ async function renderTableView(moduleKey, page = 1, skipFetch = false) {
       ` : ''}
       ${isSidebarModule ? `<button class="btn table-filter-sidebar-toggle" id="table-filter-sidebar-toggle-${moduleKey}" type="button" aria-expanded="${!window.tableFilterSidebarHidden[moduleKey]}" onclick="toggleTableFilterSidebar('${moduleKey}')"><span class="material-symbols-rounded">filter_list</span><span class="table-filter-sidebar-toggle-label">${window.tableFilterSidebarHidden[moduleKey] ? 'Hiện filter' : 'Ẩn filter'}</span></button>` : ''}
       ${moduleKey === 'my_request' && dropdownFiltersHTML ? `<button class="btn btn-outline btn-sm table-filter-toggle" id="table-filter-toggle-${moduleKey}" type="button" aria-expanded="${window.tableFilterPanelOpen[moduleKey] ? 'true' : 'false'}" onclick="toggleTableFilterPanel('${moduleKey}')"><span class="material-symbols-rounded" style="font-size:16px;">filter_list</span><span class="filter-toggle-label">${window.tableFilterPanelOpen[moduleKey] ? 'Ẩn filter' : 'Hiện filter'}</span></button>` : ''}
-      ${!financeListModules.has(moduleKey) && isActionAllowed(moduleKey, 'add') ? `<button class="btn btn-custom-action" onclick="openAddModal('${moduleKey}')"><span class="material-symbols-rounded">add</span><span>${t('table.add', 'Add')}</span></button>` : ''}
-      <button class="btn btn-outline btn-sm" onclick="exportToCSV('${moduleKey}')"><span class="material-symbols-rounded">upload</span><span>${t('table.export', 'Export')}</span></button>
+      ${isActionAllowed(moduleKey, 'add') ? `<button class="btn btn-custom-action" onclick="openAddModal('${moduleKey}')"><span class="material-symbols-rounded">add</span><span>${t('table.add', 'Add')}</span></button>` : ''}
+      <button class="btn btn-outline btn-sm" onclick="exportToCSV('${moduleKey}')"><span class="material-symbols-rounded" style="font-size:14px;">upload</span> ${t('table.export', 'Export')}</button>
     `;
 
     const statusCardsHTML = buildTableStatusCards(moduleKey, data);
+
 
     if (isSidebarModule) {
       content.innerHTML = `
@@ -3068,7 +3235,7 @@ window.changePage = function(moduleKey, page) {
   if (moduleStates[moduleKey]) moduleStates[moduleKey].scrollTop = 0;
   
   const dropdownFilters = activeDropdownFilters[moduleKey] || {};
-  const serverFilteredModules = ['employee', 'employee_active', 'payment', 'expense', 'invoice', 'request', 'service', 'asset', 'mtr', 'account'];
+  const serverFilteredModules = ['employee', 'employee_active', 'payment', 'expense', 'request', 'service', 'asset', 'mtr', 'account', 'request_activity_log'];
   const isGlobalFetch = !serverFilteredModules.includes(moduleKey) && Object.keys(dropdownFilters).length > 0;
   
   if (isGlobalFetch && currentData && currentData.length > 50) {
@@ -3205,40 +3372,32 @@ function buildSingleRowHTML(moduleKey, row, parentGroupId = '', visibleCols = nu
     if (col.key === 'log_time') {
       val = formatDateTime(val);
     }
+    if (col.key === 'table_name') {
+      val = val ? (val.charAt(0).toUpperCase() + val.slice(1).replace(/_/g, ' ')) : '';
+    }
     if (col.key === 'changes') {
       let formattedChanges = '';
       try {
         const changesObj = typeof val === 'string' ? JSON.parse(val) : val;
         if (changesObj && typeof changesObj === 'object') {
-          formattedChanges = Object.entries(changesObj)
-            .map(([field, fieldVal]) => {
-              let valHtml = '';
-              if (fieldVal && typeof fieldVal === 'object' && 'old' in fieldVal && 'new' in fieldVal) {
-                const oldVal = fieldVal.old === null || fieldVal.old === undefined ? 'null' : String(fieldVal.old);
-                const newVal = fieldVal.new === null || fieldVal.new === undefined ? 'null' : String(fieldVal.new);
-                if (fieldVal.old === null || fieldVal.old === undefined) {
-                  valHtml = `<span style="color:var(--accent); font-weight:500;">${escapeHTML(newVal)}</span>`;
-                } else {
-                  valHtml = `<span style="text-decoration: line-through; color:var(--text-muted); opacity:0.7;">${escapeHTML(oldVal)}</span> ➔ <span style="color:var(--accent); font-weight:500;">${escapeHTML(newVal)}</span>`;
-                }
-              } else {
-                valHtml = escapeHTML(typeof fieldVal === 'object' ? JSON.stringify(fieldVal) : String(fieldVal));
-              }
-              return `<div style="margin-bottom: 2px;"><strong>${escapeHTML(field)}</strong>: ${valHtml}</div>`;
-            })
-            .join('');
+          const keys = Object.keys(changesObj).filter(k => k !== 'log' && k !== 'updated_date');
+          if (keys.length > 0) {
+            formattedChanges = `<span style="color:var(--text-secondary); opacity:0.8; font-weight: 500;">Changed: ${keys.join(', ')}</span>`;
+          } else {
+            formattedChanges = `<span style="color:var(--text-muted); font-style:italic;">No field changes</span>`;
+          }
         } else {
           formattedChanges = escapeHTML(String(val));
         }
       } catch (e) {
         formattedChanges = escapeHTML(String(val));
       }
-      return `<td class="col-${col.key}" data-label="${escapeHTML(col.label)}" style="font-size:10px; line-height:1.4; min-width:250px; white-space:normal; vertical-align:top;">${formattedChanges}</td>`;
+      return `<td class="col-${col.key}" data-label="${escapeHTML(col.label)}" style="font-size:11px; line-height:1.4; vertical-align:middle; white-space:nowrap; max-width:250px; overflow:hidden; text-overflow:ellipsis;" title="${escapeHTML(formattedChanges.replace(/<[^>]*>/g, ''))}">${formattedChanges}</td>`;
     }
 
     if (k === 'log' || k === 'logs' || l === 'log' || l === 'logs') {
       const formattedLog = formatLogEntry(val);
-      return `<td class="col-${col.key}" data-label="${escapeHTML(col.label)}" style="font-size:10px; line-height:1.5; min-width:300px; white-space:normal; vertical-align:top;">${formattedLog}</td>`;
+      return `<td class="col-${col.key}" data-label="${escapeHTML(col.label)}" style="font-size:10px; line-height:1.5; max-width:250px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; vertical-align:middle;" title="${escapeHTML(formattedLog)}">${formattedLog}</td>`;
     }
 
     if (k.endsWith('_date') || l.includes('date') || (typeof val === 'string' && val.match(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/))) {
@@ -3325,13 +3484,17 @@ function buildSingleRowHTML(moduleKey, row, parentGroupId = '', visibleCols = nu
     </td>
   ` : '';
 
-  const clickHash = moduleKey === 'request_activity_log' ? `request/${row.request_id}` : `${moduleKey}/${pkVal}`;
+  const clickHash = `${moduleKey}/${pkVal}`;
   const isDeleted = !!row.deleted_at;
   return `
     <tr data-search="${searchTerms.replace(/"/g, '&quot;')}" class="${parentClass} item-row ${statusClass} ${isDeleted ? 'soft-deleted-row' : ''}" data-parent-id="${parentGroupId}" onclick="window.location.hash = '${clickHash}'" style="cursor:pointer">
       ${checkboxHTML}
       ${mod.hasRowActions ? `
-      <td data-label="" class="row-actions" style="width:50px; text-align:center;" onclick="event.stopPropagation()"><!-- Actions go here --></td>` : ''}
+      <td data-label="" class="row-actions" style="width:70px; text-align:center;" onclick="event.stopPropagation()">
+        ${moduleKey === 'request_activity_log' ? `
+          <button class="btn btn-sm" onclick="triggerRowRevert('${row.table_name}', '${row.request_id}', ${row.id})" style="background:#ea580c; color:white; border:none; padding:4px 8px; border-radius:4px; font-size:10px; font-weight:600; cursor:pointer;" title="Revert to this version">Revert</button>
+        ` : ''}
+      </td>` : ''}
       ${cells}
     </tr>
   `;
@@ -3344,33 +3507,7 @@ const debouncedFilterTable = debounce((moduleKey, query) => {
   applyAllFilters(moduleKey);
 }, 250);
 
-const debouncedInvoiceServerSearch = debounce(async (query) => {
-  const activeElement = document.activeElement;
-  const shouldRestoreFocus = !!activeElement?.closest?.('#view-invoice .dv-search-header');
-  if (!moduleStates.invoice) moduleStates.invoice = {};
-  moduleStates.invoice.search = query;
-  moduleStates.invoice.serverSearch = query.trim();
-  moduleStates.invoice.page = 1;
-  await renderTableView('invoice', 1, false);
-
-  if (shouldRestoreFocus) {
-    const searchInput = document.querySelector('#view-invoice .dv-search-header .search-input');
-    if (searchInput) {
-      searchInput.focus();
-      const caretPosition = searchInput.value.length;
-      searchInput.setSelectionRange(caretPosition, caretPosition);
-    }
-  }
-}, 300);
-
 function filterTable(moduleKey, query) {
-  if (moduleKey === 'invoice') {
-    currentSearch = query.toLowerCase();
-    if (!moduleStates.invoice) moduleStates.invoice = {};
-    moduleStates.invoice.search = query;
-    debouncedInvoiceServerSearch(query);
-    return;
-  }
   debouncedFilterTable(moduleKey, query);
 }
 
@@ -3394,7 +3531,7 @@ function applyAllFilters(moduleKey) {
   const countEl = document.getElementById(`count-${moduleKey}`);
   if (!tbody) return;
 
-  const serverFilteredModules = ['employee', 'employee_active', 'payment', 'expense', 'invoice', 'request', 'service', 'asset', 'mtr', 'account'];
+  const serverFilteredModules = ['employee', 'employee_active', 'payment', 'expense', 'request', 'service', 'asset', 'mtr', 'account', 'request_activity_log'];
   const mod = MODULES[moduleKey];
   const colFilters = activeColumnFilters[moduleKey] || {};
   const dropdownFilters = activeDropdownFilters[moduleKey] || {};
@@ -3557,19 +3694,19 @@ function applyAllFilters(moduleKey) {
            const isActive = pageNum === renderPage;
            if (totalPages > 5 && pageNum !== 1 && pageNum !== totalPages && Math.abs(pageNum - renderPage) > 1) {
              if (pageNum === 2 || pageNum === totalPages - 1) {
-               return `<span class="pagination-ellipsis">...</span>`;
+               return `<span style="color: #9CA3AF; padding: 0 4px;">...</span>`;
              }
              return '';
            }
            return `
-             <button class="btn pagination-page-btn ${isActive ? 'is-active' : ''}" onclick="changePage('${moduleKey}', ${pageNum})">${pageNum}</button>
+             <button class="btn" onclick="changePage('${moduleKey}', ${pageNum})" style="height: 36px !important; width: 36px !important; padding: 0 !important; display: inline-flex !important; align-items: center !important; justify-content: center !important; font-size: 13px !important; border: 1px solid ${isActive ? '#FF6A00' : '#E5E7EB'} !important; border-radius: 6px !important; background: ${isActive ? '#FFF1E8' : '#FFFFFF'} !important; color: ${isActive ? '#FF6A00' : '#374151'} !important; font-weight: ${isActive ? '600' : '500'} !important; cursor: pointer; transition: all 0.2s ease;">${pageNum}</button>
            `;
          }).join('');
 
          pagControlsEl.innerHTML = `
-           <button class="btn pagination-nav-btn" onclick="changePage('${moduleKey}', ${renderPage - 1})" ${renderPage <= 1 ? 'disabled' : ''}>${t('table.prev', 'Prev')}</button>
+           <button class="btn" onclick="changePage('${moduleKey}', ${renderPage - 1})" ${renderPage <= 1 ? 'disabled' : ''} style="height: 36px !important; padding: 6px 12px !important; font-size: 13px !important; border: 1px solid #E5E7EB !important; border-radius: 6px !important; background: #FFFFFF !important; color: #374151 !important; font-weight: 500 !important; cursor: pointer; transition: all 0.2s ease;">${t('table.prev', 'Prev')}</button>
            ${pageButtonsHTML}
-           <button class="btn pagination-nav-btn" onclick="changePage('${moduleKey}', ${renderPage + 1})" ${renderPage >= totalPages ? 'disabled' : ''}>${t('table.next', 'Next')}</button>
+           <button class="btn" onclick="changePage('${moduleKey}', ${renderPage + 1})" ${renderPage >= totalPages ? 'disabled' : ''} style="height: 36px !important; padding: 6px 12px !important; font-size: 13px !important; border: 1px solid #E5E7EB !important; border-radius: 6px !important; background: #FFFFFF !important; color: #374151 !important; font-weight: 500 !important; cursor: pointer; transition: all 0.2s ease;">${t('table.next', 'Next')}</button>
          `;
          pagControlsEl.style.display = 'flex';
          pagControlsEl.style.alignItems = 'center';
@@ -3921,20 +4058,11 @@ async function openDetailInternal(moduleKey, pkVal, force = false, silent = fals
           actHTML = actions.map(act => {
             let btnClass = 'btn btn-custom-action';
             const actionColor = (act.color || '').toLowerCase();
-            const actionName = [act.action_id, act.label, act.display_name, act.name]
-              .filter(Boolean)
-              .join(' ')
-              .toLowerCase();
             if (actionColor.includes('red')) {
               btnClass += ' btn-custom-action-danger';
             } else if (actionColor.includes('green')) {
               btnClass += ' btn-custom-action-success';
             }
-            if (actionName.includes('withdraw')) btnClass += ' btn-custom-action-withdraw';
-            if (actionName.includes('edit')) btnClass += ' btn-custom-action-edit';
-            if (actionName.includes('submit')) btnClass += ' btn-custom-action-submit';
-            if (actionName.includes('restore')) btnClass += ' btn-custom-action-success';
-            if (actionName.includes('delete') || actionName.includes('reject')) btnClass += ' btn-custom-action-danger';
             const actionIdKey = act.action_id || act.id;
             const translatedLabel = (typeof t === 'function') ? t('action.' + actionIdKey, act.label || act.display_name || act.name) : (act.label || act.display_name || act.name);
             return `
@@ -4438,8 +4566,8 @@ function showPaymentPaidModal(mtrOptions, currentRecord, isChangeMtr = false) {
           </div>
         </div>
         <div style="display:flex;gap:8px;justify-content:flex-end;border-top:1px solid #E5E7EB;padding-top:16px;">
-          <button id="ppm-cancel" class="btn btn-secondary">Cancel</button>
-          <button id="ppm-confirm" class="btn btn-success" ${mtrOptions.length === 0 ? 'disabled' : ''}>${confirmText}</button>
+          <button id="ppm-cancel" style="padding:8px 18px;border:1px solid #D1D5DB;background:#fff;color:#374151;border-radius:6px;font-size:13px;font-weight:600;cursor:pointer;font-family:inherit;">Cancel</button>
+          <button id="ppm-confirm" style="padding:8px 18px;background:var(--accent-green,#10B981);color:#fff;border:none;border-radius:6px;font-size:13px;font-weight:600;cursor:pointer;font-family:inherit;" ${mtrOptions.length === 0 ? 'disabled style="opacity:0.5;cursor:not-allowed;"' : ''}>${confirmText}</button>
         </div>
       </div>
     `;
@@ -4805,6 +4933,9 @@ function buildDetailViewHTML(moduleKey, record) {
       } else if (activeViewName === 'account') {
         statusVal = record.account_status || 'Open';
         label = 'Account Status';
+      } else if (activeViewName === 'request_activity_log') {
+        statusVal = record.action || 'Logged';
+        label = 'Action';
       }
       statusGridHTML = `
         <div style="display: flex; justify-content: space-between; align-items: stretch; gap: 8px; width: 100%; border: 1px solid #E5E7EB; border-radius: 8px; padding: 12px 16px; background: #F8FAFC;">
@@ -4939,8 +5070,8 @@ function buildDetailViewHTML(moduleKey, record) {
                 if (isDeleted) {
                   if (isSuperAdmin) {
                     return `
-                      <button class="btn btn-custom-action btn-custom-action-success" onclick="restoreRecord('${moduleKey}', '${pkVal}')">
-                        <span class="material-symbols-rounded">settings_backup_restore</span> Restore
+                      <button class="btn btn-custom-action btn-custom-action-success" onclick="restoreRecord('${moduleKey}', '${pkVal}')" style="background: #ECFDF5; border: 1px solid #A7F3D0; color: #059669; font-size: 12px; font-weight: 600; padding: 6px 12px; border-radius: 6px; cursor: pointer; display: inline-flex; align-items: center; gap: 4px;">
+                        <span class="material-symbols-rounded" style="font-size: 16px; color: #059669;">settings_backup_restore</span> Restore
                       </button>
                     `;
                   }
@@ -4950,8 +5081,8 @@ function buildDetailViewHTML(moduleKey, record) {
                 let editBtn = '';
                 if (canEdit && isActionAllowed(`${activeViewName}`, 'edit')) {
                   editBtn = `
-                    <button class="btn btn-custom-action btn-custom-action-edit" onclick="openEditModal('${moduleKey}', '${pkVal}')">
-                      <span class="material-symbols-rounded">edit</span> ${t('detail.edit', 'Edit')}
+                    <button class="btn btn-custom-action" onclick="openEditModal('${moduleKey}', '${pkVal}')" style="background: #FFFFFF; border: 1px solid #E5E7EB; color: #334155; font-size: 12px; font-weight: 600; padding: 6px 12px; border-radius: 6px; cursor: pointer; display: inline-flex; align-items: center; gap: 4px;">
+                      <span class="material-symbols-rounded" style="font-size: 16px;">edit</span> ${t('detail.edit', 'Edit')}
                     </button>
                   `;
                 }
@@ -4962,8 +5093,8 @@ function buildDetailViewHTML(moduleKey, record) {
 
                 if (shouldShowDelete) {
                   deleteBtn = `
-                    <button class="btn btn-custom-action btn-custom-action-danger" onclick="confirmDelete('${moduleKey}', '${pkVal}', '${displayName.replace(/'/g, "\\'")}' )">
-                      <span class="material-symbols-rounded">delete</span> Delete
+                    <button class="btn btn-custom-action btn-custom-action-danger" onclick="confirmDelete('${moduleKey}', '${pkVal}', '${displayName.replace(/'/g, "\\'")}' )" style="background: #FEF2F2; border: 1px solid #FCA5A5; color: #DC2626; font-size: 12px; font-weight: 600; padding: 6px 12px; border-radius: 6px; cursor: pointer; display: inline-flex; align-items: center; gap: 4px;">
+                      <span class="material-symbols-rounded" style="font-size: 16px; color: #DC2626;">delete</span> Delete
                     </button>
                   `;
                 }
@@ -5100,6 +5231,35 @@ function buildDetailViewHTML(moduleKey, record) {
           const fileName = val.split('/').pop() || 'Download File';
           valHTML = `<a href="${escapeHTML(val)}" target="_blank" style="display:inline-flex; align-items:center; gap:6px; color:#2563EB; font-weight:600; text-decoration:none;"><span class="material-symbols-rounded" style="font-size:16px;">download</span> ${escapeHTML(fileName)}</a>`;
         }
+      } else if (row.key === 'changes') {
+        let formattedChanges = '';
+        try {
+          const changesObj = typeof val === 'string' ? JSON.parse(val) : val;
+          if (changesObj && typeof changesObj === 'object') {
+            formattedChanges = Object.entries(changesObj)
+              .map(([field, fieldVal]) => {
+                let valHtml = '';
+                if (fieldVal && typeof fieldVal === 'object' && 'old' in fieldVal && 'new' in fieldVal) {
+                  const oldVal = fieldVal.old === null || fieldVal.old === undefined ? 'null' : String(fieldVal.old);
+                  const newVal = fieldVal.new === null || fieldVal.new === undefined ? 'null' : String(fieldVal.new);
+                  if (fieldVal.old === null || fieldVal.old === undefined) {
+                    valHtml = `<span style="color:var(--accent); font-weight:500;">${escapeHTML(newVal)}</span>`;
+                  } else {
+                    valHtml = `<span style="text-decoration: line-through; color:var(--text-muted); opacity:0.7;">${escapeHTML(oldVal)}</span> ➔ <span style="color:var(--accent); font-weight:500;">${escapeHTML(newVal)}</span>`;
+                  }
+                } else {
+                  valHtml = escapeHTML(typeof fieldVal === 'object' ? JSON.stringify(fieldVal) : String(fieldVal));
+                }
+                return `<div style="margin-bottom: 2px;"><strong>${escapeHTML(field)}</strong>: ${valHtml}</div>`;
+              })
+              .join('');
+          } else {
+            formattedChanges = escapeHTML(String(val));
+          }
+        } catch (e) {
+          formattedChanges = escapeHTML(String(val));
+        }
+        valHTML = `<div style="font-size:12px; line-height:1.4; white-space:normal; width:100%;">${formattedChanges || '<span style="color: #94A3B8; font-style: italic;">No changes</span>'}</div>`;
       } else if (typeof val === 'object') {
         valHTML = `<pre style="font-size:11px; white-space:pre-wrap; margin:0; background:#F8FAFC; padding:8px; border-radius:6px; border:1px solid #E2E8F0; width:100%;">${escapeHTML(JSON.stringify(val, null, 2))}</pre>`;
       } else if (typeof val === 'string' && val.trim().toLowerCase().includes('data:image') && val.trim().toLowerCase().includes('base64')) {
@@ -5437,7 +5597,7 @@ function buildDetailViewHTML(moduleKey, record) {
                <span id="child-sum-${childKey}" style="font-size:13px; color:#64748B; font-weight:400;"></span>
                <div style="display:flex; gap:6px; align-items:center;">
                  ${isChildTableActionAllowed(childKey, 'add', moduleKey) ? `
-                   <button class="btn btn-primary btn-sm" onclick="openAddModal('${childKey}', JSON.parse(decodeURI('${initialDataStr}')))"><span class="material-symbols-rounded">add</span> Add</button>
+                   <button style="background:#F97316; border:none; color:#fff; font-weight:600; font-size:12px; padding:6px 14px; border-radius:6px; cursor:pointer; display:inline-flex; align-items:center; gap:4px; transition:background 0.2s;" onmouseover="this.style.background='#EA580C'" onmouseout="this.style.background='#F97316'" onclick="openAddModal('${childKey}', JSON.parse(decodeURI('${initialDataStr}')))"><span class="material-symbols-rounded" style="font-size:15px;">add</span> Add</button>
                  ` : ''}
                </div>
             </div>` : `<span id="child-sum-${childKey}" style="display:none;"></span>`}
@@ -6570,8 +6730,8 @@ async function loadChildTable(childKey, parentKey, parentPkVal) {
                     </div>
                   </div>
                   <div style="display:flex; gap:4px; margin-top:2px;">
-                    <button class="btn-icon" onclick="window.replyToComment(this, '${cmt.comment_by || authorName}', '${cmt.comment_id}', '${parentKey}', '${parentPkVal}')" title="${t('btn.reply', 'Reply')}"><span class="material-symbols-rounded">reply</span></button>
-                    ${(authUser.email === cmt.comment_by) ? `<button class="btn-icon btn-icon-danger" onclick="confirmDelete('${childKey}', '${cmt.comment_id}', t('msg.this_comment', 'this comment'))" title="${t('btn.delete', 'Delete')}"><span class="material-symbols-rounded">delete</span></button>` : ''}
+                    <button style="padding:3px 6px; border:none; background:transparent; cursor:pointer; color:#9CA3AF; border-radius:4px; transition:color 0.2s;" onmouseover="this.style.color='#6B7280'" onmouseout="this.style.color='#9CA3AF'" onclick="window.replyToComment(this, '${cmt.comment_by || authorName}', '${cmt.comment_id}', '${parentKey}', '${parentPkVal}')" title="${t('btn.reply', 'Reply')}"><span class="material-symbols-rounded" style="font-size:16px;">reply</span></button>
+                    ${(authUser.email === cmt.comment_by) ? `<button style="padding:3px 6px; border:none; background:transparent; cursor:pointer; color:#9CA3AF; border-radius:4px; transition:color 0.2s;" onmouseover="this.style.color='#EF4444'" onmouseout="this.style.color='#9CA3AF'" onclick="confirmDelete('${childKey}', '${cmt.comment_id}', t('msg.this_comment', 'this comment'))" title="${t('btn.delete', 'Delete')}"><span class="material-symbols-rounded" style="font-size:16px;">delete</span></button>` : ''}
                   </div>
                 </div>
                 ${toTags}
@@ -6610,12 +6770,12 @@ async function loadChildTable(childKey, parentKey, parentPkVal) {
            <div style="display:flex; gap:8px; align-items:center; justify-content:space-between; flex-wrap:wrap;">
               <div style="display:flex; gap:8px; align-items:center;">
                  <input type="file" id="inline-comment-file" style="display:none;" onchange="window.handleInlineFileChange(this)">
-                 <button class="btn btn-secondary" onclick="this.closest('.inline-comment-box').querySelector('#inline-comment-file').click()"><span class="material-symbols-rounded">attach_file</span>${t('btn.attach_file', 'Attach File')}</button>
+                 <button onclick="this.closest('.inline-comment-box').querySelector('#inline-comment-file').click()" style="display:inline-flex; align-items:center; gap:5px; padding:8px 16px; height:40px; border:1px solid #E5E7EB; border-radius:8px; background:#FFFFFF; color:#475569; font-size:13px; font-weight:500; cursor:pointer; font-family:inherit; transition:all 0.2s; white-space:nowrap; box-sizing:border-box;" onmouseover="this.style.borderColor='#F97316'; this.style.color='#F97316';" onmouseout="this.style.borderColor='#E5E7EB'; this.style.color='#475569';"><span class="material-symbols-rounded" style="font-size:15px;">attach_file</span>${t('btn.attach_file', 'Attach File')}</button>
                  <input type="hidden" id="inline-comment-file-b64">
                  <span id="inline-file-name" style="font-size:11px; color:#9CA3AF; max-width:100px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;"></span>
-                 <button class="btn btn-secondary" onclick="const r=this.closest('.inline-comment-box').querySelector('#inline-link-row'); r.style.display = r.style.display==='none'?'flex':'none';"><span class="material-symbols-rounded">link</span>Attached Link</button>
+                 <button onclick="const r=this.closest('.inline-comment-box').querySelector('#inline-link-row'); r.style.display = r.style.display==='none'?'flex':'none';" style="display:inline-flex; align-items:center; gap:5px; padding:8px 16px; height:40px; border:1px solid #E5E7EB; border-radius:8px; background:#FFFFFF; color:#475569; font-size:13px; font-weight:500; cursor:pointer; font-family:inherit; transition:all 0.2s; white-space:nowrap; box-sizing:border-box;" onmouseover="this.style.borderColor='#F97316'; this.style.color='#F97316';" onmouseout="this.style.borderColor='#E5E7EB'; this.style.color='#475569';"><span class="material-symbols-rounded" style="font-size:15px;">link</span>Attached Link</button>
               </div>
-              <button class="btn btn-primary" onclick="window.submitInlineComment(this, '${parentKey}', '${parentPkVal}', '${childKey}')">${typeof t === 'function' ? t('btn.send', 'Send') : 'Send'} <span class="material-symbols-rounded">send</span></button>
+              <button onclick="window.submitInlineComment(this, '${parentKey}', '${parentPkVal}', '${childKey}')" style="display:inline-flex; align-items:center; gap:6px; padding:8px 20px; height:40px; border:none; border-radius:8px; background:#F97316; color:#FFFFFF; font-size:14px; font-weight:600; cursor:pointer; font-family:inherit; transition:background 0.2s; flex-shrink:0; box-sizing:border-box;" onmouseover="this.style.background='#EA580C'" onmouseout="this.style.background='#F97316'">${typeof t === 'function' ? t('btn.send', 'Send') : 'Send'} <span class="material-symbols-rounded" style="font-size:15px;">send</span></button>
            </div>
            <!-- Link input row (hidden by default) -->
            <div id="inline-link-row" style="display:none; align-items:center; gap:8px;">
@@ -8588,7 +8748,7 @@ window.showCustomConfirm = function(title, message, confirmText = 'Confirm', onC
             <div id="custom-confirm-message" class="confirm-message" style="margin-bottom:24px; color:var(--text-secondary); font-size:13px; white-space:pre-wrap;"></div>
             <div class="modal-actions" style="justify-content: center;">
               <button class="btn btn-secondary" id="custom-confirm-cancel-btn">Cancel</button>
-              <button class="btn btn-danger" id="custom-confirm-btn"></button>
+              <button class="btn btn-primary" id="custom-confirm-btn" style="background:var(--accent-red);"></button>
             </div>
           </div>
         </div>
@@ -10016,7 +10176,7 @@ function renderDashboardView(viewKey, data) {
         <div class="table-actions-wrapper" id="table-actions-${viewKey}" style="display:flex; gap:8px; align-items:center;">
           <button class="btn dashboard-filter-toggle" id="dashboard-filter-toggle-${viewKey}" type="button" aria-expanded="${!window.dashboardFilterSidebarHidden[viewKey]}" onclick="toggleDashboardFilterSidebar('${viewKey}')"><span class="material-symbols-rounded">filter_list</span><span class="dashboard-filter-toggle-label">${window.dashboardFilterSidebarHidden[viewKey] ? 'Hiện filter' : 'Ẩn filter'}</span></button>
           ${isActionAllowed(viewKey, 'add') ? 
-            `<button class="btn btn-primary" onclick="openAddModal('request')"><span class="material-symbols-rounded">add</span><span>Add</span></button>` : ''
+            `<button class="btn" onclick="openAddModal('request')" style="background:#FF6A00 !important; color:#ffffff !important; border:none !important; border-radius:8px !important; padding:8px 24px !important; font-weight:600 !important; font-size:13px !important; height:40px !important; display:inline-flex !important; align-items:center !important; justify-content:center !important; box-shadow: 0 4px 12px rgba(255, 106, 0, 0.15) !important; transition: all 0.2s ease !important;" onmouseover="this.style.background='#ea580c !important'" onmouseout="this.style.background='#FF6A00 !important'">+ Add</button>` : ''
           }
         </div>
       </div>
@@ -10445,15 +10605,11 @@ function applyDashboardFilters(viewKey) {
   const filteredData = dashboardData.filter(r => {
     // Apply local search filter
     if (searchQuery) {
-      const searchableText = (value) => {
-        if (Array.isArray(value)) return value.join(' ').toLowerCase();
-        return String(value || '').toLowerCase();
-      };
-      const requestId = searchableText(r.request_id);
-      const policyName = searchableText(r.policy_name);
-      const requester = searchableText(r.requester);
-      const srOwner = searchableText(r.sr_owner);
-      const description = searchableText(r.description);
+      const requestId = (r.request_id || '').toLowerCase();
+      const policyName = (r.policy_name || '').toLowerCase();
+      const requester = (r.requester || '').toLowerCase();
+      const srOwner = (r.sr_owner || '').toLowerCase();
+      const description = (r.description || '').toLowerCase();
       const requesterName = r._cache?.requesterName || '';
       const srOwnerName = r._cache?.srOwnerNameLc || '';
 
@@ -10557,24 +10713,24 @@ function applyDashboardFilters(viewKey) {
         <div style="font-size:13px; font-weight: 500; color: #6B7280; font-family: 'Inter', sans-serif;">
           Showing <strong style="color: #111827;">${start + 1}-${Math.min(start + DASHBOARD_PAGE_SIZE, total)}</strong> of <strong style="color: #111827;">${total}</strong> records
         </div>
-        <div class="pagination-controls" style="display: flex; align-items: center;">
-          <button class="btn pagination-nav-btn" onclick="changeDashboardPage('${viewKey}', ${currentDashboardPage - 1})" ${currentDashboardPage <= 1 ? 'disabled' : ''}>Prev</button>
+        <div style="display: flex; gap: 8px; align-items: center; height: 48px;">
+          <button class="btn" onclick="changeDashboardPage('${viewKey}', ${currentDashboardPage - 1})" ${currentDashboardPage <= 1 ? 'disabled' : ''} style="height: 36px !important; padding: 6px 12px !important; font-size: 13px !important; border: 1px solid #E5E7EB !important; border-radius: 6px !important; background: #FFFFFF !important; color: #374151 !important; font-weight: 500 !important; cursor: pointer; transition: all 0.2s ease;">Prev</button>
           
           ${Array.from({ length: totalPages }).map((_, i) => {
             const pageNum = i + 1;
             const isActive = pageNum === currentDashboardPage;
             if (totalPages > 5 && pageNum !== 1 && pageNum !== totalPages && Math.abs(pageNum - currentDashboardPage) > 1) {
               if (pageNum === 2 || pageNum === totalPages - 1) {
-                return `<span class="pagination-ellipsis">...</span>`;
+                return `<span style="color: #9CA3AF; padding: 0 4px;">...</span>`;
               }
               return '';
             }
             return `
-              <button class="btn pagination-page-btn ${isActive ? 'is-active' : ''}" onclick="changeDashboardPage('${viewKey}', ${pageNum})">${pageNum}</button>
+              <button class="btn" onclick="changeDashboardPage('${viewKey}', ${pageNum})" style="height: 36px !important; width: 36px !important; padding: 0 !important; display: inline-flex !important; align-items: center !important; justify-content: center !important; font-size: 13px !important; border: 1px solid ${isActive ? '#FF6A00' : '#E5E7EB'} !important; border-radius: 6px !important; background: ${isActive ? '#FFF1E8' : '#FFFFFF'} !important; color: ${isActive ? '#FF6A00' : '#374151'} !important; font-weight: ${isActive ? '600' : '500'} !important; cursor: pointer; transition: all 0.2s ease;">${pageNum}</button>
             `;
           }).join('')}
           
-          <button class="btn pagination-nav-btn" onclick="changeDashboardPage('${viewKey}', ${currentDashboardPage + 1})" ${currentDashboardPage >= totalPages ? 'disabled' : ''}>Next</button>
+          <button class="btn" onclick="changeDashboardPage('${viewKey}', ${currentDashboardPage + 1})" ${currentDashboardPage >= totalPages ? 'disabled' : ''} style="height: 36px !important; padding: 6px 12px !important; font-size: 13px !important; border: 1px solid #E5E7EB !important; border-radius: 6px !important; background: #FFFFFF !important; color: #374151 !important; font-weight: 500 !important; cursor: pointer; transition: all 0.2s ease;">Next</button>
         </div>
       `;
       pagination.innerHTML = paginationHTML;
@@ -10588,8 +10744,8 @@ function applyDashboardFilters(viewKey) {
           <span style="margin: 0 8px;">|</span> Total <strong>${total}</strong> records
         </div>
         <div style="display: flex; gap: 8px;">
-          <button class="btn btn-outline btn-sm pagination-nav-btn" onclick="changeDashboardPage('${viewKey}', ${currentDashboardPage - 1})" ${currentDashboardPage <= 1 ? 'disabled' : ''}>Prev</button>
-          <button class="btn btn-outline btn-sm pagination-nav-btn" onclick="changeDashboardPage('${viewKey}', ${currentDashboardPage + 1})" ${currentDashboardPage >= totalPages ? 'disabled' : ''}>Next</button>
+          <button class="btn btn-outline btn-sm" onclick="changeDashboardPage('${viewKey}', ${currentDashboardPage - 1})" ${currentDashboardPage <= 1 ? 'disabled' : ''}>Prev</button>
+          <button class="btn btn-outline btn-sm" onclick="changeDashboardPage('${viewKey}', ${currentDashboardPage + 1})" ${currentDashboardPage >= totalPages ? 'disabled' : ''}>Next</button>
         </div>
       `;
     }
@@ -10647,10 +10803,7 @@ const debouncedFilterDashboardTable = debounce((viewKey, query) => {
 }, 250);
 
 window.filterDashboardTable = function(viewKey, query) {
-  if (!moduleStates[viewKey]) moduleStates[viewKey] = {};
-  moduleStates[viewKey].search = query;
-  currentDashboardPage = 1;
-  applyDashboardFilters(viewKey);
+  debouncedFilterDashboardTable(viewKey, query);
 };
 
 window.triggerDashboardGlobalSearch = function(viewKey, query) {

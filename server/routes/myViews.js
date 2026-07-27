@@ -12,79 +12,185 @@ router.get('/request-activity-log', async (req, res) => {
   const offset = (page - 1) * limit;
   const search = req.query.search || '';
 
-  try {
-    let whereClause = '';
-    let values = [limit, offset];
+  // Dropdown filters
+  const tableFilter = req.query.table_name;
+  const monthFilter = req.query.month;
+  const yearFilter = req.query.year;
 
+  const ALLOWED_TABLES = ['employee', 'payment', 'expense', 'request', 'service', 'asset', 'mtr', 'account'];
+  const allowedLogsTables = ALLOWED_TABLES.map(t => `'${t}'`).join(',');
+
+  try {
+    let whereConditions = [`a.table_name IN (${allowedLogsTables})`];
+    let values = [];
+    let paramIdx = 1;
+
+    // Search condition
     if (search) {
-      whereClause = `
-        AND (
-          r.request_id ILIKE $3 OR 
-          r.description ILIKE $3 OR 
-          (j.log_line::jsonb)->>'user' ILIKE $3 OR
-          (j.log_line::jsonb)->>'action' ILIKE $3
-        )
-      `;
+      whereConditions.push(`(
+        a.record_id ILIKE $${paramIdx} OR 
+        a.changed_by ILIKE $${paramIdx} OR
+        a.action ILIKE $${paramIdx} OR
+        COALESCE(r.description, p.counter_party, ex.description) ILIKE $${paramIdx}
+      )`);
       values.push(`%${search}%`);
+      paramIdx++;
     }
 
+    // Table filter
+    if (tableFilter) {
+      const tables = tableFilter.split(',').map(t => t.trim());
+      if (tables.length > 0) {
+        const placeHolders = tables.map((_, i) => `$${paramIdx + i}`).join(',');
+        whereConditions.push(`a.table_name IN (${placeHolders})`);
+        values.push(...tables);
+        paramIdx += tables.length;
+      }
+    }
+
+    // Month filter
+    if (monthFilter) {
+      const months = monthFilter.split(',').map(m => m.trim().padStart(2, '0'));
+      if (months.length > 0) {
+        const placeHolders = months.map((_, i) => `$${paramIdx + i}`).join(',');
+        whereConditions.push(`to_char(a.created_at, 'MM') IN (${placeHolders})`);
+        values.push(...months);
+        paramIdx += months.length;
+      }
+    }
+
+    // Year filter
+    if (yearFilter) {
+      const years = yearFilter.split(',').map(y => y.trim());
+      if (years.length > 0) {
+        const placeHolders = years.map((_, i) => `$${paramIdx + i}`).join(',');
+        whereConditions.push(`to_char(a.created_at, 'YYYY') IN (${placeHolders})`);
+        values.push(...years);
+        paramIdx += years.length;
+      }
+    }
+
+    const whereClause = whereConditions.length > 0 ? `WHERE ${whereConditions.join(' AND ')}` : '';
+
+    // Total records count query
     const totalQuery = `
-      SELECT COUNT(*) FROM (
-        SELECT 
-          r.request_id,
-          (j.log_line)->>'user' as username
-        FROM (
-          SELECT request_id, description, jsonb_array_elements(log) as log_line 
-          FROM request 
-          WHERE log IS NOT NULL AND jsonb_typeof(log) = 'array'
-        ) r,
-        LATERAL (
-          SELECT r.log_line
-        ) j
-        WHERE jsonb_typeof(r.log_line) = 'object'
-        ${search ? `AND (r.request_id ILIKE $1 OR r.description ILIKE $1 OR (j.log_line)->>'user' ILIKE $1 OR (j.log_line)->>'action' ILIKE $1)` : ''}
-      ) count_wrapper
+      SELECT COUNT(*)
+      FROM audit_logs a
+      LEFT JOIN request r ON a.table_name = 'request' AND a.record_id = r.request_id
+      LEFT JOIN payment p ON a.table_name = 'payment' AND a.record_id = p.payment_id
+      LEFT JOIN expense ex ON a.table_name = 'expense' AND a.record_id = ex.expense_id
+      ${whereClause}
     `;
-    const countRes = await pool.query(totalQuery, search ? [`%${search}%`] : []);
+    const countRes = await pool.query(totalQuery, values);
     const total = parseInt(countRes.rows[0].count);
 
+    // Data query
     const dataQuery = `
       SELECT 
-        r.request_id,
-        r.description,
-        (j.log_line)->>'user' as username,
-        (j.log_line)->>'action' as action,
-        (j.log_line)->>'timestamp' as timestamp,
-        (j.log_line)->'changes' as changes,
-        CASE 
-          WHEN (j.log_line)->>'timestamp' LIKE '%T%' THEN to_timestamp((j.log_line)->>'timestamp', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
-          ELSE to_timestamp((j.log_line)->>'timestamp', 'MM/DD/YYYY HH24:MI:SS')
-        END as log_time
-      FROM (
-        SELECT request_id, description, jsonb_array_elements(log) as log_line 
-        FROM request 
-        WHERE log IS NOT NULL AND jsonb_typeof(log) = 'array'
-      ) r,
-      LATERAL (
-        SELECT r.log_line
-      ) j
-      WHERE jsonb_typeof(r.log_line) = 'object'
+        a.id,
+        a.table_name,
+        a.record_id AS request_id,
+        COALESCE(
+          r.description,
+          p.counter_party,
+          ex.description,
+          a.table_name || ' #' || a.record_id
+        ) AS description,
+        a.changed_by AS username,
+        a.action,
+        to_char(a.created_at, 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS timestamp,
+        a.changes,
+        a.created_at AS log_time
+      FROM audit_logs a
+      LEFT JOIN request r ON a.table_name = 'request' AND a.record_id = r.request_id
+      LEFT JOIN payment p ON a.table_name = 'payment' AND a.record_id = p.payment_id
+      LEFT JOIN expense ex ON a.table_name = 'expense' AND a.record_id = ex.expense_id
       ${whereClause}
-      ORDER BY log_time DESC NULLS LAST
-      LIMIT $1 OFFSET $2
+      ORDER BY a.created_at DESC, a.id DESC
+      LIMIT $${paramIdx} OFFSET $${paramIdx + 1}
     `;
+    const result = await pool.query(dataQuery, [...values, limit, offset]);
 
-    const result = await pool.query(dataQuery, values);
+    // Faceted summary logic
+    let faceted_summary = {};
+    if (page === 1) {
+      // Get table counts
+      const tableRes = await pool.query(
+        `SELECT table_name, COUNT(*)::int FROM audit_logs WHERE table_name IN (${allowedLogsTables}) GROUP BY table_name`
+      );
+      const table_name = {};
+      tableRes.rows.forEach(r => { table_name[r.table_name] = r.count; });
+      faceted_summary.table_name = table_name;
+
+      // Get month counts
+      const monthRes = await pool.query(
+        `SELECT to_char(created_at, 'MM') AS m, COUNT(*)::int FROM audit_logs WHERE table_name IN (${allowedLogsTables}) GROUP BY to_char(created_at, 'MM')`
+      );
+      const month = {};
+      monthRes.rows.forEach(r => { month[r.m] = r.count; });
+      faceted_summary.month = month;
+
+      // Get year counts
+      const yearRes = await pool.query(
+        `SELECT to_char(created_at, 'YYYY') AS y, COUNT(*)::int FROM audit_logs WHERE table_name IN (${allowedLogsTables}) GROUP BY to_char(created_at, 'YYYY')`
+      );
+      const year = {};
+      yearRes.rows.forEach(r => { year[r.y] = r.count; });
+      faceted_summary.year = year;
+    }
+
     res.json({
       data: result.rows,
       meta: {
         total,
         page,
-        limit
+        limit,
+        faceted_summary
       }
     });
   } catch (err) {
     console.error('Error in request-activity-log:', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+router.get('/request-activity-log/:id', async (req, res) => {
+  const { id } = req.params;
+  const user = req.user;
+  if (!user || !user.email) return res.status(401).json({ error: 'Unauthorized' });
+
+  try {
+    const logRes = await pool.query(
+      `SELECT 
+        a.id,
+        a.table_name,
+        a.record_id AS request_id,
+        COALESCE(
+          r.description,
+          p.counter_party,
+          ex.description,
+          a.table_name || ' #' || a.record_id
+        ) AS description,
+        a.changed_by AS username,
+        a.action,
+        to_char(a.created_at, 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS timestamp,
+        a.changes,
+        a.created_at AS log_time
+      FROM audit_logs a
+      LEFT JOIN request r ON a.table_name = 'request' AND a.record_id = r.request_id
+      LEFT JOIN payment p ON a.table_name = 'payment' AND a.record_id = p.payment_id
+      LEFT JOIN expense ex ON a.table_name = 'expense' AND a.record_id = ex.expense_id
+      WHERE a.id = $1`,
+      [id]
+    );
+
+    if (logRes.rows.length === 0) {
+      return res.status(404).json({ error: 'Log entry not found' });
+    }
+
+    res.json(logRes.rows[0]);
+  } catch (err) {
+    console.error('Error fetching single log entry:', err);
     res.status(500).json({ error: err.message });
   }
 });

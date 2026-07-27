@@ -237,6 +237,7 @@ body {
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  min-width: 0;
 }
 
 /* ===== HEADER ===== */
@@ -289,6 +290,7 @@ body {
   flex: 1;
   overflow: hidden;  /* contain all scroll within children */
   min-height: 0;
+  min-width: 0;
 }
 
 .content {
@@ -4322,6 +4324,605 @@ tr.soft-deleted-row .child-count-badge {
   opacity: 0.5;
 }
 
+
+/* ===================================================
+   DASHBOARD HOME – Layout & Components
+   =================================================== */
+
+/* Main dashboard page container */
+.home-dashboard {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding: 20px;
+  height: 100%;
+  width: 100%;
+  max-width: 100%;
+  overflow-y: auto;
+  overflow-x: hidden;
+  box-sizing: border-box;
+}
+
+/* ---- Top row: Stat Cards placeholder ---- */
+.stat-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 14px;
+  flex-shrink: 0;
+  min-width: 0;
+  width: 100%;
+}
+
+.stat-card {
+  background: var(--bg-card, rgba(255,255,255,0.75));
+  border: 1px solid var(--border, rgba(255,255,255,0.8));
+  border-radius: 14px;
+  padding: 18px 20px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  box-shadow: var(--shadow-sm);
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+  position: relative;
+  overflow: hidden;
+}
+
+.stat-card::before {
+  content: '';
+  position: absolute;
+  top: 0; left: 0; right: 0;
+  height: 3px;
+  background: var(--stat-card-accent, var(--accent));
+  border-radius: 14px 14px 0 0;
+}
+
+.stat-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 6px 24px rgba(0,0,0,0.1);
+}
+
+.stat-card-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 22px;
+  flex-shrink: 0;
+  background: var(--stat-card-icon-bg, rgba(29,78,216,0.1));
+  color: var(--stat-card-accent, var(--accent));
+}
+
+.stat-card-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.stat-card-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+  margin-bottom: 4px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.stat-card-value {
+  font-size: 26px;
+  font-weight: 700;
+  color: var(--text-primary);
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.stat-card-value.placeholder {
+  color: var(--text-muted);
+  font-size: 20px;
+  font-weight: 400;
+  font-style: italic;
+}
+
+.stat-card-sub {
+  font-size: 11px;
+  color: var(--text-muted);
+  margin-top: 3px;
+}
+
+/* ---- Bottom row: 2-column grid (Noti + Tasks) ---- */
+.dashboard-content-row {
+  display: grid;
+  grid-template-columns: 1fr minmax(260px, 320px);
+  gap: 14px;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+}
+
+/* ---- Notification Center Panel ---- */
+.notification-center-panel {
+  background: var(--bg-card, rgba(255,255,255,0.75));
+  border: 1px solid var(--border, rgba(255,255,255,0.8));
+  border-radius: 14px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  box-shadow: var(--shadow-sm);
+  min-width: 0;
+}
+
+.noti-panel-header {
+  padding: 14px 18px;
+  border-bottom: 1px solid rgba(0,0,0,0.06);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+  background: rgba(255,255,255,0.6);
+}
+
+.noti-panel-header h3 {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text-primary);
+  flex: 1;
+  margin: 0;
+}
+
+.noti-panel-badge {
+  background: var(--accent-red);
+  color: white;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 10px;
+  line-height: 1.4;
+  min-width: 20px;
+  text-align: center;
+}
+
+.noti-panel-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.noti-filter-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 8px 18px;
+  border-bottom: 1px solid rgba(0,0,0,0.05);
+  flex-shrink: 0;
+  overflow-x: auto;
+  background: rgba(255,255,255,0.4);
+}
+
+.noti-filter-tab {
+  padding: 4px 12px;
+  border-radius: 20px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  color: var(--text-muted);
+  background: transparent;
+  border: 1px solid transparent;
+  white-space: nowrap;
+  user-select: none;
+}
+
+.noti-filter-tab:hover {
+  background: rgba(0,0,0,0.05);
+  color: var(--text-secondary);
+}
+
+.noti-filter-tab.active {
+  background: var(--accent);
+  color: white;
+  border-color: var(--accent);
+}
+
+.noti-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 4px 0;
+}
+
+.noti-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 11px 18px;
+  border-bottom: 1px solid rgba(0,0,0,0.04);
+  transition: background 0.15s ease;
+  cursor: default;
+  position: relative;
+}
+
+.noti-item:hover {
+  background: rgba(0,0,0,0.02);
+}
+
+.noti-item:hover .noti-action-btns {
+  opacity: 1;
+}
+
+.noti-item.is-unread {
+  background: rgba(29,78,216,0.04);
+  border-left: 3px solid var(--accent);
+}
+
+.noti-item.is-unread:hover {
+  background: rgba(29,78,216,0.07);
+}
+
+.noti-item.is-pinned {
+  background: rgba(251,191,36,0.07);
+  border-left: 3px solid #f59e0b;
+}
+
+.noti-item.is-pinned:hover {
+  background: rgba(251,191,36,0.12);
+}
+
+.noti-item.is-flagged {
+  background: rgba(239,68,68,0.05);
+  border-left: 3px solid #ef4444;
+}
+
+.noti-item.is-flagged:hover {
+  background: rgba(239,68,68,0.09);
+}
+
+.noti-item-indicator {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent-red);
+  flex-shrink: 0;
+  margin-top: 5px;
+}
+
+.noti-item-indicator.read {
+  background: transparent;
+  border: 1.5px solid rgba(0,0,0,0.15);
+}
+
+.noti-item-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.noti-item-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+  margin-bottom: 3px;
+  line-height: 1.4;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.noti-item.is-unread .noti-item-title {
+  color: var(--accent);
+}
+
+.noti-item-text {
+  font-size: 12px;
+  color: var(--text-muted);
+  line-height: 1.5;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.noti-item-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+  flex-wrap: wrap;
+}
+
+.noti-item-time {
+  font-size: 10px;
+  color: var(--text-muted);
+  opacity: 0.8;
+}
+
+.noti-item-tag {
+  font-size: 10px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: rgba(0,0,0,0.06);
+  color: var(--text-secondary);
+}
+
+.noti-item-tag.pinned {
+  background: rgba(251,191,36,0.2);
+  color: #b45309;
+}
+
+.noti-item-tag.flagged {
+  background: rgba(239,68,68,0.12);
+  color: #dc2626;
+}
+
+.noti-item-tag.watching {
+  background: rgba(16,163,74,0.12);
+  color: #16a34a;
+}
+
+/* Action buttons (appear on hover) */
+.noti-action-btns {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+
+.noti-action-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 16px;
+  color: var(--text-muted);
+  transition: all 0.15s ease;
+  font-family: 'Material Symbols Rounded', sans-serif;
+  font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 20;
+}
+
+.noti-action-btn:hover {
+  background: rgba(0,0,0,0.07);
+  color: var(--text-secondary);
+}
+
+.noti-action-btn.active-pin {
+  color: #f59e0b;
+  font-variation-settings: 'FILL' 1, 'wght' 400, 'GRAD' 0, 'opsz' 20;
+}
+
+.noti-action-btn.active-pin:hover {
+  background: rgba(245,158,11,0.12);
+}
+
+.noti-action-btn.active-flag {
+  color: #ef4444;
+  font-variation-settings: 'FILL' 1, 'wght' 400, 'GRAD' 0, 'opsz' 20;
+}
+
+.noti-action-btn.active-flag:hover {
+  background: rgba(239,68,68,0.12);
+}
+
+.noti-action-btn.active-watch {
+  color: #16a34a;
+  font-variation-settings: 'FILL' 1, 'wght' 400, 'GRAD' 0, 'opsz' 20;
+}
+
+.noti-action-btn.navigate {
+  color: var(--accent);
+}
+
+.noti-action-btn.navigate:hover {
+  background: rgba(29,78,216,0.08);
+}
+
+/* Empty state */
+.noti-empty {
+  padding: 40px 20px;
+  text-align: center;
+  color: var(--text-muted);
+}
+
+.noti-empty .material-symbols-rounded {
+  font-size: 40px;
+  opacity: 0.3;
+  display: block;
+  margin-bottom: 8px;
+}
+
+.noti-empty-text {
+  font-size: 13px;
+  opacity: 0.7;
+}
+
+/* ---- Right column: Task Pending Panel ---- */
+.task-pending-panel {
+  background: var(--bg-card, rgba(255,255,255,0.75));
+  border: 1px solid var(--border, rgba(255,255,255,0.8));
+  border-radius: 14px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  box-shadow: var(--shadow-sm);
+  align-self: start; /* Don't stretch full height */
+  max-height: 60vh;
+  min-width: 0;
+}
+
+.task-panel-header {
+  padding: 14px 18px;
+  border-bottom: 1px solid rgba(0,0,0,0.06);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  background: rgba(255,255,255,0.6);
+}
+
+.task-panel-header h3 {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text-primary);
+  flex: 1;
+  margin: 0;
+}
+
+.task-count-badge {
+  background: rgba(239,68,68,0.15);
+  color: #dc2626;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 10px;
+  line-height: 1.4;
+  min-width: 20px;
+  text-align: center;
+}
+
+.task-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 6px 0;
+}
+
+.task-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 16px;
+  border-bottom: 1px solid rgba(0,0,0,0.04);
+  transition: background 0.15s ease;
+}
+
+.task-item:hover {
+  background: rgba(0,0,0,0.02);
+}
+
+.task-complete-btn {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 2px solid rgba(239,68,68,0.4);
+  background: transparent;
+  cursor: pointer;
+  flex-shrink: 0;
+  margin-top: 2px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.2s ease;
+  position: relative;
+}
+
+.task-complete-btn:hover {
+  border-color: #16a34a;
+  background: rgba(22,163,74,0.1);
+}
+
+.task-complete-btn:hover::after {
+  content: 'check';
+  font-family: 'Material Symbols Rounded', sans-serif;
+  font-size: 12px;
+  color: #16a34a;
+  position: absolute;
+}
+
+.task-item-body {
+  flex: 1;
+  min-width: 0;
+  cursor: pointer;
+}
+
+.task-item-body:hover .task-item-title {
+  color: var(--accent);
+  text-decoration: underline;
+}
+
+.task-item-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-primary);
+  line-height: 1.4;
+  margin-bottom: 3px;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  transition: color 0.15s ease;
+}
+
+.task-item-sub {
+  font-size: 11px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.task-item-note {
+  font-size: 11px;
+  color: #dc2626;
+  background: rgba(239,68,68,0.08);
+  padding: 2px 6px;
+  border-radius: 4px;
+  margin-top: 3px;
+  font-style: italic;
+}
+
+.task-empty {
+  padding: 30px 16px;
+  text-align: center;
+  color: var(--text-muted);
+}
+
+.task-empty .material-symbols-rounded {
+  font-size: 32px;
+  opacity: 0.3;
+  display: block;
+  margin-bottom: 6px;
+}
+
+.task-empty-text {
+  font-size: 12px;
+  opacity: 0.7;
+}
+
+/* ---- Responsive: mobile layout ---- */
+@media (max-width: 900px) {
+  .stat-cards-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .dashboard-content-row {
+    grid-template-columns: 1fr;
+  }
+  .task-pending-panel {
+    max-height: none;
+    align-self: stretch;
+  }
+}
+
+@media (max-width: 500px) {
+  .stat-cards-grid {
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  .home-dashboard {
+    padding: 12px;
+    gap: 12px;
+  }
+}
+
+
 /* Filter checkboxes remain visible so users can see exactly what is selected. */
 .dv-filter-option .dv-filter-checkbox {
   display: inline-block !important;
@@ -4346,657 +4947,6 @@ tr.soft-deleted-row .child-count-badge {
   border: solid #FFFFFF !important;
   border-width: 0 2px 2px 0 !important;
   transform: rotate(45deg) !important;
-}
-
-/* Detail header actions: Withdraw / Edit / Delete visual system. */
-#detail-actions-container .btn,
-.detail-left > div:first-child > div .btn-custom-action {
-  min-width: 120px !important;
-  min-height: 44px !important;
-  height: 44px !important;
-  padding: 0 18px !important;
-  border-radius: 8px !important;
-  font-size: 16px !important;
-  font-weight: 600 !important;
-  box-shadow: 0 5px 14px rgba(15, 23, 42, .08) !important;
-}
-#detail-actions-container .btn .material-symbols-rounded,
-.detail-left > div:first-child > div .btn-custom-action .material-symbols-rounded {
-  font-size: 24px !important;
-}
-
-/* Withdraw/default workflow action */
-#detail-actions-container .btn-custom-action:not(.btn-custom-action-edit):not(.btn-custom-action-danger):not(.btn-custom-action-success),
-#detail-actions-container .btn-custom-action-withdraw {
-  background: #FFFFFF !important;
-  border: 1px solid #D1D5DB !important;
-  color: #6B7280 !important;
-}
-#detail-actions-container .btn-custom-action:not(.btn-custom-action-edit):not(.btn-custom-action-danger):not(.btn-custom-action-success):hover:not(:disabled),
-#detail-actions-container .btn-custom-action-withdraw:hover:not(:disabled) {
-  background: #F8FAFC !important;
-  border-color: #9CA3AF !important;
-  color: #475569 !important;
-}
-
-/* Edit is the primary orange action. */
-#detail-actions-container .btn-custom-action-edit,
-.detail-left > div:first-child > div .btn-custom-action-edit {
-  background: linear-gradient(135deg, #FF7A1A, #F97316) !important;
-  border: 1px solid #F97316 !important;
-  color: #FFFFFF !important;
-  box-shadow: 0 8px 18px rgba(249, 115, 22, .30) !important;
-}
-#detail-actions-container .btn-custom-action-edit:hover:not(:disabled),
-.detail-left > div:first-child > div .btn-custom-action-edit:hover:not(:disabled) {
-  background: linear-gradient(135deg, #F97316, #EA580C) !important;
-  border-color: #EA580C !important;
-  color: #FFFFFF !important;
-}
-
-/* Delete retains a clear destructive treatment. */
-#detail-actions-container .btn-custom-action-danger,
-.detail-left > div:first-child > div .btn-custom-action-danger {
-  background: linear-gradient(180deg, #FFF8F8, #FFF1F2) !important;
-  border: 1px solid #FECDD3 !important;
-  color: #EF4444 !important;
-  box-shadow: none !important;
-}
-
-/* Submit workflow action: soft mint confirmation style. */
-#detail-actions-container .btn-custom-action-submit,
-.detail-left > div:first-child > div .btn-custom-action-submit {
-  background: linear-gradient(180deg, #F2FFFB, #ECFDF5) !important;
-  border: 1px solid #B7EBD9 !important;
-  color: #059669 !important;
-  box-shadow: 0 5px 14px rgba(5, 150, 105, .10) !important;
-}
-#detail-actions-container .btn-custom-action-submit:hover:not(:disabled),
-.detail-left > div:first-child > div .btn-custom-action-submit:hover:not(:disabled) {
-  background: #DCFCEB !important;
-  border-color: #6EE7B7 !important;
-  color: #047857 !important;
-}
-
-/* Final shared button dimensions. Pagination remains intentionally compact. */
-.btn,
-button.btn,
-.form-actions button,
-.modal-actions button {
-  min-height: 36px !important;
-  height: 36px !important;
-  padding: 0 12px !important;
-  border-radius: 8px !important;
-  gap: 6px !important;
-  font-size: 13px !important;
-  font-weight: 500 !important;
-}
-.btn .material-symbols-rounded,
-button.btn .material-symbols-rounded,
-.form-actions button .material-symbols-rounded,
-.modal-actions button .material-symbols-rounded {
-  font-size: 16px !important;
-}
-#detail-actions-container { gap: 8px !important; }
-#detail-actions-container .btn,
-.detail-left > div:first-child > div .btn-custom-action {
-  min-width: 0 !important;
-  min-height: 36px !important;
-  height: 36px !important;
-  padding: 0 12px !important;
-  border-radius: 8px !important;
-  gap: 6px !important;
-  font-size: 13px !important;
-  font-weight: 500 !important;
-}
-#detail-actions-container .btn .material-symbols-rounded,
-.detail-left > div:first-child > div .btn-custom-action .material-symbols-rounded { font-size: 16px !important; }
-
-/* Preserve the compact footer controls requested for report tables. */
-.pagination-container .btn,
-[id^="dv-pagination-"] .btn {
-  min-height: 28px !important;
-  height: 28px !important;
-  padding: 0 8px !important;
-  font-size: 11px !important;
-}
-
-/* Compact detail actions: roughly half the previous footprint. */
-#detail-actions-container .btn,
-.detail-left > div:first-child > div .btn-custom-action {
-  min-width: 0 !important;
-  min-height: 28px !important;
-  height: 28px !important;
-  padding: 0 6px !important;
-  gap: 4px !important;
-  border-radius: 6px !important;
-  font-size: 11px !important;
-}
-#detail-actions-container .btn .material-symbols-rounded,
-.detail-left > div:first-child > div .btn-custom-action .material-symbols-rounded { font-size: 14px !important; }
-
-/* Edit: blue pen action. */
-#detail-actions-container .btn-custom-action-edit,
-.detail-left > div:first-child > div .btn-custom-action-edit {
-  background: #EFF6FF !important;
-  border: 1px solid #BFDBFE !important;
-  color: #2563EB !important;
-  box-shadow: none !important;
-}
-#detail-actions-container .btn-custom-action-edit:hover:not(:disabled),
-.detail-left > div:first-child > div .btn-custom-action-edit:hover:not(:disabled) {
-  background: #DBEAFE !important;
-  border-color: #93C5FD !important;
-  color: #1D4ED8 !important;
-}
-
-/* Edit button: same compact size as Withdraw and Delete. */
-.detail-left .btn-custom-action-edit,
-#detail-actions-container .btn-custom-action-edit {
-  min-height: 28px !important;
-  height: 28px !important;
-  padding: 0 6px !important;
-  gap: 4px !important;
-  border-radius: 6px !important;
-  font-size: 11px !important;
-  line-height: 16px !important;
-}
-.detail-left .btn-custom-action-edit .material-symbols-rounded,
-#detail-actions-container .btn-custom-action-edit .material-symbols-rounded { font-size: 14px !important; }
-
-/* ==========================================================================
-   TERAX BUTTON SYSTEM
-   One visual language for actions across tables, details, forms and dialogs.
-   ========================================================================== */
-:root {
-  --button-primary: #F97316;
-  --button-primary-hover: #EA580C;
-  --button-primary-soft: #FFF7ED;
-  --button-blue: #2563EB;
-  --button-blue-hover: #1D4ED8;
-  --button-blue-soft: #EFF6FF;
-  --button-green: #047857;
-  --button-green-soft: #ECFDF5;
-  --button-red: #DC2626;
-  --button-red-soft: #FEF2F2;
-  --button-text: #374151;
-  --button-border: #D1D5DB;
-}
-
-.btn,
-button.btn {
-  box-sizing: border-box !important;
-  display: inline-flex !important;
-  align-items: center !important;
-  justify-content: center !important;
-  width: auto;
-  min-width: 0;
-  height: 36px !important;
-  min-height: 36px !important;
-  padding: 0 13px !important;
-  gap: 6px !important;
-  border: 1px solid var(--button-border) !important;
-  border-radius: 8px !important;
-  background: #FFFFFF !important;
-  color: var(--button-text) !important;
-  box-shadow: none !important;
-  font-family: "Inter", sans-serif !important;
-  font-size: 13px !important;
-  font-weight: 500 !important;
-  line-height: 18px !important;
-  text-decoration: none !important;
-  white-space: nowrap !important;
-  cursor: pointer !important;
-  transition: background-color .16s ease, border-color .16s ease,
-    color .16s ease, box-shadow .16s ease !important;
-}
-
-.btn .material-symbols-rounded,
-button.btn .material-symbols-rounded,
-.btn svg,
-button.btn svg {
-  display: inline-flex !important;
-  flex: 0 0 auto !important;
-  width: 16px !important;
-  height: 16px !important;
-  font-size: 16px !important;
-  line-height: 16px !important;
-  color: currentColor !important;
-}
-
-.btn:hover:not(:disabled),
-button.btn:hover:not(:disabled) {
-  background: #F8FAFC !important;
-  border-color: #94A3B8 !important;
-  color: #111827 !important;
-  box-shadow: 0 2px 6px rgba(15, 23, 42, .08) !important;
-  transform: none !important;
-}
-
-.btn:active:not(:disabled),
-button.btn:active:not(:disabled) {
-  box-shadow: inset 0 1px 2px rgba(15, 23, 42, .10) !important;
-  transform: none !important;
-}
-
-.btn:focus-visible,
-button.btn:focus-visible,
-.btn-icon:focus-visible,
-.btn-table-action:focus-visible {
-  outline: 3px solid rgba(249, 115, 22, .20) !important;
-  outline-offset: 2px !important;
-}
-
-.btn:disabled,
-button.btn:disabled {
-  opacity: .48 !important;
-  cursor: not-allowed !important;
-  box-shadow: none !important;
-  transform: none !important;
-}
-
-/* Main actions: Add, Save, Send and Confirm. */
-.btn-primary,
-button.btn-primary,
-.table-actions-wrapper > .btn-custom-action {
-  background: var(--button-primary) !important;
-  border-color: var(--button-primary) !important;
-  color: #FFFFFF !important;
-  box-shadow: 0 3px 8px rgba(249, 115, 22, .20) !important;
-}
-
-.btn-primary:hover:not(:disabled),
-button.btn-primary:hover:not(:disabled),
-.table-actions-wrapper > .btn-custom-action:hover:not(:disabled) {
-  background: var(--button-primary-hover) !important;
-  border-color: var(--button-primary-hover) !important;
-  color: #FFFFFF !important;
-  box-shadow: 0 4px 10px rgba(234, 88, 12, .24) !important;
-}
-
-/* Secondary and utility actions. */
-.btn-secondary,
-button.btn-secondary {
-  background: #FFFFFF !important;
-  border-color: var(--button-border) !important;
-  color: var(--button-text) !important;
-}
-
-.btn-secondary:hover:not(:disabled),
-button.btn-secondary:hover:not(:disabled) {
-  background: #F8FAFC !important;
-  border-color: #94A3B8 !important;
-  color: #111827 !important;
-}
-
-.btn-outline,
-button.btn-outline,
-.table-filter-sidebar-toggle,
-.dashboard-filter-toggle,
-.table-filter-toggle {
-  background: #FFFFFF !important;
-  border-color: #FDBA74 !important;
-  color: var(--button-primary-hover) !important;
-}
-
-.btn-outline:hover:not(:disabled),
-button.btn-outline:hover:not(:disabled),
-.table-filter-sidebar-toggle:hover:not(:disabled),
-.dashboard-filter-toggle:hover:not(:disabled),
-.table-filter-toggle:hover:not(:disabled) {
-  background: var(--button-primary-soft) !important;
-  border-color: var(--button-primary) !important;
-  color: var(--button-primary-hover) !important;
-  box-shadow: none !important;
-}
-
-/* Semantic actions. */
-.btn-success,
-button.btn-success,
-.btn-custom-action-success,
-.btn-custom-action-submit {
-  background: var(--button-green-soft) !important;
-  border-color: #A7F3D0 !important;
-  color: var(--button-green) !important;
-  box-shadow: none !important;
-}
-
-.btn-success:hover:not(:disabled),
-button.btn-success:hover:not(:disabled),
-.btn-custom-action-success:hover:not(:disabled),
-.btn-custom-action-submit:hover:not(:disabled) {
-  background: #D1FAE5 !important;
-  border-color: #6EE7B7 !important;
-  color: #065F46 !important;
-  box-shadow: none !important;
-}
-
-.btn-danger,
-button.btn-danger,
-.btn-custom-action-danger {
-  background: var(--button-red-soft) !important;
-  border-color: #FECACA !important;
-  color: var(--button-red) !important;
-  box-shadow: none !important;
-}
-
-.btn-danger:hover:not(:disabled),
-button.btn-danger:hover:not(:disabled),
-.btn-custom-action-danger:hover:not(:disabled) {
-  background: #FEE2E2 !important;
-  border-color: #FCA5A5 !important;
-  color: #B91C1C !important;
-  box-shadow: none !important;
-}
-
-/* Compact workflow actions on detail pages. All variants share one box model. */
-#detail-actions-container .btn-custom-action,
-.detail-left > div:first-child > div .btn-custom-action {
-  box-sizing: border-box !important;
-  width: auto !important;
-  min-width: 0 !important;
-  height: 32px !important;
-  min-height: 32px !important;
-  padding: 0 10px !important;
-  gap: 5px !important;
-  border-radius: 7px !important;
-  font-size: 12px !important;
-  font-weight: 500 !important;
-  line-height: 16px !important;
-  background: #FFFFFF !important;
-  border: 1px solid #FDBA74 !important;
-  color: var(--button-primary-hover) !important;
-  box-shadow: none !important;
-}
-
-#detail-actions-container .btn-custom-action .material-symbols-rounded,
-.detail-left > div:first-child > div .btn-custom-action .material-symbols-rounded {
-  display: inline-flex !important;
-  width: 14px !important;
-  height: 14px !important;
-  font-size: 14px !important;
-  line-height: 14px !important;
-  color: currentColor !important;
-}
-
-#detail-actions-container .btn-custom-action:hover:not(:disabled),
-.detail-left > div:first-child > div .btn-custom-action:hover:not(:disabled) {
-  background: var(--button-primary-soft) !important;
-  border-color: var(--button-primary) !important;
-  color: var(--button-primary-hover) !important;
-}
-
-#detail-actions-container .btn-custom-action-edit,
-.detail-left > div:first-child > div .btn-custom-action-edit {
-  background: var(--button-blue-soft) !important;
-  border-color: #BFDBFE !important;
-  color: var(--button-blue) !important;
-}
-
-#detail-actions-container .btn-custom-action-edit:hover:not(:disabled),
-.detail-left > div:first-child > div .btn-custom-action-edit:hover:not(:disabled) {
-  background: #DBEAFE !important;
-  border-color: #93C5FD !important;
-  color: var(--button-blue-hover) !important;
-}
-
-#detail-actions-container .btn-custom-action-success,
-#detail-actions-container .btn-custom-action-submit,
-.detail-left > div:first-child > div .btn-custom-action-success,
-.detail-left > div:first-child > div .btn-custom-action-submit {
-  background: var(--button-green-soft) !important;
-  border-color: #A7F3D0 !important;
-  color: var(--button-green) !important;
-}
-
-#detail-actions-container .btn-custom-action-success:hover:not(:disabled),
-#detail-actions-container .btn-custom-action-submit:hover:not(:disabled),
-.detail-left > div:first-child > div .btn-custom-action-success:hover:not(:disabled),
-.detail-left > div:first-child > div .btn-custom-action-submit:hover:not(:disabled) {
-  background: #D1FAE5 !important;
-  border-color: #6EE7B7 !important;
-  color: #065F46 !important;
-}
-
-#detail-actions-container .btn-custom-action-danger,
-.detail-left > div:first-child > div .btn-custom-action-danger {
-  background: var(--button-red-soft) !important;
-  border-color: #FECACA !important;
-  color: var(--button-red) !important;
-}
-
-#detail-actions-container .btn-custom-action-danger:hover:not(:disabled),
-.detail-left > div:first-child > div .btn-custom-action-danger:hover:not(:disabled) {
-  background: #FEE2E2 !important;
-  border-color: #FCA5A5 !important;
-  color: #B91C1C !important;
-}
-
-#detail-actions-container .btn-custom-action-withdraw,
-.detail-left > div:first-child > div .btn-custom-action-withdraw {
-  background: #FFFFFF !important;
-  border-color: var(--button-border) !important;
-  color: #475569 !important;
-}
-
-#detail-actions-container .btn-custom-action-withdraw:hover:not(:disabled),
-.detail-left > div:first-child > div .btn-custom-action-withdraw:hover:not(:disabled) {
-  background: #F8FAFC !important;
-  border-color: #94A3B8 !important;
-  color: #1E293B !important;
-}
-
-/* Compact variants and icon-only actions. */
-.btn-sm,
-button.btn-sm {
-  height: 32px !important;
-  min-height: 32px !important;
-  padding: 0 10px !important;
-  gap: 5px !important;
-  border-radius: 7px !important;
-  font-size: 12px !important;
-}
-
-.btn-sm .material-symbols-rounded,
-button.btn-sm .material-symbols-rounded {
-  width: 14px !important;
-  height: 14px !important;
-  font-size: 14px !important;
-  line-height: 14px !important;
-}
-
-.btn-icon,
-.btn-table-action,
-button.btn-icon,
-button.btn-table-action {
-  box-sizing: border-box !important;
-  display: inline-flex !important;
-  align-items: center !important;
-  justify-content: center !important;
-  width: 30px !important;
-  min-width: 30px !important;
-  height: 30px !important;
-  min-height: 30px !important;
-  padding: 0 !important;
-  border: 1px solid transparent !important;
-  border-radius: 7px !important;
-  background: transparent !important;
-  color: #64748B !important;
-  box-shadow: none !important;
-  cursor: pointer !important;
-  transition: background-color .16s ease, color .16s ease,
-    border-color .16s ease !important;
-}
-
-.btn-icon:hover,
-.btn-table-action:hover,
-button.btn-icon:hover,
-button.btn-table-action:hover {
-  background: #F8FAFC !important;
-  border-color: #E2E8F0 !important;
-  color: var(--button-primary-hover) !important;
-}
-
-.btn-icon-danger:hover,
-button.btn-icon-danger:hover {
-  background: var(--button-red-soft) !important;
-  border-color: #FECACA !important;
-  color: var(--button-red) !important;
-}
-
-.btn-icon .material-symbols-rounded,
-.btn-table-action .material-symbols-rounded {
-  width: 16px !important;
-  height: 16px !important;
-  font-size: 16px !important;
-  line-height: 16px !important;
-}
-
-/* Keep report paging intentionally denser than regular actions. */
-.pagination-container .btn,
-[id^="dv-pagination-"] .btn {
-  height: 28px !important;
-  min-height: 28px !important;
-  padding: 0 8px !important;
-  border-radius: 6px !important;
-  font-size: 11px !important;
-  line-height: 14px !important;
-  box-shadow: none !important;
-}
-
-/* Sidebar actions belong to the dark navigation surface. */
-.sidebar-footer .btn,
-.sidebar-footer button.btn {
-  width: 100% !important;
-  height: 36px !important;
-  min-height: 36px !important;
-  background: rgba(255, 255, 255, .05) !important;
-  border-color: rgba(255, 255, 255, .16) !important;
-  color: #F8FAFC !important;
-  box-shadow: none !important;
-}
-
-.sidebar-footer .btn:hover:not(:disabled),
-.sidebar-footer button.btn:hover:not(:disabled) {
-  background: rgba(249, 115, 22, .14) !important;
-  border-color: rgba(249, 115, 22, .70) !important;
-  color: #FFFFFF !important;
-}
-
-/* Close controls use the same geometry without looking like primary actions. */
-.modal-close {
-  display: inline-flex !important;
-  align-items: center !important;
-  justify-content: center !important;
-  width: 32px !important;
-  height: 32px !important;
-  padding: 0 !important;
-  border: 1px solid transparent !important;
-  border-radius: 7px !important;
-  background: transparent !important;
-  color: #64748B !important;
-  cursor: pointer !important;
-}
-
-.modal-close:hover {
-  background: #F1F5F9 !important;
-  color: #111827 !important;
-}
-
-/* Report toolbar buttons follow the standard 36px control height. */
-.dv-search-header .table-actions-wrapper .btn,
-.table-toolbar .btn,
-#view-my_request .dashboard-filter-toggle,
-#view-my_request .table-filter-toggle,
-#view-my_request .table-actions-wrapper .btn-primary,
-#view-my_request .table-actions-wrapper .btn-custom-action {
-  height: 36px !important;
-  min-height: 36px !important;
-  padding: 0 13px !important;
-  gap: 6px !important;
-  border-radius: 8px !important;
-  font-size: 13px !important;
-  font-weight: 500 !important;
-}
-
-@media (max-width: 768px) {
-  .btn,
-  button.btn {
-    height: 36px !important;
-    min-height: 36px !important;
-    padding-inline: 11px !important;
-  }
-
-  #detail-actions-container .btn-custom-action,
-  .detail-left > div:first-child > div .btn-custom-action {
-    height: 32px !important;
-    min-height: 32px !important;
-    padding-inline: 9px !important;
-  }
-
-  .table-actions-wrapper {
-    gap: 6px !important;
-  }
-}
-
-/* Improve Withdraw legibility without changing its compact button dimensions. */
-#detail-actions-container .btn-custom-action-withdraw {
-  font-size: 13px !important;
-}
-
-/* Edit is text-only so it cannot be enlarged by the pencil icon's old rule. */
-.btn-custom-action-edit {
-  min-width: 0 !important;
-  min-height: 28px !important;
-  height: 28px !important;
-  padding: 0 8px !important;
-  border-radius: 6px !important;
-  background: #EFF6FF !important;
-  border: 1px solid #BFDBFE !important;
-  color: #2563EB !important;
-  font-size: 11px !important;
-  font-weight: 500 !important;
-  line-height: 16px !important;
-  box-shadow: none !important;
-}
-.btn-custom-action-edit .material-symbols-rounded { display: none !important; }
-
-/* Static Edit button has inline styles, so target its action directly. */
-button[onclick*="openEditModal"] {
-  min-width: 0 !important;
-  min-height: 28px !important;
-  height: 28px !important;
-  padding: 0 8px !important;
-  gap: 4px !important;
-  border-radius: 6px !important;
-  background: #EFF6FF !important;
-  border: 1px solid #BFDBFE !important;
-  color: #2563EB !important;
-  font-size: 11px !important;
-  font-weight: 500 !important;
-  line-height: 16px !important;
-  box-shadow: none !important;
-}
-button[onclick*="openEditModal"] .material-symbols-rounded { display: none !important; }
-
-/* Edit uses exactly the same compact dimensions as its neighbouring actions. */
-.detail-left .btn-custom-action-edit,
-#detail-actions-container .btn-custom-action-edit {
-  min-height: 28px !important;
-  height: 28px !important;
-  padding: 0 6px !important;
-  gap: 4px !important;
-  border-radius: 6px !important;
-  font-size: 11px !important;
-  line-height: 16px !important;
-}
-.detail-left .btn-custom-action-edit .material-symbols-rounded,
-#detail-actions-container .btn-custom-action-edit .material-symbols-rounded { font-size: 14px !important; }
-#detail-actions-container .btn-custom-action-danger:hover:not(:disabled),
-.detail-left > div:first-child > div .btn-custom-action-danger:hover:not(:disabled) {
-  background: #FFE4E6 !important;
-  border-color: #FDA4AF !important;
-  color: #DC2626 !important;
 }
 
 /* Override the former dashboard rule that hid the custom checkbox. */
@@ -5039,1199 +4989,3 @@ button[onclick*="openEditModal"] .material-symbols-rounded { display: none !impo
   .table-filter-sidebar-toggle-label { display: none; }
 }
 
-/* ========================================================================== */
-/* Shared button system                                                        */
-/* ========================================================================== */
-.btn,
-button.btn,
-.form-actions button,
-.modal-actions button {
-  min-height: 36px !important;
-  padding: 0 12px !important;
-  border-radius: 6px !important;
-  display: inline-flex !important;
-  align-items: center !important;
-  justify-content: center !important;
-  gap: 6px !important;
-  font-family: 'Inter', sans-serif !important;
-  font-size: 12px !important;
-  font-weight: 600 !important;
-  line-height: 20px !important;
-  letter-spacing: 0 !important;
-  box-shadow: none !important;
-  transition: background .16s ease, border-color .16s ease, color .16s ease, transform .16s ease !important;
-}
-
-.btn .material-symbols-rounded,
-button.btn .material-symbols-rounded,
-.form-actions button .material-symbols-rounded,
-.modal-actions button .material-symbols-rounded {
-  font-size: 16px !important;
-  line-height: 1 !important;
-}
-
-.btn:hover:not(:disabled),
-button.btn:hover:not(:disabled) { transform: translateY(-1px); }
-.btn:active:not(:disabled),
-button.btn:active:not(:disabled) { transform: translateY(0); }
-.btn:focus-visible,
-button.btn:focus-visible { outline: 3px solid rgba(249, 115, 22, .22) !important; outline-offset: 2px; }
-.btn:disabled,
-button.btn:disabled { opacity: .48 !important; cursor: not-allowed !important; transform: none !important; }
-
-/* Primary CTA / Add / Save */
-.btn-primary,
-.btn-custom-action:not(.btn-custom-action-danger):not(.btn-custom-action-success) {
-  background: #F97316 !important;
-  border: 1px solid #F97316 !important;
-  color: #FFFFFF !important;
-}
-.btn-primary:hover:not(:disabled),
-.btn-custom-action:not(.btn-custom-action-danger):not(.btn-custom-action-success):hover:not(:disabled) {
-  background: #EA580C !important;
-  border-color: #EA580C !important;
-  color: #FFFFFF !important;
-}
-
-/* Secondary / Cancel / Export */
-.btn-secondary,
-.btn-outline {
-  background: #FFFFFF !important;
-  border: 1px solid #E5E7EB !important;
-  color: #374151 !important;
-}
-.btn-secondary:hover:not(:disabled),
-.btn-outline:hover:not(:disabled) {
-  background: #F8FAFC !important;
-  border-color: #CBD5E1 !important;
-  color: #111827 !important;
-}
-
-.btn-danger,
-.btn-custom-action-danger {
-  background: #FEF2F2 !important;
-  border: 1px solid #FECACA !important;
-  color: #EF4444 !important;
-}
-.btn-danger:hover:not(:disabled),
-.btn-custom-action-danger:hover:not(:disabled) {
-  background: #FEE2E2 !important;
-  border-color: #FCA5A5 !important;
-  color: #DC2626 !important;
-}
-.btn-success,
-.btn-custom-action-success {
-  background: #ECFDF5 !important;
-  border: 1px solid #A7F3D0 !important;
-  color: #059669 !important;
-}
-.btn-success:hover:not(:disabled),
-.btn-custom-action-success:hover:not(:disabled) {
-  background: #D1FAE5 !important;
-  border-color: #6EE7B7 !important;
-  color: #047857 !important;
-}
-
-/* Record-level actions: compact outlined Edit/Delete pills, as in the spec. */
-.detail-left .btn-custom-action:not(.btn-custom-action-danger):not(.btn-custom-action-success),
-#detail-actions-container .btn-custom-action:not(.btn-custom-action-danger):not(.btn-custom-action-success) {
-  min-height: 32px !important;
-  padding: 0 11px !important;
-  border-radius: 999px !important;
-  background: #EFF6FF !important;
-  border: 1px solid #BFDBFE !important;
-  color: #2563EB !important;
-  font-size: 11px !important;
-}
-.detail-left .btn-custom-action:not(.btn-custom-action-danger):not(.btn-custom-action-success):hover:not(:disabled),
-#detail-actions-container .btn-custom-action:not(.btn-custom-action-danger):not(.btn-custom-action-success):hover:not(:disabled) {
-  background: #DBEAFE !important;
-  border-color: #93C5FD !important;
-  color: #1D4ED8 !important;
-}
-.detail-left .btn-custom-action-danger,
-#detail-actions-container .btn-custom-action-danger {
-  background: #FFF1F2 !important;
-  border-color: #FECDD3 !important;
-  color: #EF4444 !important;
-}
-.detail-left .btn-custom-action-danger:hover:not(:disabled),
-#detail-actions-container .btn-custom-action-danger:hover:not(:disabled) {
-  background: #FFE4E6 !important;
-  border-color: #FDA4AF !important;
-  color: #DC2626 !important;
-}
-.detail-left .btn-custom-action .material-symbols-rounded,
-#detail-actions-container .btn-custom-action .material-symbols-rounded { color: currentColor !important; font-size: 14px !important; }
-
-/* Compact icon actions in data tables. */
-.btn-table-action {
-  width: 30px !important;
-  min-width: 30px !important;
-  height: 30px !important;
-  min-height: 30px !important;
-  padding: 0 !important;
-  border: 1px solid transparent !important;
-  border-radius: 6px !important;
-  background: transparent !important;
-  color: #64748B !important;
-}
-.btn-table-action:hover:not(:disabled) { background: #FFF7ED !important; border-color: #FED7AA !important; color: #EA580C !important; }
-
-/* Final button shape: outlined actions + solid primary CTA. */
-.btn,
-button.btn,
-.form-actions button,
-.modal-actions button {
-  min-height: 40px !important;
-  padding: 0 14px !important;
-  border-radius: 8px !important;
-  font-size: 14px !important;
-  font-weight: 600 !important;
-}
-
-.btn-secondary,
-.btn-outline,
-.table-filter-sidebar-toggle,
-.dashboard-filter-toggle,
-.table-filter-toggle {
-  background: #FFFFFF !important;
-  border: 1px solid #F97316 !important;
-  color: #F97316 !important;
-  box-shadow: 0 4px 12px rgba(249, 115, 22, .10) !important;
-}
-.btn-secondary:hover:not(:disabled),
-.btn-outline:hover:not(:disabled),
-.table-filter-sidebar-toggle:hover:not(:disabled),
-.dashboard-filter-toggle:hover:not(:disabled),
-.table-filter-toggle:hover:not(:disabled) {
-  background: #FFF7ED !important;
-  border-color: #EA580C !important;
-  color: #EA580C !important;
-}
-
-/* Compact global breadcrumb/topbar. */
-.topbar {
-  height: 56px !important;
-  min-height: 56px !important;
-  padding: 0 24px !important;
-}
-
-/* Compact report controls: search/action row and pagination footer. */
-.dv-search-header {
-  height: 60px !important;
-  min-height: 60px !important;
-  padding: 8px 16px !important;
-  gap: 8px !important;
-}
-.dv-search-header > div:first-child { height: 40px !important; }
-.dv-search-header .form-input,
-.dv-search-header .search-input { height: 40px !important; min-height: 40px !important; }
-.dv-search-header .table-actions-wrapper { gap: 6px !important; }
-.dv-search-header .btn { min-height: 40px !important; }
-
-.table-toolbar {
-  padding: 8px 12px !important;
-  gap: 8px !important;
-}
-.table-toolbar .search-input { height: 40px !important; min-height: 40px !important; }
-
-/* My Requests opens records on row click, so its duplicate/action column is unnecessary. */
-#view-my_request .dv-table-container th:last-child,
-#view-my_request .dv-table-container td:last-child { display: none !important; }
-
-/* Hide action columns globally; records remain clickable for their detail view. */
-#view-my_request .dv-table-container th:last-child,
-#view-my_request .dv-table-container td:last-child,
-#view-my_approval .dv-table-container th:last-child,
-#view-my_approval .dv-table-container td:last-child,
-#view-my_task .dv-table-container th:last-child,
-#view-my_task .dv-table-container td:last-child,
-#view-my_team .dv-table-container th:last-child,
-#view-my_team .dv-table-container td:last-child { display: none !important; }
-
-.data-table:has(.row-actions) thead th:first-child,
-.data-table:has(.row-actions) .row-actions { display: none !important; }
-
-/* Workspace report search (My Requests / Approvals / Tasks / Team). */
-#view-my_request .dv-search-header,
-#view-my_approval .dv-search-header,
-#view-my_task .dv-search-header,
-#view-my_team .dv-search-header {
-  padding: 8px 16px !important;
-  background: #FFFFFF !important;
-}
-#view-my_request .dv-search-header > div:first-child,
-#view-my_approval .dv-search-header > div:first-child,
-#view-my_task .dv-search-header > div:first-child,
-#view-my_team .dv-search-header > div:first-child { max-width: none; }
-#view-my_request .dv-search-header .form-input,
-#view-my_approval .dv-search-header .form-input,
-#view-my_task .dv-search-header .form-input,
-#view-my_team .dv-search-header .form-input {
-  height: 40px !important;
-  padding: 0 14px 0 44px !important;
-  border: 1px solid #E5E7EB !important;
-  border-radius: 8px !important;
-  background: #FFFFFF !important;
-  color: #111827 !important;
-  font-size: 13px !important;
-  box-shadow: none !important;
-}
-#view-my_request .dv-search-header .form-input:focus,
-#view-my_approval .dv-search-header .form-input:focus,
-#view-my_task .dv-search-header .form-input:focus,
-#view-my_team .dv-search-header .form-input:focus {
-  border-color: #F97316 !important;
-  box-shadow: 0 0 0 3px rgba(249, 115, 22, .12) !important;
-  outline: none !important;
-}
-
-.pagination-container,
-[id^="dv-pagination-"] {
-  min-height: 34px !important;
-  padding: 2px 12px !important;
-}
-.pagination-container .pagination-controls,
-[id^="dv-pagination-"] .pagination-controls { height: 28px !important; }
-.pagination-container .btn,
-[id^="dv-pagination-"] .btn {
-  min-height: 28px !important;
-  height: 28px !important;
-  padding: 0 8px !important;
-  font-size: 11px !important;
-}
-
-/* Denser report rows without changing column structure or content. */
-.dv-table-container tbody tr,
-.data-table tbody tr { height: 48px !important; }
-.dv-table-container tbody td,
-.data-table tbody td { padding: 8px 12px !important; }
-
-/* Keep the approved detail-action appearance above the global button rules. */
-#detail-actions-container .btn,
-.detail-left > div:first-child > div .btn-custom-action {
-  min-width: 120px !important;
-  min-height: 44px !important;
-  height: 44px !important;
-  padding: 0 18px !important;
-  border-radius: 8px !important;
-  font-size: 16px !important;
-  font-weight: 600 !important;
-}
-#detail-actions-container .btn .material-symbols-rounded,
-.detail-left > div:first-child > div .btn-custom-action .material-symbols-rounded { font-size: 24px !important; }
-#detail-actions-container .btn-custom-action:not(.btn-custom-action-edit):not(.btn-custom-action-danger):not(.btn-custom-action-success),
-#detail-actions-container .btn-custom-action-withdraw {
-  background: #FFFFFF !important;
-  border: 1px solid #D1D5DB !important;
-  color: #6B7280 !important;
-  box-shadow: 0 5px 14px rgba(15, 23, 42, .08) !important;
-}
-#detail-actions-container .btn-custom-action-edit,
-.detail-left > div:first-child > div .btn-custom-action-edit {
-  background: linear-gradient(135deg, #FF7A1A, #F97316) !important;
-  border: 1px solid #F97316 !important;
-  color: #FFFFFF !important;
-  box-shadow: 0 8px 18px rgba(249, 115, 22, .30) !important;
-}
-#detail-actions-container .btn-custom-action-danger,
-.detail-left > div:first-child > div .btn-custom-action-danger {
-  background: linear-gradient(180deg, #FFF8F8, #FFF1F2) !important;
-  border: 1px solid #FECDD3 !important;
-  color: #EF4444 !important;
-  box-shadow: none !important;
-}
-
-.btn-primary,
-.btn-custom-action:not(.btn-custom-action-danger):not(.btn-custom-action-success) {
-  border-radius: 8px !important;
-  box-shadow: 0 6px 14px rgba(249, 115, 22, .22) !important;
-}
-
-.detail-left .btn-custom-action:not(.btn-custom-action-danger):not(.btn-custom-action-success),
-#detail-actions-container .btn-custom-action:not(.btn-custom-action-danger):not(.btn-custom-action-success) {
-  min-height: 40px !important;
-  border-radius: 8px !important;
-  background: #FFFFFF !important;
-  border-color: #F97316 !important;
-  color: #F97316 !important;
-  font-size: 14px !important;
-  box-shadow: 0 4px 12px rgba(249, 115, 22, .10) !important;
-}
-.detail-left .btn-custom-action:not(.btn-custom-action-danger):not(.btn-custom-action-success):hover:not(:disabled),
-#detail-actions-container .btn-custom-action:not(.btn-custom-action-danger):not(.btn-custom-action-success):hover:not(:disabled) {
-  background: #FFF7ED !important;
-  border-color: #EA580C !important;
-  color: #EA580C !important;
-}
-
-/* Final override: compact detail workflow actions. */
-#detail-actions-container .btn,
-.detail-left > div:first-child > div .btn-custom-action {
-  min-width: 0 !important;
-  min-height: 28px !important;
-  height: 28px !important;
-  padding: 0 6px !important;
-  gap: 4px !important;
-  border-radius: 6px !important;
-  font-size: 11px !important;
-  font-weight: 500 !important;
-}
-#detail-actions-container .btn .material-symbols-rounded,
-.detail-left > div:first-child > div .btn-custom-action .material-symbols-rounded { font-size: 14px !important; }
-#detail-actions-container .btn-custom-action-edit,
-.detail-left > div:first-child > div .btn-custom-action-edit {
-  background: #EFF6FF !important;
-  border: 1px solid #BFDBFE !important;
-  color: #2563EB !important;
-  box-shadow: none !important;
-}
-#detail-actions-container .btn-custom-action-edit:hover:not(:disabled),
-.detail-left > div:first-child > div .btn-custom-action-edit:hover:not(:disabled) {
-  background: #DBEAFE !important;
-  border-color: #93C5FD !important;
-  color: #1D4ED8 !important;
-}
-
-/* Exact compact dimensions for Edit, matching the adjacent actions. */
-.detail-left .btn-custom-action-edit,
-#detail-actions-container .btn-custom-action-edit {
-  min-height: 28px !important;
-  height: 28px !important;
-  padding: 0 6px !important;
-  gap: 4px !important;
-  border-radius: 6px !important;
-  font-size: 11px !important;
-  line-height: 16px !important;
-}
-.detail-left .btn-custom-action-edit .material-symbols-rounded,
-#detail-actions-container .btn-custom-action-edit .material-symbols-rounded { font-size: 14px !important; }
-
-/* ==========================================================================
-   TERAX BUTTON SYSTEM — FINAL CASCADE LOCK
-   Keep this block last so legacy component rules cannot resize action buttons.
-   ========================================================================== */
-.btn,
-button.btn,
-.form-actions button,
-.modal-actions button {
-  box-sizing: border-box !important;
-  display: inline-flex !important;
-  align-items: center !important;
-  justify-content: center !important;
-  width: auto;
-  min-width: 0;
-  height: 36px !important;
-  min-height: 36px !important;
-  padding: 0 13px !important;
-  gap: 6px !important;
-  border: 1px solid #D1D5DB !important;
-  border-radius: 8px !important;
-  background: #FFFFFF !important;
-  color: #374151 !important;
-  box-shadow: none !important;
-  font-family: "Inter", sans-serif !important;
-  font-size: 13px !important;
-  font-weight: 500 !important;
-  line-height: 18px !important;
-  white-space: nowrap !important;
-  cursor: pointer !important;
-  transform: none !important;
-}
-
-.btn .material-symbols-rounded,
-button.btn .material-symbols-rounded,
-.form-actions button .material-symbols-rounded,
-.modal-actions button .material-symbols-rounded {
-  display: inline-flex !important;
-  width: 16px !important;
-  height: 16px !important;
-  font-size: 16px !important;
-  line-height: 16px !important;
-  color: currentColor !important;
-}
-
-.btn:hover:not(:disabled),
-button.btn:hover:not(:disabled),
-.form-actions button:hover:not(:disabled),
-.modal-actions button:hover:not(:disabled) {
-  background: #F8FAFC !important;
-  border-color: #94A3B8 !important;
-  color: #111827 !important;
-  box-shadow: 0 2px 6px rgba(15, 23, 42, .08) !important;
-  transform: none !important;
-}
-
-.btn-primary,
-button.btn-primary,
-.table-actions-wrapper > .btn-custom-action {
-  background: #F97316 !important;
-  border-color: #F97316 !important;
-  color: #FFFFFF !important;
-  box-shadow: 0 3px 8px rgba(249, 115, 22, .20) !important;
-}
-
-.btn-primary:hover:not(:disabled),
-button.btn-primary:hover:not(:disabled),
-.table-actions-wrapper > .btn-custom-action:hover:not(:disabled) {
-  background: #EA580C !important;
-  border-color: #EA580C !important;
-  color: #FFFFFF !important;
-  box-shadow: 0 4px 10px rgba(234, 88, 12, .24) !important;
-}
-
-.btn-secondary,
-button.btn-secondary {
-  background: #FFFFFF !important;
-  border-color: #D1D5DB !important;
-  color: #374151 !important;
-  box-shadow: none !important;
-}
-
-.btn-secondary:hover:not(:disabled),
-button.btn-secondary:hover:not(:disabled) {
-  background: #F8FAFC !important;
-  border-color: #94A3B8 !important;
-  color: #111827 !important;
-}
-
-.btn-outline,
-button.btn-outline,
-.table-filter-sidebar-toggle,
-.dashboard-filter-toggle,
-.table-filter-toggle {
-  height: 36px !important;
-  min-height: 36px !important;
-  padding: 0 13px !important;
-  gap: 6px !important;
-  border: 1px solid #FDBA74 !important;
-  border-radius: 8px !important;
-  background: #FFFFFF !important;
-  color: #EA580C !important;
-  box-shadow: none !important;
-  font-size: 13px !important;
-  font-weight: 500 !important;
-}
-
-.btn-outline:hover:not(:disabled),
-button.btn-outline:hover:not(:disabled),
-.table-filter-sidebar-toggle:hover:not(:disabled),
-.dashboard-filter-toggle:hover:not(:disabled),
-.table-filter-toggle:hover:not(:disabled) {
-  background: #FFF7ED !important;
-  border-color: #F97316 !important;
-  color: #EA580C !important;
-  box-shadow: none !important;
-}
-
-.btn-success,
-button.btn-success,
-.btn-custom-action-success,
-.btn-custom-action-submit {
-  background: #ECFDF5 !important;
-  border-color: #A7F3D0 !important;
-  color: #047857 !important;
-  box-shadow: none !important;
-}
-
-.btn-success:hover:not(:disabled),
-button.btn-success:hover:not(:disabled),
-.btn-custom-action-success:hover:not(:disabled),
-.btn-custom-action-submit:hover:not(:disabled) {
-  background: #D1FAE5 !important;
-  border-color: #6EE7B7 !important;
-  color: #065F46 !important;
-  box-shadow: none !important;
-}
-
-.btn-danger,
-button.btn-danger,
-.btn-custom-action-danger {
-  background: #FEF2F2 !important;
-  border-color: #FECACA !important;
-  color: #DC2626 !important;
-  box-shadow: none !important;
-}
-
-.btn-danger:hover:not(:disabled),
-button.btn-danger:hover:not(:disabled),
-.btn-custom-action-danger:hover:not(:disabled) {
-  background: #FEE2E2 !important;
-  border-color: #FCA5A5 !important;
-  color: #B91C1C !important;
-  box-shadow: none !important;
-}
-
-.btn-sm,
-button.btn-sm {
-  height: 32px !important;
-  min-height: 32px !important;
-  padding: 0 10px !important;
-  gap: 5px !important;
-  border-radius: 7px !important;
-  font-size: 12px !important;
-}
-
-/* Detail workflow actions: same 32px box for every semantic variant. */
-#detail-actions-container .btn-custom-action,
-.detail-left > div:first-child > div .btn-custom-action,
-button[onclick*="openEditModal"].btn-custom-action {
-  box-sizing: border-box !important;
-  display: inline-flex !important;
-  align-items: center !important;
-  justify-content: center !important;
-  width: auto !important;
-  min-width: 0 !important;
-  height: 32px !important;
-  min-height: 32px !important;
-  padding: 0 10px !important;
-  gap: 5px !important;
-  border: 1px solid #FDBA74 !important;
-  border-radius: 7px !important;
-  background: #FFFFFF !important;
-  color: #EA580C !important;
-  box-shadow: none !important;
-  font-size: 12px !important;
-  font-weight: 500 !important;
-  line-height: 16px !important;
-}
-
-#detail-actions-container .btn-custom-action .material-symbols-rounded,
-.detail-left > div:first-child > div .btn-custom-action .material-symbols-rounded,
-button[onclick*="openEditModal"].btn-custom-action .material-symbols-rounded {
-  display: inline-flex !important;
-  width: 14px !important;
-  height: 14px !important;
-  font-size: 14px !important;
-  line-height: 14px !important;
-  color: currentColor !important;
-}
-
-#detail-actions-container .btn-custom-action-edit,
-.detail-left > div:first-child > div .btn-custom-action-edit,
-button[onclick*="openEditModal"].btn-custom-action {
-  background: #EFF6FF !important;
-  border-color: #BFDBFE !important;
-  color: #2563EB !important;
-}
-
-#detail-actions-container .btn-custom-action-edit:hover:not(:disabled),
-.detail-left > div:first-child > div .btn-custom-action-edit:hover:not(:disabled),
-button[onclick*="openEditModal"].btn-custom-action:hover:not(:disabled) {
-  background: #DBEAFE !important;
-  border-color: #93C5FD !important;
-  color: #1D4ED8 !important;
-}
-
-#detail-actions-container .btn-custom-action-success,
-#detail-actions-container .btn-custom-action-submit,
-.detail-left > div:first-child > div .btn-custom-action-success,
-.detail-left > div:first-child > div .btn-custom-action-submit {
-  background: #ECFDF5 !important;
-  border-color: #A7F3D0 !important;
-  color: #047857 !important;
-}
-
-#detail-actions-container .btn-custom-action-danger,
-.detail-left > div:first-child > div .btn-custom-action-danger {
-  background: #FEF2F2 !important;
-  border-color: #FECACA !important;
-  color: #DC2626 !important;
-}
-
-#detail-actions-container .btn-custom-action-withdraw,
-.detail-left > div:first-child > div .btn-custom-action-withdraw {
-  background: #FFFFFF !important;
-  border-color: #D1D5DB !important;
-  color: #475569 !important;
-}
-
-/* Compact icon and pagination controls remain intentionally smaller. */
-.btn-icon,
-.btn-table-action,
-button.btn-icon,
-button.btn-table-action {
-  box-sizing: border-box !important;
-  display: inline-flex !important;
-  align-items: center !important;
-  justify-content: center !important;
-  width: 30px !important;
-  min-width: 30px !important;
-  height: 30px !important;
-  min-height: 30px !important;
-  padding: 0 !important;
-  border: 1px solid transparent !important;
-  border-radius: 7px !important;
-  background: transparent !important;
-  color: #64748B !important;
-  box-shadow: none !important;
-}
-
-.btn-icon:hover,
-.btn-table-action:hover,
-button.btn-icon:hover,
-button.btn-table-action:hover {
-  background: #F8FAFC !important;
-  border-color: #E2E8F0 !important;
-  color: #EA580C !important;
-}
-
-.btn-icon-danger:hover,
-button.btn-icon-danger:hover {
-  background: #FEF2F2 !important;
-  border-color: #FECACA !important;
-  color: #DC2626 !important;
-}
-
-.pagination-container .btn,
-[id^="dv-pagination-"] .btn {
-  height: 28px !important;
-  min-height: 28px !important;
-  padding: 0 8px !important;
-  border-radius: 6px !important;
-  font-size: 11px !important;
-  line-height: 14px !important;
-  box-shadow: none !important;
-}
-
-.dv-search-header .table-actions-wrapper .btn,
-.table-toolbar .btn,
-#view-my_request .dashboard-filter-toggle,
-#view-my_request .table-filter-toggle,
-#view-my_request .table-actions-wrapper .btn-primary,
-#view-my_request .table-actions-wrapper .btn-custom-action {
-  height: 36px !important;
-  min-height: 36px !important;
-  padding: 0 13px !important;
-  gap: 6px !important;
-  border-radius: 8px !important;
-  font-size: 13px !important;
-  font-weight: 500 !important;
-}
-
-.sidebar-footer .btn,
-.sidebar-footer button.btn {
-  width: 100% !important;
-  height: 36px !important;
-  min-height: 36px !important;
-  background: rgba(255, 255, 255, .05) !important;
-  border-color: rgba(255, 255, 255, .16) !important;
-  color: #F8FAFC !important;
-  box-shadow: none !important;
-}
-
-.sidebar-footer .btn:hover:not(:disabled),
-.sidebar-footer button.btn:hover:not(:disabled) {
-  background: rgba(249, 115, 22, .14) !important;
-  border-color: rgba(249, 115, 22, .70) !important;
-  color: #FFFFFF !important;
-}
-
-@media (max-width: 768px) {
-  .table-filter-sidebar-toggle,
-  .dashboard-filter-toggle,
-  .table-filter-toggle {
-    width: 38px !important;
-    min-width: 38px !important;
-    padding: 0 !important;
-  }
-
-  #detail-actions-container .btn-custom-action,
-  .detail-left > div:first-child > div .btn-custom-action {
-    height: 32px !important;
-    min-height: 32px !important;
-    padding-inline: 9px !important;
-  }
-}
-
-/* Preserve semantic colors inside containers whose legacy selectors target button tags. */
-.form-actions .btn-primary,
-.modal-actions .btn-primary {
-  background: #F97316 !important;
-  border-color: #F97316 !important;
-  color: #FFFFFF !important;
-  box-shadow: 0 3px 8px rgba(249, 115, 22, .20) !important;
-}
-
-.form-actions .btn-primary:hover:not(:disabled),
-.modal-actions .btn-primary:hover:not(:disabled) {
-  background: #EA580C !important;
-  border-color: #EA580C !important;
-  color: #FFFFFF !important;
-}
-
-.form-actions .btn-secondary,
-.modal-actions .btn-secondary {
-  background: #FFFFFF !important;
-  border-color: #D1D5DB !important;
-  color: #374151 !important;
-  box-shadow: none !important;
-}
-
-.form-actions .btn-danger,
-.modal-actions .btn-danger {
-  background: #FEF2F2 !important;
-  border-color: #FECACA !important;
-  color: #DC2626 !important;
-  box-shadow: none !important;
-}
-
-.form-actions .btn-success,
-.modal-actions .btn-success {
-  background: #ECFDF5 !important;
-  border-color: #A7F3D0 !important;
-  color: #047857 !important;
-  box-shadow: none !important;
-}
-
-.form-actions .btn-danger:hover:not(:disabled),
-.modal-actions .btn-danger:hover:not(:disabled) {
-  background: #FEE2E2 !important;
-  border-color: #FCA5A5 !important;
-  color: #B91C1C !important;
-}
-
-.form-actions .btn-success:hover:not(:disabled),
-.modal-actions .btn-success:hover:not(:disabled) {
-  background: #D1FAE5 !important;
-  border-color: #6EE7B7 !important;
-  color: #065F46 !important;
-}
-
-/* ==========================================================================
-   INVOICE REPORT
-   Align Invoice with the My Requests report language without changing columns.
-   ========================================================================== */
-#view-invoice {
-  height: 100% !important;
-  overflow: hidden !important;
-  background: #FFFFFF !important;
-  color: #111827 !important;
-  font-family: "Inter", sans-serif !important;
-}
-
-#view-invoice .dv-status-cards-outer {
-  padding: 8px 24px !important;
-  border-bottom: 1px solid #E5E7EB !important;
-  background: #F8FAFC !important;
-}
-
-#view-invoice .dv-status-cards {
-  gap: 12px !important;
-  padding-bottom: 0 !important;
-}
-
-#view-invoice .dv-status-card {
-  min-width: 150px !important;
-  height: 64px !important;
-  padding: 10px 12px !important;
-  border: 1px solid #E5E7EB !important;
-  border-radius: 10px !important;
-  background: #FFFFFF !important;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, .04) !important;
-}
-
-#view-invoice .dv-search-header {
-  height: 60px !important;
-  min-height: 60px !important;
-  padding: 8px 16px !important;
-  gap: 8px !important;
-  border-bottom: 1px solid #E5E7EB !important;
-  background: #FFFFFF !important;
-}
-
-#view-invoice .dv-search-header > div:first-child {
-  height: 40px !important;
-  min-width: 0 !important;
-}
-
-#view-invoice .dv-search-header .search-input {
-  width: 100% !important;
-  height: 40px !important;
-  min-height: 40px !important;
-  padding: 0 14px 0 44px !important;
-  border: 1px solid #E5E7EB !important;
-  border-radius: 8px !important;
-  background: #FFFFFF !important;
-  color: #111827 !important;
-  box-shadow: none !important;
-  font-size: 13px !important;
-}
-
-#view-invoice .dv-search-header .search-input:focus {
-  outline: none !important;
-  border-color: #F97316 !important;
-  box-shadow: 0 0 0 3px rgba(249, 115, 22, .12) !important;
-}
-
-#view-invoice .table-actions-wrapper {
-  flex-shrink: 0 !important;
-  gap: 8px !important;
-}
-
-#view-invoice .table-actions-wrapper .btn {
-  height: 36px !important;
-  min-height: 36px !important;
-  border-radius: 8px !important;
-  font-size: 13px !important;
-}
-
-#view-invoice .dv-main-layout {
-  gap: 0 !important;
-  min-height: 0 !important;
-  overflow: hidden !important;
-  background: #FFFFFF !important;
-}
-
-#view-invoice .dv-filter-sidebar {
-  width: 260px !important;
-  padding: 16px !important;
-  border: 0 !important;
-  border-right: 1px solid #E5E7EB !important;
-  border-radius: 0 !important;
-  background: #FFFFFF !important;
-  box-shadow: none !important;
-  backdrop-filter: none !important;
-}
-
-#view-invoice .dv-filter-sidebar.is-hidden {
-  display: none !important;
-}
-
-#view-invoice .dv-filter-header {
-  padding: 2px 2px 10px !important;
-  border-bottom: 1px solid #E5E7EB !important;
-  color: #111827 !important;
-  font-size: 12px !important;
-  font-weight: 700 !important;
-}
-
-#view-invoice .dv-filter-group {
-  padding: 12px 0 4px !important;
-  border-bottom: 0 !important;
-}
-
-#view-invoice .dv-filter-group-title {
-  margin: 8px 0 !important;
-  color: #374151 !important;
-  font-size: 11px !important;
-  font-weight: 600 !important;
-  letter-spacing: .5px !important;
-}
-
-#view-invoice .dv-filter-option {
-  min-height: 30px !important;
-  padding: 4px 0 !important;
-  gap: 8px !important;
-  color: #4B5563 !important;
-  font-size: 13px !important;
-}
-
-#view-invoice .dv-filter-checkbox {
-  display: inline-block !important;
-  width: 16px !important;
-  height: 16px !important;
-  border-color: #CBD5E1 !important;
-  border-radius: 4px !important;
-  background: #FFFFFF !important;
-}
-
-#view-invoice .dv-filter-option input:checked + .dv-filter-checkbox {
-  border-color: #F97316 !important;
-  background: #F97316 !important;
-}
-
-#view-invoice .dv-filter-option input:checked ~ .dv-filter-text {
-  color: #F97316 !important;
-  font-weight: 600 !important;
-}
-
-#view-invoice .dv-filter-count {
-  min-width: 22px !important;
-  padding: 2px 7px !important;
-  border-radius: 999px !important;
-  background: #F3F4F6 !important;
-  color: #6B7280 !important;
-  font-size: 11px !important;
-  font-weight: 500 !important;
-}
-
-#view-invoice .dv-filter-option input:checked ~ .dv-filter-count {
-  background: #FFF1E8 !important;
-  color: #F97316 !important;
-}
-
-#view-invoice .table-wrapper {
-  min-width: 0 !important;
-  min-height: 0 !important;
-  overflow: auto !important;
-}
-
-#view-invoice .data-table {
-  width: 100% !important;
-  border-collapse: collapse !important;
-  background: #FFFFFF !important;
-}
-
-#view-invoice .data-table thead th {
-  position: sticky !important;
-  top: 0 !important;
-  z-index: 2 !important;
-  height: 44px !important;
-  padding: 0 12px !important;
-  border-bottom: 1px solid #E5E7EB !important;
-  background: #F8FAFC !important;
-  color: #6B7280 !important;
-  font-size: 12px !important;
-  font-weight: 600 !important;
-  white-space: nowrap !important;
-}
-
-#view-invoice .data-table tbody tr {
-  height: 48px !important;
-  border-bottom: 1px solid #F1F5F9 !important;
-}
-
-#view-invoice .data-table tbody tr:hover {
-  background: #FFF7ED !important;
-}
-
-#view-invoice .data-table tbody td {
-  padding: 8px 12px !important;
-  color: #111827 !important;
-  font-size: 13px !important;
-  vertical-align: middle !important;
-}
-
-#view-invoice .pagination-container {
-  min-height: 34px !important;
-  padding: 2px 12px !important;
-  border-top: 1px solid #E5E7EB !important;
-}
-
-#view-invoice .pagination-controls {
-  height: 28px !important;
-  gap: 6px !important;
-}
-
-#view-invoice .pagination-controls .btn {
-  height: 28px !important;
-  min-height: 28px !important;
-  padding: 0 8px !important;
-  font-size: 11px !important;
-}
-
-@media (max-width: 768px) {
-  #view-invoice {
-    overflow-y: auto !important;
-  }
-
-  #view-invoice .dv-status-cards-outer {
-    padding: 8px 10px !important;
-  }
-
-  #view-invoice .dv-status-cards {
-    display: grid !important;
-    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-    gap: 8px !important;
-    overflow: visible !important;
-  }
-
-  #view-invoice .dv-status-card {
-    width: auto !important;
-    min-width: 0 !important;
-  }
-
-  #view-invoice .dv-search-header {
-    height: 56px !important;
-    min-height: 56px !important;
-    padding: 8px 10px !important;
-    gap: 6px !important;
-  }
-
-  #view-invoice .dv-search-header > div:first-child {
-    flex: 1 1 auto !important;
-    min-width: 0 !important;
-  }
-
-  #view-invoice .dv-search-header .search-input {
-    padding-left: 38px !important;
-    font-size: 12px !important;
-  }
-
-  #view-invoice .table-actions-wrapper {
-    gap: 4px !important;
-  }
-
-  #view-invoice .table-actions-wrapper .btn {
-    width: 36px !important;
-    min-width: 36px !important;
-    padding: 0 !important;
-  }
-
-  #view-invoice .table-actions-wrapper .btn span:not(.material-symbols-rounded) {
-    display: none !important;
-  }
-
-  #view-invoice .dv-main-layout {
-    flex-direction: column !important;
-    overflow: visible !important;
-  }
-
-  #view-invoice .dv-filter-sidebar {
-    width: 100% !important;
-    max-height: none !important;
-    padding: 10px !important;
-    border-right: 0 !important;
-    border-bottom: 1px solid #E5E7EB !important;
-  }
-
-  #view-invoice .dv-filter-sidebar.is-hidden {
-    display: none !important;
-  }
-
-  #view-invoice .table-wrapper {
-    overflow-x: auto !important;
-    -webkit-overflow-scrolling: touch;
-  }
-
-  #view-invoice .data-table {
-    min-width: 680px !important;
-  }
-
-  #view-invoice .pagination-container > div:first-child {
-    display: none !important;
-  }
-
-  #view-invoice .pagination-container {
-    justify-content: flex-end !important;
-  }
-}
-
-/* Compact pagination controls: prevent footer actions from overflowing. */
-.pagination-container,
-[id^="dv-pagination-"] {
-  box-sizing: border-box !important;
-  min-width: 0 !important;
-  max-width: 100% !important;
-  overflow: hidden !important;
-}
-
-.pagination-controls,
-.pagination-container .pagination-controls,
-[id^="dv-pagination-"] .pagination-controls {
-  display: flex !important;
-  align-items: center !important;
-  flex-wrap: nowrap !important;
-  flex: 0 1 auto !important;
-  min-width: 0 !important;
-  max-width: 100% !important;
-  height: 28px !important;
-  gap: 4px !important;
-}
-
-.pagination-controls .pagination-page-btn,
-.pagination-container .pagination-page-btn,
-[id^="dv-pagination-"] .pagination-page-btn,
-#view-my_request .pagination-controls .pagination-page-btn,
-#view-invoice .pagination-controls .pagination-page-btn {
-  flex: 0 0 28px !important;
-  width: 28px !important;
-  min-width: 28px !important;
-  max-width: 28px !important;
-  height: 28px !important;
-  min-height: 28px !important;
-  padding: 0 !important;
-  border: 1px solid #E5E7EB !important;
-  border-radius: 6px !important;
-  background: #FFFFFF !important;
-  color: #374151 !important;
-  box-shadow: none !important;
-  font-size: 11px !important;
-  font-weight: 500 !important;
-  line-height: 14px !important;
-}
-
-.pagination-controls .pagination-page-btn.is-active,
-.pagination-container .pagination-page-btn.is-active,
-[id^="dv-pagination-"] .pagination-page-btn.is-active,
-#view-my_request .pagination-controls .pagination-page-btn.is-active,
-#view-invoice .pagination-controls .pagination-page-btn.is-active {
-  border-color: #F97316 !important;
-  background: #FFF7ED !important;
-  color: #EA580C !important;
-  font-weight: 600 !important;
-}
-
-.pagination-controls .pagination-nav-btn,
-.pagination-container .pagination-nav-btn,
-[id^="dv-pagination-"] .pagination-nav-btn,
-#view-my_request .pagination-controls .pagination-nav-btn,
-#view-invoice .pagination-controls .pagination-nav-btn {
-  flex: 0 1 auto !important;
-  width: auto !important;
-  min-width: 0 !important;
-  max-width: 48px !important;
-  height: 28px !important;
-  min-height: 28px !important;
-  padding: 0 7px !important;
-  border-radius: 6px !important;
-  box-shadow: none !important;
-  font-size: 11px !important;
-  font-weight: 500 !important;
-  line-height: 14px !important;
-}
-
-.pagination-ellipsis {
-  display: inline-flex !important;
-  align-items: center !important;
-  justify-content: center !important;
-  flex: 0 0 12px !important;
-  width: 12px !important;
-  min-width: 12px !important;
-  padding: 0 !important;
-  color: #94A3B8 !important;
-  font-size: 11px !important;
-  line-height: 14px !important;
-}
-
-@media (max-width: 480px) {
-  .pagination-container,
-  [id^="dv-pagination-"] {
-    padding-inline: 8px !important;
-    gap: 4px !important;
-  }
-
-  .pagination-controls,
-  .pagination-container .pagination-controls,
-  [id^="dv-pagination-"] .pagination-controls {
-    gap: 3px !important;
-  }
-
-  .pagination-controls .pagination-page-btn,
-  .pagination-container .pagination-page-btn,
-  [id^="dv-pagination-"] .pagination-page-btn,
-  #view-my_request .pagination-controls .pagination-page-btn,
-  #view-invoice .pagination-controls .pagination-page-btn {
-    flex-basis: 26px !important;
-    width: 26px !important;
-    min-width: 26px !important;
-    max-width: 26px !important;
-    height: 26px !important;
-    min-height: 26px !important;
-    font-size: 10.5px !important;
-  }
-
-  .pagination-controls .pagination-nav-btn,
-  .pagination-container .pagination-nav-btn,
-  [id^="dv-pagination-"] .pagination-nav-btn,
-  #view-my_request .pagination-controls .pagination-nav-btn,
-  #view-invoice .pagination-controls .pagination-nav-btn {
-    height: 26px !important;
-    min-height: 26px !important;
-    max-width: 42px !important;
-    padding-inline: 5px !important;
-    font-size: 10.5px !important;
-  }
-}

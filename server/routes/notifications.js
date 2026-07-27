@@ -105,6 +105,150 @@ router.put('/read-all', async (req, res) => {
     }
 });
 
+// PUT /api/notifications/:id/pin – Toggle ghim/bỏ ghim
+router.put('/:id/pin', async (req, res) => {
+    const { id } = req.params;
+    const userEmail = req.user.email;
+    console.log(`[Notification API] Pin request received - ID: ${id}, User: ${userEmail}`);
+    try {
+        const result = await pool.query(
+            `UPDATE "notification"
+             SET is_pinned = NOT COALESCE(is_pinned, false)
+             WHERE id = $1 AND user_email = $2
+             RETURNING *`,
+            [id, userEmail]
+        );
+        console.log(`[Notification API] Pin SQL executed - rows returned: ${result.rows.length}`);
+        if (result.rows.length === 0) {
+            console.log(`[Notification API] Pin failed - notification not found or not owned by user`);
+            return res.status(404).json({ error: 'Notification not found' });
+        }
+        res.json(result.rows[0]);
+    } catch (err) {
+        console.error('[Notification API] Error toggling pin', err);
+        res.status(500).json({ error: err.message });
+    }
+});
+
+// PUT /api/notifications/:id/flag – Toggle gắn cờ/bỏ cờ (task)
+router.put('/:id/flag', async (req, res) => {
+    const { id } = req.params;
+    const userEmail = req.user.email;
+    const { note } = req.body || {};
+    console.log(`[Notification API] Flag request received - ID: ${id}, User: ${userEmail}, Note: ${note}`);
+    try {
+        const result = await pool.query(
+            `UPDATE "notification"
+             SET is_flagged = NOT COALESCE(is_flagged, false),
+                 flagged_note = CASE WHEN NOT COALESCE(is_flagged, false) THEN $3 ELSE NULL END
+             WHERE id = $1 AND user_email = $2
+             RETURNING *`,
+            [id, userEmail, note || null]
+        );
+        console.log(`[Notification API] Flag SQL executed - rows returned: ${result.rows.length}`);
+        if (result.rows.length === 0) {
+            console.log(`[Notification API] Flag failed - notification not found or not owned by user`);
+            return res.status(404).json({ error: 'Notification not found' });
+        }
+        res.json(result.rows[0]);
+    } catch (err) {
+        console.error('[Notification API] Error toggling flag', err);
+        res.status(500).json({ error: err.message });
+    }
+});
+
+// GET /api/notifications/tasks – Lấy danh sách notification đang flagged (Task Pending)
+router.get('/tasks', async (req, res) => {
+    const userEmail = req.user.email;
+    try {
+        const result = await pool.query(
+            `SELECT * FROM "notification"
+             WHERE user_email = $1 AND is_flagged = true AND deleted_at IS NULL
+             ORDER BY created_date DESC`,
+            [userEmail]
+        );
+        res.json(result.rows);
+    } catch (err) {
+        console.error('[Notification] Error fetching tasks', err);
+        res.status(500).json({ error: err.message });
+    }
+});
+
+// PUT /api/notifications/:id/complete-task – Đánh dấu task hoàn thành (bỏ flag)
+router.put('/:id/complete-task', async (req, res) => {
+    const { id } = req.params;
+    const userEmail = req.user.email;
+    try {
+        const result = await pool.query(
+            `UPDATE "notification"
+             SET is_flagged = false, flagged_note = NULL
+             WHERE id = $1 AND user_email = $2
+             RETURNING *`,
+            [id, userEmail]
+        );
+        if (result.rows.length === 0) return res.status(404).json({ error: 'Notification not found' });
+        res.json(result.rows[0]);
+    } catch (err) {
+        console.error('[Notification] Error completing task', err);
+        res.status(500).json({ error: err.message });
+    }
+});
+
+// GET /api/notifications/watches – Lấy danh sách request user đang theo dõi
+router.get('/watches', async (req, res) => {
+    const userEmail = req.user.email;
+    try {
+        const result = await pool.query(
+            `SELECT * FROM request_watches WHERE user_email = $1 ORDER BY updated_at DESC`,
+            [userEmail]
+        );
+        res.json(result.rows);
+    } catch (err) {
+        console.error('[Notification] Error fetching watches', err);
+        res.status(500).json({ error: err.message });
+    }
+});
+
+// POST /api/notifications/watch – Bắt đầu theo dõi request (auto-called when tagged)
+router.post('/watch', async (req, res) => {
+    const userEmail = req.user.email;
+    const { requestId } = req.body;
+    if (!requestId) return res.status(400).json({ error: 'Missing requestId' });
+    try {
+        await pool.query(
+            `INSERT INTO request_watches (user_email, request_id, is_watching)
+             VALUES ($1, $2, true)
+             ON CONFLICT (user_email, request_id)
+             DO UPDATE SET is_watching = true, updated_at = CURRENT_TIMESTAMP`,
+            [userEmail, requestId]
+        );
+        res.json({ message: 'Now watching request', requestId });
+    } catch (err) {
+        console.error('[Notification] Error watching request', err);
+        res.status(500).json({ error: err.message });
+    }
+});
+
+// PUT /api/notifications/unwatch – Bỏ theo dõi request
+router.put('/unwatch', async (req, res) => {
+    const userEmail = req.user.email;
+    const { requestId } = req.body;
+    if (!requestId) return res.status(400).json({ error: 'Missing requestId' });
+    try {
+        await pool.query(
+            `INSERT INTO request_watches (user_email, request_id, is_watching)
+             VALUES ($1, $2, false)
+             ON CONFLICT (user_email, request_id)
+             DO UPDATE SET is_watching = false, updated_at = CURRENT_TIMESTAMP`,
+            [userEmail, requestId]
+        );
+        res.json({ message: 'Unfollowed request', requestId });
+    } catch (err) {
+        console.error('[Notification] Error unwatching request', err);
+        res.status(500).json({ error: err.message });
+    }
+});
+
 // Đăng ký Web Push
 router.post('/subscribe', async (req, res) => {
     try {
