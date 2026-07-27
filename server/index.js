@@ -119,6 +119,7 @@ app.use('/api/table', require('./routes/dynamic_crud')); // Dynamic Router for 1
 app.use('/api/actions', require('./routes/actions'));
 app.use('/api/my-views', require('./routes/myViews'));
 app.use('/api/notifications', require('./routes/notifications').router);
+app.use('/api/backup', require('./routes/backup'));
 
 // Health check
 app.get('/api/health', (req, res) => {
