@@ -1706,7 +1706,7 @@ function buildTableStatusCards(moduleKey, data) {
         <div style="display:flex; flex-direction:column; gap:2px; min-width:0;"><div style="font-size:16px; font-weight:700; color:#111827; line-height:1; font-family:Inter,sans-serif;">${formatNumber(card.count)}</div><div style="font-size:11px; font-weight:500; color:#6B7280; font-family:Inter,sans-serif; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;" title="${escapeHTML(String(card.label))}">${escapeHTML(String(card.label))}</div></div>
       </div>`).join('')}</div>`;
   }
-  if (!['employee', 'employee_active', 'payment', 'expense', 'request', 'service', 'asset', 'mtr'].includes(moduleKey)) {
+  if (!['employee', 'employee_active', 'payment', 'expense', 'invoice', 'request', 'service', 'asset', 'mtr'].includes(moduleKey)) {
     return '';
   }
   let counts = {};
@@ -1720,6 +1720,7 @@ function buildTableStatusCards(moduleKey, data) {
        if (moduleKey === 'employee' || moduleKey === 'employee_active') facetKey = 'status';
        else if (moduleKey === 'payment') facetKey = 'payment_status';
        else if (moduleKey === 'expense') facetKey = 'expense_type';
+       else if (moduleKey === 'invoice') facetKey = 'invoice_status';
        else if (moduleKey === 'request') facetKey = 'sr_status';
        else if (moduleKey === 'service') facetKey = 'status';
        else if (moduleKey === 'asset') facetKey = 'status';
@@ -1746,6 +1747,11 @@ function buildTableStatusCards(moduleKey, data) {
     } else if (moduleKey === 'expense') {
       data.forEach(r => {
         const s = r.expense_type || 'OPEX';
+        counts[s] = (counts[s] || 0) + 1;
+      });
+    } else if (moduleKey === 'invoice') {
+      data.forEach(r => {
+        const s = r.invoice_status || 'Draft';
         counts[s] = (counts[s] || 0) + 1;
       });
     } else if (moduleKey === 'request') {
@@ -1795,6 +1801,20 @@ function buildTableStatusCards(moduleKey, data) {
     };
   } else if (moduleKey === 'expense') {
     colorMap = { 'CAPEX': '#7c3aed', 'OPEX': '#ea580c' };
+  } else if (moduleKey === 'invoice') {
+    counts = {
+      'Draft': 0,
+      'Issued': 0,
+      'Paid': 0,
+      'Void': 0,
+      ...counts
+    };
+    colorMap = {
+      'Draft': '#64748b',
+      'Issued': '#3b82f6',
+      'Paid': '#10b981',
+      'Void': '#ef4444'
+    };
   } else if (moduleKey === 'request') {
     colorMap = { 'Draft': '#64748b', 'Submitted': '#3b82f6', 'Pending Approval': '#3b82f6', 'Approved': '#10b981', 'Rejected': '#ef4444', 'Closed': '#64748b', 'Open': '#64748b' };
   } else if (moduleKey === 'service') {
@@ -1817,7 +1837,9 @@ function buildTableStatusCards(moduleKey, data) {
 
   const icons = { 
     'Draft': 'edit_note',
+    'Issued': 'receipt_long',
     'Paid': 'task_alt',
+    'Void': 'block',
     'Not Due Yet': 'schedule',
     'Overdue': 'warning',
     'Submitted For Payment': 'send',
@@ -1906,13 +1928,13 @@ window.toggleMoreFilterOptions = function(btn, groupUniqueKey) {
 
 function buildDropdownFiltersHTML(moduleKey) {
   const mod = MODULES[moduleKey];
-  const allowedModules = ['employee', 'employee_active', 'payment', 'expense', 'my_request', 'my_approval', 'my_task', 'request', 'service', 'asset', 'mtr', 'account', 'my_company'];
+  const allowedModules = ['employee', 'employee_active', 'payment', 'expense', 'invoice', 'my_request', 'my_approval', 'my_task', 'request', 'service', 'asset', 'mtr', 'account', 'my_company'];
   if (!allowedModules.includes(moduleKey) && !(mod && mod.groupBy)) {
     return '';
   }
 
   // For client-side filtered modules, use original unfiltered data so sidebar counts don't disappear when a filter is active
-  const serverFilteredModulesForBuild = ['employee', 'employee_active', 'payment', 'expense', 'request', 'service', 'asset', 'mtr', 'account'];
+  const serverFilteredModulesForBuild = ['employee', 'employee_active', 'payment', 'expense', 'invoice', 'request', 'service', 'asset', 'mtr', 'account'];
   const isClientSideModule = !serverFilteredModulesForBuild.includes(moduleKey);
   const data = (isClientSideModule && originalClientData[moduleKey]) ? originalClientData[moduleKey] : (currentData || []);
   const filters = activeDropdownFilters[moduleKey] || {};
@@ -2145,6 +2167,47 @@ function buildDropdownFiltersHTML(moduleKey) {
        data.forEach(r => { const val = resolveCompanyForRecord(r); companyCounts[val] = (companyCounts[val] || 0) + 1; });
     }
     filterGroups.push({ key: 'my_company', label: 'Company', values: companyCounts });
+
+  } else if (moduleKey === 'invoice') {
+    const buildInvoiceFacet = (facetKey, rowKey, fallbackValue) => {
+      const counts = {};
+      const originalFacet = originalFacetedSummary[moduleKey]?.[facetKey];
+      const currentFacet = currentFacetedSummary?.[facetKey];
+
+      if (originalFacet) {
+        for (const [key, value] of Object.entries(originalFacet)) {
+          counts[key === 'Unknown' ? fallbackValue : key] = value || 0;
+        }
+      }
+
+      if (currentFacet) {
+        for (const key of Object.keys(counts)) counts[key] = 0;
+        for (const [key, value] of Object.entries(currentFacet)) {
+          counts[key === 'Unknown' ? fallbackValue : key] = value || 0;
+        }
+      } else if (!originalFacet) {
+        data.forEach(row => {
+          const value = row[rowKey] || fallbackValue;
+          counts[value] = (counts[value] || 0) + 1;
+        });
+      }
+
+      return counts;
+    };
+
+    const statusCounts = {
+      Draft: 0,
+      Issued: 0,
+      Paid: 0,
+      Void: 0,
+      ...buildInvoiceFacet('invoice_status', 'invoice_status', 'Draft')
+    };
+    const typeCounts = buildInvoiceFacet('invoice_type', 'invoice_type', 'N/A');
+    const currencyCounts = buildInvoiceFacet('currency', 'currency', 'N/A');
+
+    filterGroups.push({ key: 'invoice_status', label: 'Invoice Status', values: statusCounts });
+    filterGroups.push({ key: 'invoice_type', label: 'Invoice Type', values: typeCounts });
+    filterGroups.push({ key: 'currency', label: 'Currency', values: currencyCounts });
 
   } else if (['my_request', 'my_approval', 'my_task', 'request'].includes(moduleKey)) {
     const statusCounts = {};
@@ -2570,7 +2633,7 @@ window.toggleTableFilter = function(moduleKey, filterKey, filterValue, checked) 
   moduleStates[moduleKey].page = 1;
   moduleStates[moduleKey].scrollTop = 0;
   
-  const serverFilteredModules = ['employee', 'employee_active', 'payment', 'expense', 'request', 'service', 'asset', 'mtr', 'account'];
+  const serverFilteredModules = ['employee', 'employee_active', 'payment', 'expense', 'invoice', 'request', 'service', 'asset', 'mtr', 'account'];
   if (serverFilteredModules.includes(moduleKey)) {
       renderTableView(moduleKey, 1, false);
   } else {
@@ -2588,7 +2651,7 @@ window.clearTableFilters = function(moduleKey) {
   // Manually uncheck to avoid full DOM redraw which resets faceted counts
   document.querySelectorAll(`#view-${moduleKey} .dv-filter-option input[type="checkbox"]`).forEach(cb => cb.checked = false);
   
-  const serverFilteredModules = ['employee', 'employee_active', 'payment', 'expense', 'request', 'service', 'asset', 'mtr', 'account'];
+  const serverFilteredModules = ['employee', 'employee_active', 'payment', 'expense', 'invoice', 'request', 'service', 'asset', 'mtr', 'account'];
   if (serverFilteredModules.includes(moduleKey)) {
       renderTableView(moduleKey, 1, false);
   } else {
@@ -2794,7 +2857,7 @@ async function renderTableView(moduleKey, page = 1, skipFetch = false) {
             }
         }
         // Cache original unfiltered data for client-side filtered modules (preserves filter sidebar counts)
-        const serverFilteredModules = ['employee', 'employee_active', 'payment', 'expense', 'request', 'service', 'asset', 'mtr', 'account'];
+        const serverFilteredModules = ['employee', 'employee_active', 'payment', 'expense', 'invoice', 'request', 'service', 'asset', 'mtr', 'account'];
         if (!serverFilteredModules.includes(moduleKey) && filterParams === '') {
           originalClientData[moduleKey] = [...data];
         }
@@ -2819,12 +2882,12 @@ async function renderTableView(moduleKey, page = 1, skipFetch = false) {
         const isActive = pageNum === currentTablePage;
         if (totalPages > 5 && pageNum !== 1 && pageNum !== totalPages && Math.abs(pageNum - currentTablePage) > 1) {
           if (pageNum === 2 || pageNum === totalPages - 1) {
-            return `<span style="color: #9CA3AF; padding: 0 4px;">...</span>`;
+          return `<span class="pagination-ellipsis">...</span>`;
           }
           return '';
         }
         return `
-          <button class="btn" onclick="changePage('${moduleKey}', ${pageNum})" style="height: 36px !important; width: 36px !important; padding: 0 !important; display: inline-flex !important; align-items: center !important; justify-content: center !important; font-size: 13px !important; border: 1px solid ${isActive ? '#FF6A00' : '#E5E7EB'} !important; border-radius: 6px !important; background: ${isActive ? '#FFF1E8' : '#FFFFFF'} !important; color: ${isActive ? '#FF6A00' : '#374151'} !important; font-weight: ${isActive ? '600' : '500'} !important; cursor: pointer; transition: all 0.2s ease;">${pageNum}</button>
+          <button class="btn pagination-page-btn ${isActive ? 'is-active' : ''}" onclick="changePage('${moduleKey}', ${pageNum})">${pageNum}</button>
         `;
       }).join('');
     }
@@ -2838,9 +2901,9 @@ async function renderTableView(moduleKey, page = 1, skipFetch = false) {
           Showing <strong style="color: #111827;">${startRecord}-${endRecord}</strong> of <strong style="color: #111827;">${total}</strong> records
         </div>
         <div class="pagination-controls" style="display: flex; gap: 8px; align-items: center; height: 48px;">
-          <button class="btn" onclick="changePage('${moduleKey}', ${currentTablePage - 1})" ${currentTablePage <= 1 ? 'disabled' : ''} style="height: 36px !important; padding: 6px 12px !important; font-size: 13px !important; border: 1px solid #E5E7EB !important; border-radius: 6px !important; background: #FFFFFF !important; color: #374151 !important; font-weight: 500 !important; cursor: pointer; transition: all 0.2s ease;">${t('table.prev', 'Prev')}</button>
+          <button class="btn pagination-nav-btn" onclick="changePage('${moduleKey}', ${currentTablePage - 1})" ${currentTablePage <= 1 ? 'disabled' : ''}>${t('table.prev', 'Prev')}</button>
           ${pageButtonsHTML}
-          <button class="btn" onclick="changePage('${moduleKey}', ${currentTablePage + 1})" ${currentTablePage >= totalPages ? 'disabled' : ''} style="height: 36px !important; padding: 6px 12px !important; font-size: 13px !important; border: 1px solid #E5E7EB !important; border-radius: 6px !important; background: #FFFFFF !important; color: #374151 !important; font-weight: 500 !important; cursor: pointer; transition: all 0.2s ease;">${t('table.next', 'Next')}</button>
+          <button class="btn pagination-nav-btn" onclick="changePage('${moduleKey}', ${currentTablePage + 1})" ${currentTablePage >= totalPages ? 'disabled' : ''}>${t('table.next', 'Next')}</button>
         </div>
       </div>
     ` : '';
@@ -2849,7 +2912,8 @@ async function renderTableView(moduleKey, page = 1, skipFetch = false) {
     document.getElementById('topbar-actions-custom').innerHTML = '';
 
     const dropdownFiltersHTML = buildDropdownFiltersHTML(moduleKey);
-    const isSidebarModule = (moduleKey === 'employee' || moduleKey === 'employee_active' || moduleKey === 'payment' || moduleKey === 'expense' || moduleKey === 'request' || moduleKey === 'service' || moduleKey === 'asset' || moduleKey === 'mtr' || moduleKey === 'account' || moduleKey === 'my_company' || !!(mod && mod.groupBy));
+    const isSidebarModule = (moduleKey === 'employee' || moduleKey === 'employee_active' || moduleKey === 'payment' || moduleKey === 'expense' || moduleKey === 'invoice' || moduleKey === 'request' || moduleKey === 'service' || moduleKey === 'asset' || moduleKey === 'mtr' || moduleKey === 'account' || moduleKey === 'my_company' || !!(mod && mod.groupBy));
+    const financeListModules = new Set(['payment', 'expense', 'invoice', 'account']);
 
     const actionsHTML = `
       ${await buildActionButtons(moduleKey)}
@@ -2858,8 +2922,8 @@ async function renderTableView(moduleKey, page = 1, skipFetch = false) {
       ` : ''}
       ${isSidebarModule ? `<button class="btn table-filter-sidebar-toggle" id="table-filter-sidebar-toggle-${moduleKey}" type="button" aria-expanded="${!window.tableFilterSidebarHidden[moduleKey]}" onclick="toggleTableFilterSidebar('${moduleKey}')"><span class="material-symbols-rounded">filter_list</span><span class="table-filter-sidebar-toggle-label">${window.tableFilterSidebarHidden[moduleKey] ? 'Hiện filter' : 'Ẩn filter'}</span></button>` : ''}
       ${moduleKey === 'my_request' && dropdownFiltersHTML ? `<button class="btn btn-outline btn-sm table-filter-toggle" id="table-filter-toggle-${moduleKey}" type="button" aria-expanded="${window.tableFilterPanelOpen[moduleKey] ? 'true' : 'false'}" onclick="toggleTableFilterPanel('${moduleKey}')"><span class="material-symbols-rounded" style="font-size:16px;">filter_list</span><span class="filter-toggle-label">${window.tableFilterPanelOpen[moduleKey] ? 'Ẩn filter' : 'Hiện filter'}</span></button>` : ''}
-      ${isActionAllowed(moduleKey, 'add') ? `<button class="btn btn-custom-action" onclick="openAddModal('${moduleKey}')"><span class="material-symbols-rounded">add</span><span>${t('table.add', 'Add')}</span></button>` : ''}
-      <button class="btn btn-outline btn-sm" onclick="exportToCSV('${moduleKey}')"><span class="material-symbols-rounded" style="font-size:14px;">upload</span> ${t('table.export', 'Export')}</button>
+      ${!financeListModules.has(moduleKey) && isActionAllowed(moduleKey, 'add') ? `<button class="btn btn-custom-action" onclick="openAddModal('${moduleKey}')"><span class="material-symbols-rounded">add</span><span>${t('table.add', 'Add')}</span></button>` : ''}
+      <button class="btn btn-outline btn-sm" onclick="exportToCSV('${moduleKey}')"><span class="material-symbols-rounded">upload</span><span>${t('table.export', 'Export')}</span></button>
     `;
 
     const statusCardsHTML = buildTableStatusCards(moduleKey, data);
@@ -3004,7 +3068,7 @@ window.changePage = function(moduleKey, page) {
   if (moduleStates[moduleKey]) moduleStates[moduleKey].scrollTop = 0;
   
   const dropdownFilters = activeDropdownFilters[moduleKey] || {};
-  const serverFilteredModules = ['employee', 'employee_active', 'payment', 'expense', 'request', 'service', 'asset', 'mtr', 'account'];
+  const serverFilteredModules = ['employee', 'employee_active', 'payment', 'expense', 'invoice', 'request', 'service', 'asset', 'mtr', 'account'];
   const isGlobalFetch = !serverFilteredModules.includes(moduleKey) && Object.keys(dropdownFilters).length > 0;
   
   if (isGlobalFetch && currentData && currentData.length > 50) {
@@ -3280,7 +3344,33 @@ const debouncedFilterTable = debounce((moduleKey, query) => {
   applyAllFilters(moduleKey);
 }, 250);
 
+const debouncedInvoiceServerSearch = debounce(async (query) => {
+  const activeElement = document.activeElement;
+  const shouldRestoreFocus = !!activeElement?.closest?.('#view-invoice .dv-search-header');
+  if (!moduleStates.invoice) moduleStates.invoice = {};
+  moduleStates.invoice.search = query;
+  moduleStates.invoice.serverSearch = query.trim();
+  moduleStates.invoice.page = 1;
+  await renderTableView('invoice', 1, false);
+
+  if (shouldRestoreFocus) {
+    const searchInput = document.querySelector('#view-invoice .dv-search-header .search-input');
+    if (searchInput) {
+      searchInput.focus();
+      const caretPosition = searchInput.value.length;
+      searchInput.setSelectionRange(caretPosition, caretPosition);
+    }
+  }
+}, 300);
+
 function filterTable(moduleKey, query) {
+  if (moduleKey === 'invoice') {
+    currentSearch = query.toLowerCase();
+    if (!moduleStates.invoice) moduleStates.invoice = {};
+    moduleStates.invoice.search = query;
+    debouncedInvoiceServerSearch(query);
+    return;
+  }
   debouncedFilterTable(moduleKey, query);
 }
 
@@ -3304,7 +3394,7 @@ function applyAllFilters(moduleKey) {
   const countEl = document.getElementById(`count-${moduleKey}`);
   if (!tbody) return;
 
-  const serverFilteredModules = ['employee', 'employee_active', 'payment', 'expense', 'request', 'service', 'asset', 'mtr', 'account'];
+  const serverFilteredModules = ['employee', 'employee_active', 'payment', 'expense', 'invoice', 'request', 'service', 'asset', 'mtr', 'account'];
   const mod = MODULES[moduleKey];
   const colFilters = activeColumnFilters[moduleKey] || {};
   const dropdownFilters = activeDropdownFilters[moduleKey] || {};
@@ -3467,19 +3557,19 @@ function applyAllFilters(moduleKey) {
            const isActive = pageNum === renderPage;
            if (totalPages > 5 && pageNum !== 1 && pageNum !== totalPages && Math.abs(pageNum - renderPage) > 1) {
              if (pageNum === 2 || pageNum === totalPages - 1) {
-               return `<span style="color: #9CA3AF; padding: 0 4px;">...</span>`;
+               return `<span class="pagination-ellipsis">...</span>`;
              }
              return '';
            }
            return `
-             <button class="btn" onclick="changePage('${moduleKey}', ${pageNum})" style="height: 36px !important; width: 36px !important; padding: 0 !important; display: inline-flex !important; align-items: center !important; justify-content: center !important; font-size: 13px !important; border: 1px solid ${isActive ? '#FF6A00' : '#E5E7EB'} !important; border-radius: 6px !important; background: ${isActive ? '#FFF1E8' : '#FFFFFF'} !important; color: ${isActive ? '#FF6A00' : '#374151'} !important; font-weight: ${isActive ? '600' : '500'} !important; cursor: pointer; transition: all 0.2s ease;">${pageNum}</button>
+             <button class="btn pagination-page-btn ${isActive ? 'is-active' : ''}" onclick="changePage('${moduleKey}', ${pageNum})">${pageNum}</button>
            `;
          }).join('');
 
          pagControlsEl.innerHTML = `
-           <button class="btn" onclick="changePage('${moduleKey}', ${renderPage - 1})" ${renderPage <= 1 ? 'disabled' : ''} style="height: 36px !important; padding: 6px 12px !important; font-size: 13px !important; border: 1px solid #E5E7EB !important; border-radius: 6px !important; background: #FFFFFF !important; color: #374151 !important; font-weight: 500 !important; cursor: pointer; transition: all 0.2s ease;">${t('table.prev', 'Prev')}</button>
+           <button class="btn pagination-nav-btn" onclick="changePage('${moduleKey}', ${renderPage - 1})" ${renderPage <= 1 ? 'disabled' : ''}>${t('table.prev', 'Prev')}</button>
            ${pageButtonsHTML}
-           <button class="btn" onclick="changePage('${moduleKey}', ${renderPage + 1})" ${renderPage >= totalPages ? 'disabled' : ''} style="height: 36px !important; padding: 6px 12px !important; font-size: 13px !important; border: 1px solid #E5E7EB !important; border-radius: 6px !important; background: #FFFFFF !important; color: #374151 !important; font-weight: 500 !important; cursor: pointer; transition: all 0.2s ease;">${t('table.next', 'Next')}</button>
+           <button class="btn pagination-nav-btn" onclick="changePage('${moduleKey}', ${renderPage + 1})" ${renderPage >= totalPages ? 'disabled' : ''}>${t('table.next', 'Next')}</button>
          `;
          pagControlsEl.style.display = 'flex';
          pagControlsEl.style.alignItems = 'center';
@@ -3831,11 +3921,20 @@ async function openDetailInternal(moduleKey, pkVal, force = false, silent = fals
           actHTML = actions.map(act => {
             let btnClass = 'btn btn-custom-action';
             const actionColor = (act.color || '').toLowerCase();
+            const actionName = [act.action_id, act.label, act.display_name, act.name]
+              .filter(Boolean)
+              .join(' ')
+              .toLowerCase();
             if (actionColor.includes('red')) {
               btnClass += ' btn-custom-action-danger';
             } else if (actionColor.includes('green')) {
               btnClass += ' btn-custom-action-success';
             }
+            if (actionName.includes('withdraw')) btnClass += ' btn-custom-action-withdraw';
+            if (actionName.includes('edit')) btnClass += ' btn-custom-action-edit';
+            if (actionName.includes('submit')) btnClass += ' btn-custom-action-submit';
+            if (actionName.includes('restore')) btnClass += ' btn-custom-action-success';
+            if (actionName.includes('delete') || actionName.includes('reject')) btnClass += ' btn-custom-action-danger';
             const actionIdKey = act.action_id || act.id;
             const translatedLabel = (typeof t === 'function') ? t('action.' + actionIdKey, act.label || act.display_name || act.name) : (act.label || act.display_name || act.name);
             return `
@@ -4339,8 +4438,8 @@ function showPaymentPaidModal(mtrOptions, currentRecord, isChangeMtr = false) {
           </div>
         </div>
         <div style="display:flex;gap:8px;justify-content:flex-end;border-top:1px solid #E5E7EB;padding-top:16px;">
-          <button id="ppm-cancel" style="padding:8px 18px;border:1px solid #D1D5DB;background:#fff;color:#374151;border-radius:6px;font-size:13px;font-weight:600;cursor:pointer;font-family:inherit;">Cancel</button>
-          <button id="ppm-confirm" style="padding:8px 18px;background:var(--accent-green,#10B981);color:#fff;border:none;border-radius:6px;font-size:13px;font-weight:600;cursor:pointer;font-family:inherit;" ${mtrOptions.length === 0 ? 'disabled style="opacity:0.5;cursor:not-allowed;"' : ''}>${confirmText}</button>
+          <button id="ppm-cancel" class="btn btn-secondary">Cancel</button>
+          <button id="ppm-confirm" class="btn btn-success" ${mtrOptions.length === 0 ? 'disabled' : ''}>${confirmText}</button>
         </div>
       </div>
     `;
@@ -4840,8 +4939,8 @@ function buildDetailViewHTML(moduleKey, record) {
                 if (isDeleted) {
                   if (isSuperAdmin) {
                     return `
-                      <button class="btn btn-custom-action btn-custom-action-success" onclick="restoreRecord('${moduleKey}', '${pkVal}')" style="background: #ECFDF5; border: 1px solid #A7F3D0; color: #059669; font-size: 12px; font-weight: 600; padding: 6px 12px; border-radius: 6px; cursor: pointer; display: inline-flex; align-items: center; gap: 4px;">
-                        <span class="material-symbols-rounded" style="font-size: 16px; color: #059669;">settings_backup_restore</span> Restore
+                      <button class="btn btn-custom-action btn-custom-action-success" onclick="restoreRecord('${moduleKey}', '${pkVal}')">
+                        <span class="material-symbols-rounded">settings_backup_restore</span> Restore
                       </button>
                     `;
                   }
@@ -4851,8 +4950,8 @@ function buildDetailViewHTML(moduleKey, record) {
                 let editBtn = '';
                 if (canEdit && isActionAllowed(`${activeViewName}`, 'edit')) {
                   editBtn = `
-                    <button class="btn btn-custom-action" onclick="openEditModal('${moduleKey}', '${pkVal}')" style="background: #FFFFFF; border: 1px solid #E5E7EB; color: #334155; font-size: 12px; font-weight: 600; padding: 6px 12px; border-radius: 6px; cursor: pointer; display: inline-flex; align-items: center; gap: 4px;">
-                      <span class="material-symbols-rounded" style="font-size: 16px;">edit</span> ${t('detail.edit', 'Edit')}
+                    <button class="btn btn-custom-action btn-custom-action-edit" onclick="openEditModal('${moduleKey}', '${pkVal}')">
+                      <span class="material-symbols-rounded">edit</span> ${t('detail.edit', 'Edit')}
                     </button>
                   `;
                 }
@@ -4863,8 +4962,8 @@ function buildDetailViewHTML(moduleKey, record) {
 
                 if (shouldShowDelete) {
                   deleteBtn = `
-                    <button class="btn btn-custom-action btn-custom-action-danger" onclick="confirmDelete('${moduleKey}', '${pkVal}', '${displayName.replace(/'/g, "\\'")}' )" style="background: #FEF2F2; border: 1px solid #FCA5A5; color: #DC2626; font-size: 12px; font-weight: 600; padding: 6px 12px; border-radius: 6px; cursor: pointer; display: inline-flex; align-items: center; gap: 4px;">
-                      <span class="material-symbols-rounded" style="font-size: 16px; color: #DC2626;">delete</span> Delete
+                    <button class="btn btn-custom-action btn-custom-action-danger" onclick="confirmDelete('${moduleKey}', '${pkVal}', '${displayName.replace(/'/g, "\\'")}' )">
+                      <span class="material-symbols-rounded">delete</span> Delete
                     </button>
                   `;
                 }
@@ -5338,7 +5437,7 @@ function buildDetailViewHTML(moduleKey, record) {
                <span id="child-sum-${childKey}" style="font-size:13px; color:#64748B; font-weight:400;"></span>
                <div style="display:flex; gap:6px; align-items:center;">
                  ${isChildTableActionAllowed(childKey, 'add', moduleKey) ? `
-                   <button style="background:#F97316; border:none; color:#fff; font-weight:600; font-size:12px; padding:6px 14px; border-radius:6px; cursor:pointer; display:inline-flex; align-items:center; gap:4px; transition:background 0.2s;" onmouseover="this.style.background='#EA580C'" onmouseout="this.style.background='#F97316'" onclick="openAddModal('${childKey}', JSON.parse(decodeURI('${initialDataStr}')))"><span class="material-symbols-rounded" style="font-size:15px;">add</span> Add</button>
+                   <button class="btn btn-primary btn-sm" onclick="openAddModal('${childKey}', JSON.parse(decodeURI('${initialDataStr}')))"><span class="material-symbols-rounded">add</span> Add</button>
                  ` : ''}
                </div>
             </div>` : `<span id="child-sum-${childKey}" style="display:none;"></span>`}
@@ -6471,8 +6570,8 @@ async function loadChildTable(childKey, parentKey, parentPkVal) {
                     </div>
                   </div>
                   <div style="display:flex; gap:4px; margin-top:2px;">
-                    <button style="padding:3px 6px; border:none; background:transparent; cursor:pointer; color:#9CA3AF; border-radius:4px; transition:color 0.2s;" onmouseover="this.style.color='#6B7280'" onmouseout="this.style.color='#9CA3AF'" onclick="window.replyToComment(this, '${cmt.comment_by || authorName}', '${cmt.comment_id}', '${parentKey}', '${parentPkVal}')" title="${t('btn.reply', 'Reply')}"><span class="material-symbols-rounded" style="font-size:16px;">reply</span></button>
-                    ${(authUser.email === cmt.comment_by) ? `<button style="padding:3px 6px; border:none; background:transparent; cursor:pointer; color:#9CA3AF; border-radius:4px; transition:color 0.2s;" onmouseover="this.style.color='#EF4444'" onmouseout="this.style.color='#9CA3AF'" onclick="confirmDelete('${childKey}', '${cmt.comment_id}', t('msg.this_comment', 'this comment'))" title="${t('btn.delete', 'Delete')}"><span class="material-symbols-rounded" style="font-size:16px;">delete</span></button>` : ''}
+                    <button class="btn-icon" onclick="window.replyToComment(this, '${cmt.comment_by || authorName}', '${cmt.comment_id}', '${parentKey}', '${parentPkVal}')" title="${t('btn.reply', 'Reply')}"><span class="material-symbols-rounded">reply</span></button>
+                    ${(authUser.email === cmt.comment_by) ? `<button class="btn-icon btn-icon-danger" onclick="confirmDelete('${childKey}', '${cmt.comment_id}', t('msg.this_comment', 'this comment'))" title="${t('btn.delete', 'Delete')}"><span class="material-symbols-rounded">delete</span></button>` : ''}
                   </div>
                 </div>
                 ${toTags}
@@ -6511,12 +6610,12 @@ async function loadChildTable(childKey, parentKey, parentPkVal) {
            <div style="display:flex; gap:8px; align-items:center; justify-content:space-between; flex-wrap:wrap;">
               <div style="display:flex; gap:8px; align-items:center;">
                  <input type="file" id="inline-comment-file" style="display:none;" onchange="window.handleInlineFileChange(this)">
-                 <button onclick="this.closest('.inline-comment-box').querySelector('#inline-comment-file').click()" style="display:inline-flex; align-items:center; gap:5px; padding:8px 16px; height:40px; border:1px solid #E5E7EB; border-radius:8px; background:#FFFFFF; color:#475569; font-size:13px; font-weight:500; cursor:pointer; font-family:inherit; transition:all 0.2s; white-space:nowrap; box-sizing:border-box;" onmouseover="this.style.borderColor='#F97316'; this.style.color='#F97316';" onmouseout="this.style.borderColor='#E5E7EB'; this.style.color='#475569';"><span class="material-symbols-rounded" style="font-size:15px;">attach_file</span>${t('btn.attach_file', 'Attach File')}</button>
+                 <button class="btn btn-secondary" onclick="this.closest('.inline-comment-box').querySelector('#inline-comment-file').click()"><span class="material-symbols-rounded">attach_file</span>${t('btn.attach_file', 'Attach File')}</button>
                  <input type="hidden" id="inline-comment-file-b64">
                  <span id="inline-file-name" style="font-size:11px; color:#9CA3AF; max-width:100px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;"></span>
-                 <button onclick="const r=this.closest('.inline-comment-box').querySelector('#inline-link-row'); r.style.display = r.style.display==='none'?'flex':'none';" style="display:inline-flex; align-items:center; gap:5px; padding:8px 16px; height:40px; border:1px solid #E5E7EB; border-radius:8px; background:#FFFFFF; color:#475569; font-size:13px; font-weight:500; cursor:pointer; font-family:inherit; transition:all 0.2s; white-space:nowrap; box-sizing:border-box;" onmouseover="this.style.borderColor='#F97316'; this.style.color='#F97316';" onmouseout="this.style.borderColor='#E5E7EB'; this.style.color='#475569';"><span class="material-symbols-rounded" style="font-size:15px;">link</span>Attached Link</button>
+                 <button class="btn btn-secondary" onclick="const r=this.closest('.inline-comment-box').querySelector('#inline-link-row'); r.style.display = r.style.display==='none'?'flex':'none';"><span class="material-symbols-rounded">link</span>Attached Link</button>
               </div>
-              <button onclick="window.submitInlineComment(this, '${parentKey}', '${parentPkVal}', '${childKey}')" style="display:inline-flex; align-items:center; gap:6px; padding:8px 20px; height:40px; border:none; border-radius:8px; background:#F97316; color:#FFFFFF; font-size:14px; font-weight:600; cursor:pointer; font-family:inherit; transition:background 0.2s; flex-shrink:0; box-sizing:border-box;" onmouseover="this.style.background='#EA580C'" onmouseout="this.style.background='#F97316'">${typeof t === 'function' ? t('btn.send', 'Send') : 'Send'} <span class="material-symbols-rounded" style="font-size:15px;">send</span></button>
+              <button class="btn btn-primary" onclick="window.submitInlineComment(this, '${parentKey}', '${parentPkVal}', '${childKey}')">${typeof t === 'function' ? t('btn.send', 'Send') : 'Send'} <span class="material-symbols-rounded">send</span></button>
            </div>
            <!-- Link input row (hidden by default) -->
            <div id="inline-link-row" style="display:none; align-items:center; gap:8px;">
@@ -8489,7 +8588,7 @@ window.showCustomConfirm = function(title, message, confirmText = 'Confirm', onC
             <div id="custom-confirm-message" class="confirm-message" style="margin-bottom:24px; color:var(--text-secondary); font-size:13px; white-space:pre-wrap;"></div>
             <div class="modal-actions" style="justify-content: center;">
               <button class="btn btn-secondary" id="custom-confirm-cancel-btn">Cancel</button>
-              <button class="btn btn-primary" id="custom-confirm-btn" style="background:var(--accent-red);"></button>
+              <button class="btn btn-danger" id="custom-confirm-btn"></button>
             </div>
           </div>
         </div>
@@ -9917,7 +10016,7 @@ function renderDashboardView(viewKey, data) {
         <div class="table-actions-wrapper" id="table-actions-${viewKey}" style="display:flex; gap:8px; align-items:center;">
           <button class="btn dashboard-filter-toggle" id="dashboard-filter-toggle-${viewKey}" type="button" aria-expanded="${!window.dashboardFilterSidebarHidden[viewKey]}" onclick="toggleDashboardFilterSidebar('${viewKey}')"><span class="material-symbols-rounded">filter_list</span><span class="dashboard-filter-toggle-label">${window.dashboardFilterSidebarHidden[viewKey] ? 'Hiện filter' : 'Ẩn filter'}</span></button>
           ${isActionAllowed(viewKey, 'add') ? 
-            `<button class="btn" onclick="openAddModal('request')" style="background:#FF6A00 !important; color:#ffffff !important; border:none !important; border-radius:8px !important; padding:8px 24px !important; font-weight:600 !important; font-size:13px !important; height:40px !important; display:inline-flex !important; align-items:center !important; justify-content:center !important; box-shadow: 0 4px 12px rgba(255, 106, 0, 0.15) !important; transition: all 0.2s ease !important;" onmouseover="this.style.background='#ea580c !important'" onmouseout="this.style.background='#FF6A00 !important'">+ Add</button>` : ''
+            `<button class="btn btn-primary" onclick="openAddModal('request')"><span class="material-symbols-rounded">add</span><span>Add</span></button>` : ''
           }
         </div>
       </div>
@@ -10346,11 +10445,15 @@ function applyDashboardFilters(viewKey) {
   const filteredData = dashboardData.filter(r => {
     // Apply local search filter
     if (searchQuery) {
-      const requestId = (r.request_id || '').toLowerCase();
-      const policyName = (r.policy_name || '').toLowerCase();
-      const requester = (r.requester || '').toLowerCase();
-      const srOwner = (r.sr_owner || '').toLowerCase();
-      const description = (r.description || '').toLowerCase();
+      const searchableText = (value) => {
+        if (Array.isArray(value)) return value.join(' ').toLowerCase();
+        return String(value || '').toLowerCase();
+      };
+      const requestId = searchableText(r.request_id);
+      const policyName = searchableText(r.policy_name);
+      const requester = searchableText(r.requester);
+      const srOwner = searchableText(r.sr_owner);
+      const description = searchableText(r.description);
       const requesterName = r._cache?.requesterName || '';
       const srOwnerName = r._cache?.srOwnerNameLc || '';
 
@@ -10454,24 +10557,24 @@ function applyDashboardFilters(viewKey) {
         <div style="font-size:13px; font-weight: 500; color: #6B7280; font-family: 'Inter', sans-serif;">
           Showing <strong style="color: #111827;">${start + 1}-${Math.min(start + DASHBOARD_PAGE_SIZE, total)}</strong> of <strong style="color: #111827;">${total}</strong> records
         </div>
-        <div style="display: flex; gap: 8px; align-items: center; height: 48px;">
-          <button class="btn" onclick="changeDashboardPage('${viewKey}', ${currentDashboardPage - 1})" ${currentDashboardPage <= 1 ? 'disabled' : ''} style="height: 36px !important; padding: 6px 12px !important; font-size: 13px !important; border: 1px solid #E5E7EB !important; border-radius: 6px !important; background: #FFFFFF !important; color: #374151 !important; font-weight: 500 !important; cursor: pointer; transition: all 0.2s ease;">Prev</button>
+        <div class="pagination-controls" style="display: flex; align-items: center;">
+          <button class="btn pagination-nav-btn" onclick="changeDashboardPage('${viewKey}', ${currentDashboardPage - 1})" ${currentDashboardPage <= 1 ? 'disabled' : ''}>Prev</button>
           
           ${Array.from({ length: totalPages }).map((_, i) => {
             const pageNum = i + 1;
             const isActive = pageNum === currentDashboardPage;
             if (totalPages > 5 && pageNum !== 1 && pageNum !== totalPages && Math.abs(pageNum - currentDashboardPage) > 1) {
               if (pageNum === 2 || pageNum === totalPages - 1) {
-                return `<span style="color: #9CA3AF; padding: 0 4px;">...</span>`;
+                return `<span class="pagination-ellipsis">...</span>`;
               }
               return '';
             }
             return `
-              <button class="btn" onclick="changeDashboardPage('${viewKey}', ${pageNum})" style="height: 36px !important; width: 36px !important; padding: 0 !important; display: inline-flex !important; align-items: center !important; justify-content: center !important; font-size: 13px !important; border: 1px solid ${isActive ? '#FF6A00' : '#E5E7EB'} !important; border-radius: 6px !important; background: ${isActive ? '#FFF1E8' : '#FFFFFF'} !important; color: ${isActive ? '#FF6A00' : '#374151'} !important; font-weight: ${isActive ? '600' : '500'} !important; cursor: pointer; transition: all 0.2s ease;">${pageNum}</button>
+              <button class="btn pagination-page-btn ${isActive ? 'is-active' : ''}" onclick="changeDashboardPage('${viewKey}', ${pageNum})">${pageNum}</button>
             `;
           }).join('')}
           
-          <button class="btn" onclick="changeDashboardPage('${viewKey}', ${currentDashboardPage + 1})" ${currentDashboardPage >= totalPages ? 'disabled' : ''} style="height: 36px !important; padding: 6px 12px !important; font-size: 13px !important; border: 1px solid #E5E7EB !important; border-radius: 6px !important; background: #FFFFFF !important; color: #374151 !important; font-weight: 500 !important; cursor: pointer; transition: all 0.2s ease;">Next</button>
+          <button class="btn pagination-nav-btn" onclick="changeDashboardPage('${viewKey}', ${currentDashboardPage + 1})" ${currentDashboardPage >= totalPages ? 'disabled' : ''}>Next</button>
         </div>
       `;
       pagination.innerHTML = paginationHTML;
@@ -10485,8 +10588,8 @@ function applyDashboardFilters(viewKey) {
           <span style="margin: 0 8px;">|</span> Total <strong>${total}</strong> records
         </div>
         <div style="display: flex; gap: 8px;">
-          <button class="btn btn-outline btn-sm" onclick="changeDashboardPage('${viewKey}', ${currentDashboardPage - 1})" ${currentDashboardPage <= 1 ? 'disabled' : ''}>Prev</button>
-          <button class="btn btn-outline btn-sm" onclick="changeDashboardPage('${viewKey}', ${currentDashboardPage + 1})" ${currentDashboardPage >= totalPages ? 'disabled' : ''}>Next</button>
+          <button class="btn btn-outline btn-sm pagination-nav-btn" onclick="changeDashboardPage('${viewKey}', ${currentDashboardPage - 1})" ${currentDashboardPage <= 1 ? 'disabled' : ''}>Prev</button>
+          <button class="btn btn-outline btn-sm pagination-nav-btn" onclick="changeDashboardPage('${viewKey}', ${currentDashboardPage + 1})" ${currentDashboardPage >= totalPages ? 'disabled' : ''}>Next</button>
         </div>
       `;
     }
@@ -10544,7 +10647,10 @@ const debouncedFilterDashboardTable = debounce((viewKey, query) => {
 }, 250);
 
 window.filterDashboardTable = function(viewKey, query) {
-  debouncedFilterDashboardTable(viewKey, query);
+  if (!moduleStates[viewKey]) moduleStates[viewKey] = {};
+  moduleStates[viewKey].search = query;
+  currentDashboardPage = 1;
+  applyDashboardFilters(viewKey);
 };
 
 window.triggerDashboardGlobalSearch = function(viewKey, query) {
