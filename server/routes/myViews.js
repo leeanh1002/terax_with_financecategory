@@ -200,28 +200,29 @@ router.get('/request-activity-log/:id', async (req, res) => {
  * viewType: 'my-request' | 'my-approval' | 'my-task'
  * Returns all matching requests for the logged-in user
  */
-router.get('/:viewType', async (req, res) => {
-  const { viewType } = req.params;
-  const user = req.user;
-  if (!user || (!user.email && !user.employee_id)) return res.status(401).json({ error: 'Unauthorized' });
-
-  let empId = user.employee_id;
-  const isSuperAdmin = user.role && user.role.toUpperCase() === 'SUPER ADMIN';
-
+router.get('/:viewType', authenticateToken, async (req, res) => {
   try {
-    if (!empId && user.email) {
-      const resDb = await pool.query('SELECT employee_id FROM employee WHERE email = $1', [user.email]);
+    const viewType = req.params.viewType; // e.g. "my-request", "my-approval", "my-task", "my-team"
+    const user = req.user;
+
+    let empId = user.employee_id;
+    if (!empId && (user.email || user.username)) {
+      const resDb = await pool.query('SELECT employee_id FROM employee WHERE email = $1 OR username = $2', [user.email, user.username]);
       if (resDb.rows.length > 0) {
         empId = resDb.rows[0].employee_id;
       }
     }
     
+    console.log(`[myViews] viewType=${viewType}, user=${JSON.stringify(user)}, resolved empId=${empId}`);
+
     if (!empId) {
-      return res.json({ data: [] }); // return empty if still no empId
+      console.log(`[myViews] No empId found. Returning empty array.`);
+      return res.json({ data: [] });
     }
 
     let query = '';
     let values = [];
+    const isSuperAdmin = user.role && user.role.toUpperCase() === 'SUPER ADMIN';
 
     if (viewType === 'my-request') {
       // Requests where user is sr_creater or requester
@@ -231,7 +232,7 @@ router.get('/:viewType', async (req, res) => {
         LEFT JOIN employee e ON r.requester = e.employee_id
         LEFT JOIN my_company mc ON e.company_id = mc.my_company_id
         LEFT JOIN policy_and_program p ON r.request_type = p.policy_id::text
-        WHERE (r.sr_creater = $1 OR r.requester = $1)
+        WHERE (LOWER(r.sr_creater) = LOWER($1) OR LOWER(r.requester) = LOWER($1))
           ${isSuperAdmin ? '' : 'AND r.deleted_at IS NULL'}
         ORDER BY r.created_date DESC NULLS LAST
         LIMIT 1000
@@ -246,12 +247,12 @@ router.get('/:viewType', async (req, res) => {
         LEFT JOIN employee e ON r.requester = e.employee_id
         LEFT JOIN my_company mc ON e.company_id = mc.my_company_id
         LEFT JOIN policy_and_program p ON r.request_type = p.policy_id::text
-        WHERE r.sr_status != 'Draft'
+        WHERE r.sr_status = 'Processing'
           ${isSuperAdmin ? '' : 'AND r.deleted_at IS NULL'}
           AND (
-            r.tier_1_approval = $1
-            OR (r.tier_2_approval = $1 AND COALESCE(LOWER(r.tier_1_status), '') != 'rejected')
-            OR (r.tier_3_approval = $1 AND COALESCE(LOWER(r.tier_1_status), '') != 'rejected' AND COALESCE(LOWER(r.tier_2_status), '') != 'rejected')
+            LOWER(r.tier_1_approval) = LOWER($1)
+            OR (LOWER(r.tier_2_approval) = LOWER($1) AND COALESCE(LOWER(r.tier_1_status), '') != 'rejected')
+            OR (LOWER(r.tier_3_approval) = LOWER($1) AND COALESCE(LOWER(r.tier_1_status), '') != 'rejected' AND COALESCE(LOWER(r.tier_2_status), '') != 'rejected')
           )
         ORDER BY r.created_date DESC NULLS LAST
         LIMIT 1000
@@ -265,7 +266,7 @@ router.get('/:viewType', async (req, res) => {
         LEFT JOIN employee e ON r.requester = e.employee_id
         LEFT JOIN my_company mc ON e.company_id = mc.my_company_id
         LEFT JOIN policy_and_program p ON r.request_type = p.policy_id::text
-        WHERE $1 = ANY(r.sr_owner) OR LOWER($1) = ANY(r.sr_owner) OR UPPER($1) = ANY(r.sr_owner)
+        WHERE LOWER($1) = ANY(SELECT LOWER(unnest) FROM unnest(r.sr_owner))
           ${isSuperAdmin ? '' : 'AND r.deleted_at IS NULL'}
         ORDER BY r.created_date DESC NULLS LAST
         LIMIT 1000
@@ -281,7 +282,7 @@ router.get('/:viewType', async (req, res) => {
         LEFT JOIN my_company mc ON e.company_id = mc.my_company_id
         LEFT JOIN policy_and_program p ON r.request_type = p.policy_id::text
         LEFT JOIN employee emp ON emp.employee_id = ANY(r.sr_owner)
-        WHERE (r.policy_lead = $1 OR emp.direct_manager = $1)
+        WHERE (LOWER(r.policy_lead) = LOWER($1) OR LOWER(emp.direct_manager) = LOWER($1))
           AND (r.tier_1_approval IS NULL OR r.tier_1_approval = '' OR r.tier_1_status IN ('Approved', 'approved'))
           AND (r.tier_2_approval IS NULL OR r.tier_2_approval = '' OR r.tier_2_status IN ('Approved', 'approved'))
           AND (r.tier_3_approval IS NULL OR r.tier_3_approval = '' OR r.tier_3_status IN ('Approved', 'approved'))
