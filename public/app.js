@@ -10889,7 +10889,7 @@ function applyDashboardFilters(viewKey) {
          const rating_status = r._cache?.ratingStatus || ((r.rating !== null && r.rating !== undefined) ? 'Rated' : 'Pending Rating');
          
          counts['fy_' + fy] = (counts['fy_' + fy] || 0) + 1;
-         if (['my_request', 'my_approval', 'my_task', 'my_team'].includes(viewKey)) {
+         if (viewKey === 'my_request') {
              counts['sr_status_' + sr_status] = (counts['sr_status_' + sr_status] || 0) + 1;
              counts['process_status_' + process_status] = (counts['process_status_' + process_status] || 0) + 1;
              counts['rating_status_' + rating_status] = (counts['rating_status_' + rating_status] || 0) + 1;
@@ -10900,8 +10900,18 @@ function applyDashboardFilters(viewKey) {
              counts['process_status_' + process_status] = (counts['process_status_' + process_status] || 0) + 1;
              counts['approval_status_' + approval_status] = (counts['approval_status_' + approval_status] || 0) + 1;
          } else if (viewKey === 'my_team') {
-             const sr_owner = r._cache?.srOwnerName || resolveEmployeeName(r.sr_owner) || 'Unknown';
-             counts['sr_owner_' + sr_owner] = (counts['sr_owner_' + sr_owner] || 0) + 1;
+             let owners = [];
+             if (Array.isArray(r.sr_owner)) {
+                 owners = r.sr_owner;
+             } else if (typeof r.sr_owner === 'string') {
+                 owners = r.sr_owner.split(',').map(s => s.trim().replace(/^\[|\]$/g, '')).filter(Boolean);
+             }
+             const ownerNames = owners.map(email => resolveEmployeeName(email) || email || 'Unknown');
+             if (owners.length === 0) ownerNames.push('Unknown');
+             
+             ownerNames.forEach(name => {
+                 counts['sr_owner_' + name] = (counts['sr_owner_' + name] || 0) + 1;
+             });
              counts['process_status_' + process_status] = (counts['process_status_' + process_status] || 0) + 1;
          }
       });
