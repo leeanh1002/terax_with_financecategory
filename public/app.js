@@ -10132,17 +10132,23 @@ function getApprovalStatusForUser(record) {
     return (empId && v === empId) || (email && v === email) || (username && v === username);
   };
 
+  let rawStatus = 'Pending Approval';
   if (matchesUser(record.tier_1_approval)) {
-    return record.tier_1_status || 'Pending Approval';
-  }
-  if (matchesUser(record.tier_2_approval)) {
-    return record.tier_2_status || 'Pending Approval';
-  }
-  if (matchesUser(record.tier_3_approval)) {
-    return record.tier_3_status || 'Pending Approval';
+    rawStatus = record.tier_1_status || 'Pending Approval';
+  } else if (matchesUser(record.tier_2_approval)) {
+    rawStatus = record.tier_2_status || 'Pending Approval';
+  } else if (matchesUser(record.tier_3_approval)) {
+    rawStatus = record.tier_3_status || 'Pending Approval';
+  } else {
+    rawStatus = record.sr_status || 'Pending Approval';
   }
 
-  return record.sr_status || 'Pending Approval';
+  const sLow = String(rawStatus || '').toLowerCase().trim();
+  if (sLow.includes('approved')) return 'Approved';
+  if (sLow.includes('reject')) return 'Rejected';
+  if (sLow.includes('pending') || sLow.includes('submit')) return 'Pending Approval';
+  if (sLow.includes('not started') || sLow === '') return 'Not started yet';
+  return rawStatus;
 }
 
 function getHighestTierApprovalStatus(record) {
@@ -10218,8 +10224,8 @@ async function loadDashboardView(viewKey) {
     if (!selectCache['policy']) promises.push(getSelectOptions('policy'));
     if (!selectCache['employee']) promises.push(getSelectOptions('employee'));
 
-    const serverSearch = (moduleStates[viewKey]?.serverSearch || '').trim();
     let url = `/my-views/${meta.apiPath}`;
+    const serverSearch = moduleStates[viewKey]?.search || '';
     if (serverSearch) {
       url += `?search=${encodeURIComponent(serverSearch)}`;
     }
@@ -10379,8 +10385,6 @@ function buildStatusCards(viewKey, data) {
       const s = getApprovalStatusForUser(r);
       if (counts[s] !== undefined) {
         counts[s]++;
-      } else if (s === 'Pending') {
-        counts['Pending Approval']++;
       } else {
         counts['Not started yet']++;
       }
@@ -10399,7 +10403,11 @@ function buildStatusCards(viewKey, data) {
       'Completed': 0
     };
     data.forEach(r => {
-      const s = r.process_status || 'Not started yet';
+      const raw = String(r.process_status || '').toLowerCase().trim();
+      let s = 'Not started yet';
+      if (raw.includes('process')) s = 'Processing';
+      else if (raw.includes('complet') || raw.includes('close')) s = 'Completed';
+      
       if (counts[s] !== undefined) {
         counts[s]++;
       } else {
@@ -10472,12 +10480,26 @@ function buildFilterSidebar(viewKey, data) {
 
     // Process Status
     const psCounts = {};
-    data.forEach(r => { const s = r.process_status || 'Unknown'; psCounts[s] = (psCounts[s] || 0) + 1; });
+    data.forEach(r => {
+      const raw = String(r.process_status || '').toLowerCase().trim();
+      let s = 'Not started yet';
+      if (raw.includes('process')) s = 'Processing';
+      else if (raw.includes('complet') || raw.includes('close')) s = 'Completed';
+      else if (raw.includes('cancel')) s = 'Cancelled';
+      psCounts[s] = (psCounts[s] || 0) + 1;
+    });
     filterGroups.push({ key: 'process_status', label: 'Process Status', values: psCounts });
   } else if (viewKey === 'my_task') {
     // Process Status
     const psCounts = {};
-    data.forEach(r => { const s = r.process_status || 'Unknown'; psCounts[s] = (psCounts[s] || 0) + 1; });
+    data.forEach(r => {
+      const raw = String(r.process_status || '').toLowerCase().trim();
+      let s = 'Not started yet';
+      if (raw.includes('process')) s = 'Processing';
+      else if (raw.includes('complet') || raw.includes('close')) s = 'Completed';
+      else if (raw.includes('cancel')) s = 'Cancelled';
+      psCounts[s] = (psCounts[s] || 0) + 1;
+    });
     filterGroups.push({ key: 'process_status', label: 'Process Status', values: psCounts });
 
     // Approval Status filter
