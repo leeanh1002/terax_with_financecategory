@@ -904,6 +904,14 @@ async function getSelectOptions(moduleKey) {
   inFlightSelectRequests[moduleKey] = apiGet(endpointUrl).then(res => {
     const data = res.data && Array.isArray(res.data) ? res.data : (Array.isArray(res) ? res : []);
     data.isFullList = true;
+    if (moduleKey === 'finance') {
+      data.forEach(r => {
+        r.finance_label = [r.account_code, r.account_type, r.account_name, r.example]
+          .map(s => String(s || '').trim())
+          .filter(Boolean)
+          .join(' | ');
+      });
+    }
     selectCache[moduleKey] = data;
     delete inFlightSelectRequests[moduleKey];
     return data;
@@ -1586,6 +1594,98 @@ function resolveCompanyForRecord(rowData) {
   }
   return 'N/A';
 }
+// ============================================================
+// CHILD TABLE CLIENT-SIDE PAGINATION (DOM post-processing)
+// Runs after child table HTML is injected.
+// ============================================================
+function applyChildTablePagination(container, childKey, tabPane = null) {
+  if (!container) return;
+  const PAGE_SIZE = 50;
+
+  const table = container.querySelector('table');
+  if (!table) return;
+  const tbody = table.querySelector('tbody');
+  if (!tbody) return;
+  const allRows = Array.from(tbody.querySelectorAll('tr'));
+  const total = allRows.length;
+  if (total === 0) return;
+
+  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  let currentPage = 1;
+
+  container.querySelectorAll(':scope > .ct-pager-footer').forEach(el => el.remove());
+
+  // Keep each child table footer scoped to its own tab pane.
+  const footerParent = container;
+
+  function renderPage(page) {
+    currentPage = Math.max(1, Math.min(page, totalPages));
+    allRows.forEach((row, i) => {
+      row.style.display = (i >= (currentPage - 1) * PAGE_SIZE && i < currentPage * PAGE_SIZE) ? '' : 'none';
+    });
+    const info = footerParent.querySelector('.ct-page-info');
+    const prev = footerParent.querySelector('.ct-prev-btn');
+    const next = footerParent.querySelector('.ct-next-btn');
+    if (info) info.textContent = 'Page ' + currentPage + ' / ' + totalPages + '  (' + total + ' rows)';
+    if (prev) prev.disabled = currentPage <= 1;
+    if (next) next.disabled = currentPage >= totalPages;
+  }
+
+  // ── Restore container scroll (undo any previous override) ────────────
+  container.style.display = 'flex';
+  container.style.flexDirection = 'column';
+  container.style.minHeight = '0';
+  container.style.overflow = 'hidden';
+  const wrapper = table.closest('.table-responsive');
+  if (wrapper) {
+    wrapper.style.flex = '1 1 auto';
+    wrapper.style.minHeight = '0';
+    wrapper.style.overflowY = 'auto';
+    wrapper.style.overflowX = 'auto';
+  }
+
+  // ── Detect style context ───────────────────────────────────────────────
+  const isLight = container.closest('[style*="background: transparent"]') !== null ||
+                  container.closest('[style*="background:transparent"]') !== null;
+  const footerBg  = isLight ? '#F8FAFC'     : 'var(--bg-hover)';
+  const footerBrd = isLight ? '#E2E8F0'     : 'var(--border)';
+  const btnBg     = isLight ? '#ffffff'     : 'var(--bg-card)';
+  const btnColor  = isLight ? '#374151'     : 'var(--text-primary)';
+  const infoColor = isLight ? '#64748B'     : 'var(--text-muted)';
+
+  const footer = document.createElement('div');
+  footer.className = 'ct-pager-footer';
+  footer.style.cssText =
+    `display:flex;align-items:center;gap:8px;margin-top:auto;padding:8px 14px;flex-shrink:0;width:100%;z-index:10;` +
+    `background:${footerBg};border-top:1px solid ${footerBrd};` +
+    `font-family:Inter,sans-serif;`;
+
+  const btnStyle =
+    `display:inline-flex;align-items:center;gap:4px;padding:4px 12px;` +
+    `border:1px solid ${footerBrd};border-radius:6px;background:${btnBg};color:${btnColor};` +
+    `font-size:11px;font-weight:500;cursor:pointer;font-family:inherit;line-height:1.5;`;
+
+  footer.innerHTML =
+    `<span class="ct-page-info" style="font-size:11px;flex:1;color:${infoColor};">` +
+      `Page 1 / ${totalPages}  (${total} rows)</span>` +
+    (totalPages > 1
+      ? `<button class="ct-prev-btn" style="${btnStyle}">` +
+          `<span class="material-symbols-rounded" style="font-size:13px;">chevron_left</span>Prev` +
+        `</button>` +
+        `<button class="ct-next-btn" style="${btnStyle}">` +
+          `Next<span class="material-symbols-rounded" style="font-size:13px;">chevron_right</span>` +
+        `</button>`
+      : '');
+
+  if (totalPages > 1) {
+    footer.querySelector('.ct-prev-btn').addEventListener('click', () => renderPage(currentPage - 1));
+    footer.querySelector('.ct-next-btn').addEventListener('click', () => renderPage(currentPage + 1));
+  }
+
+  container.appendChild(footer);
+
+  renderPage(1);
+}
 
 function buildTableStatusCards(moduleKey, data) {
   // Employee dashboard: show headcount by company. The signed-in user's
@@ -1685,13 +1785,10 @@ function buildTableStatusCards(moduleKey, data) {
       </div>`).join('')}</div>`;
   }
   if (moduleKey === 'policy') {
-    const deptCounts = {};
+    const typeCounts = {};
     (data || []).forEach(r => {
-      let dept = resolveLookupValue('policy', 'department_id', r.department_id);
-      if (!dept || dept === 'N/A' || dept === 'null') {
-        dept = r.department_name || 'Unassigned';
-      }
-      deptCounts[dept] = (deptCounts[dept] || 0) + 1;
+      const type = r.policy_type || 'Unassigned';
+      typeCounts[type] = (typeCounts[type] || 0) + 1;
     });
 
     const palette = [
@@ -1703,26 +1800,17 @@ function buildTableStatusCards(moduleKey, data) {
       { color: '#64748b', bg: '#f3f4f6', icon: 'folder' }
     ];
 
-    const cards = [
-      {
-        label: 'Total Processes',
-        count: currentTableTotal || data.length,
-        color: '#6366f1',
-        bg: '#e0e7ff',
-        icon: 'account_tree'
-      },
-      ...Object.entries(deptCounts).map(([dept, count], index) => {
-        const style = palette[index % palette.length];
-        return {
-          label: dept,
-          count,
-          ...style
-        };
-      })
-    ];
+    const cards = Object.entries(typeCounts).map(([type, count], index) => {
+      const style = palette[index % palette.length];
+      return {
+        label: type,
+        count,
+        ...style
+      };
+    });
 
     return `<div class="dv-status-cards" style="display:flex; gap:12px; width:100%; overflow-x:auto; padding-bottom:2px;">${cards.map(card => `
-      <div class="dv-status-card" style="flex:1; min-width:150px; height:64px; background:#ffffff; border:1px solid #E5E7EB; border-radius:12px; padding:10px 12px; display:flex; align-items:center; gap:12px; box-shadow:0 1px 2px rgba(16,24,40,0.04); border-bottom:3px solid ${card.color};">
+      <div class="dv-status-card" style="flex:1; min-width:140px; height:64px; background:#ffffff; border:1px solid #E5E7EB; border-radius:12px; padding:10px 12px; display:flex; align-items:center; gap:12px; box-shadow:0 1px 2px rgba(16,24,40,0.04); border-bottom:3px solid ${card.color};">
         <div style="width:28px; height:28px; border-radius:50%; display:flex; align-items:center; justify-content:center; background:${card.bg}; color:${card.color}; flex-shrink:0;"><span class="material-symbols-rounded" style="font-size:14px;">${card.icon}</span></div>
         <div style="display:flex; flex-direction:column; gap:2px; min-width:0;"><div style="font-size:16px; font-weight:700; color:#111827; line-height:1; font-family:Inter,sans-serif;">${formatNumber(card.count)}</div><div style="font-size:11px; font-weight:500; color:#6B7280; font-family:Inter,sans-serif; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;" title="${escapeHTML(String(card.label))}">${escapeHTML(String(card.label))}</div></div>
       </div>`).join('')}</div>`;
@@ -1741,6 +1829,7 @@ function buildTableStatusCards(moduleKey, data) {
        if (moduleKey === 'employee' || moduleKey === 'employee_active') facetKey = 'status';
        else if (moduleKey === 'payment') facetKey = 'payment_status';
        else if (moduleKey === 'expense') facetKey = 'expense_type';
+       else if (moduleKey === 'invoice') facetKey = 'invoice_status';
        else if (moduleKey === 'request') facetKey = 'sr_status';
        else if (moduleKey === 'service') facetKey = 'status';
        else if (moduleKey === 'asset') facetKey = 'status';
@@ -1767,6 +1856,11 @@ function buildTableStatusCards(moduleKey, data) {
     } else if (moduleKey === 'expense') {
       data.forEach(r => {
         const s = r.expense_type || 'OPEX';
+        counts[s] = (counts[s] || 0) + 1;
+      });
+    } else if (moduleKey === 'invoice') {
+      data.forEach(r => {
+        const s = r.invoice_status || 'Draft';
         counts[s] = (counts[s] || 0) + 1;
       });
     } else if (moduleKey === 'request') {
@@ -1816,6 +1910,15 @@ function buildTableStatusCards(moduleKey, data) {
     };
   } else if (moduleKey === 'expense') {
     colorMap = { 'CAPEX': '#7c3aed', 'OPEX': '#ea580c' };
+  } else if (moduleKey === 'invoice') {
+    counts = {
+      'Draft': 0,
+      'Issued': 0,
+      'Paid': 0,
+      'Void': 0,
+      ...counts
+    };
+    colorMap = { 'Draft': '#64748b', 'Issued': '#3b82f6', 'Paid': '#10b981', 'Void': '#ef4444' };
   } else if (moduleKey === 'request') {
     colorMap = { 'Draft': '#64748b', 'Submitted': '#3b82f6', 'Pending Approval': '#3b82f6', 'Approved': '#10b981', 'Rejected': '#ef4444', 'Closed': '#64748b', 'Open': '#64748b' };
   } else if (moduleKey === 'service') {
@@ -1927,12 +2030,12 @@ window.toggleMoreFilterOptions = function(btn, groupUniqueKey) {
 
 function buildDropdownFiltersHTML(moduleKey) {
   const mod = MODULES[moduleKey];
-  const allowedModules = ['employee', 'employee_active', 'payment', 'expense', 'my_request', 'my_approval', 'my_task', 'request', 'service', 'asset', 'mtr', 'account', 'my_company', 'request_activity_log'];
+  const allowedModules = ['employee', 'employee_active', 'payment', 'expense', 'invoice', 'my_request', 'my_approval', 'my_task', 'request', 'service', 'asset', 'mtr', 'account', 'my_company', 'request_activity_log'];
   if (!allowedModules.includes(moduleKey) && !(mod && mod.groupBy)) {
     return '';
   }
   // For client-side filtered modules, use original unfiltered data so sidebar counts don't disappear when a filter is active
-  const serverFilteredModulesForBuild = ['employee', 'employee_active', 'payment', 'expense', 'request', 'service', 'asset', 'mtr', 'account', 'request_activity_log'];
+  const serverFilteredModulesForBuild = ['employee', 'employee_active', 'payment', 'expense', 'invoice', 'request', 'service', 'asset', 'mtr', 'account', 'request_activity_log'];
   const isClientSideModule = !serverFilteredModulesForBuild.includes(moduleKey);
   const data = (isClientSideModule && originalClientData[moduleKey]) ? originalClientData[moduleKey] : (currentData || []);
   
@@ -2172,6 +2275,44 @@ function buildDropdownFiltersHTML(moduleKey) {
        data.forEach(r => { const val = resolveCompanyForRecord(r); companyCounts[val] = (companyCounts[val] || 0) + 1; });
     }
     filterGroups.push({ key: 'my_company', label: 'Company', values: companyCounts });
+
+  } else if (moduleKey === 'invoice') {
+    const buildInvoiceFacet = (facetKey, rowKey, fallbackValue) => {
+      const counts = {};
+      const originalFacet = originalFacetedSummary[moduleKey]?.[facetKey];
+      const currentFacet = currentFacetedSummary?.[facetKey];
+
+      if (originalFacet) {
+        for (const k of Object.keys(originalFacet)) counts[k] = originalFacet[k] || 0;
+      }
+
+      if (currentFacet) {
+        for (const k of Object.keys(counts)) counts[k] = 0;
+        for (const [k, v] of Object.entries(currentFacet)) counts[k] = v;
+      } else {
+        for (const k of Object.keys(counts)) counts[k] = 0;
+        data.forEach(r => {
+          const val = r[rowKey] || fallbackValue;
+          counts[val] = (counts[val] || 0) + 1;
+        });
+      }
+
+      return counts;
+    };
+
+    const statusCounts = {
+      Draft: 0,
+      Issued: 0,
+      Paid: 0,
+      Void: 0,
+      ...buildInvoiceFacet('invoice_status', 'invoice_status', 'Draft')
+    };
+    const typeCounts = buildInvoiceFacet('invoice_type', 'invoice_type', 'N/A');
+    const currencyCounts = buildInvoiceFacet('currency', 'currency', 'N/A');
+
+    filterGroups.push({ key: 'invoice_status', label: 'Invoice Status', values: statusCounts });
+    filterGroups.push({ key: 'invoice_type', label: 'Invoice Type', values: typeCounts });
+    filterGroups.push({ key: 'currency', label: 'Currency', values: currencyCounts });
 
   } else if (['my_request', 'my_approval', 'my_task', 'request'].includes(moduleKey)) {
     const statusCounts = {};
@@ -2673,7 +2814,7 @@ window.toggleTableFilter = function(moduleKey, filterKey, filterValue, checked) 
   moduleStates[moduleKey].page = 1;
   moduleStates[moduleKey].scrollTop = 0;
   
-  const serverFilteredModules = ['employee', 'employee_active', 'payment', 'expense', 'request', 'service', 'asset', 'mtr', 'account', 'request_activity_log'];
+  const serverFilteredModules = ['employee', 'employee_active', 'payment', 'expense', 'invoice', 'request', 'service', 'asset', 'mtr', 'account', 'request_activity_log'];
   if (serverFilteredModules.includes(moduleKey)) {
       renderTableView(moduleKey, 1, false);
   } else {
@@ -2691,7 +2832,7 @@ window.clearTableFilters = function(moduleKey) {
   // Manually uncheck to avoid full DOM redraw which resets faceted counts
   document.querySelectorAll(`#view-${moduleKey} .dv-filter-option input[type="checkbox"]`).forEach(cb => cb.checked = false);
   
-  const serverFilteredModules = ['employee', 'employee_active', 'payment', 'expense', 'request', 'service', 'asset', 'mtr', 'account', 'request_activity_log'];
+  const serverFilteredModules = ['employee', 'employee_active', 'payment', 'expense', 'invoice', 'request', 'service', 'asset', 'mtr', 'account', 'request_activity_log'];
   if (serverFilteredModules.includes(moduleKey)) {
       renderTableView(moduleKey, 1, false);
   } else {
@@ -3024,7 +3165,7 @@ async function renderTableView(moduleKey, page = 1, skipFetch = false) {
             }
         }
         // Cache original unfiltered data for client-side filtered modules (preserves filter sidebar counts)
-        const serverFilteredModules = ['employee', 'employee_active', 'payment', 'expense', 'request', 'service', 'asset', 'mtr', 'account', 'request_activity_log'];
+        const serverFilteredModules = ['employee', 'employee_active', 'payment', 'expense', 'invoice', 'request', 'service', 'asset', 'mtr', 'account', 'request_activity_log'];
         if (!serverFilteredModules.includes(moduleKey) && filterParams === '') {
           originalClientData[moduleKey] = [...data];
         }
@@ -3079,7 +3220,8 @@ async function renderTableView(moduleKey, page = 1, skipFetch = false) {
     document.getElementById('topbar-actions-custom').innerHTML = '';
 
     const dropdownFiltersHTML = buildDropdownFiltersHTML(moduleKey);
-    const isSidebarModule = (moduleKey === 'employee' || moduleKey === 'employee_active' || moduleKey === 'payment' || moduleKey === 'expense' || moduleKey === 'request' || moduleKey === 'service' || moduleKey === 'asset' || moduleKey === 'mtr' || moduleKey === 'account' || moduleKey === 'my_company' || moduleKey === 'request_activity_log' || !!(mod && mod.groupBy));
+    const isSidebarModule = (moduleKey === 'employee' || moduleKey === 'employee_active' || moduleKey === 'payment' || moduleKey === 'expense' || moduleKey === 'invoice' || moduleKey === 'request' || moduleKey === 'service' || moduleKey === 'asset' || moduleKey === 'mtr' || moduleKey === 'account' || moduleKey === 'my_company' || moduleKey === 'request_activity_log' || !!(mod && mod.groupBy));
+    const financeListModules = new Set(['payment', 'expense', 'invoice', 'account']);
 
     const actionsHTML = `
       ${await buildActionButtons(moduleKey)}
@@ -3088,7 +3230,7 @@ async function renderTableView(moduleKey, page = 1, skipFetch = false) {
       ` : ''}
       ${isSidebarModule ? `<button class="btn table-filter-sidebar-toggle" id="table-filter-sidebar-toggle-${moduleKey}" type="button" aria-expanded="${!window.tableFilterSidebarHidden[moduleKey]}" onclick="toggleTableFilterSidebar('${moduleKey}')"><span class="material-symbols-rounded">filter_list</span><span class="table-filter-sidebar-toggle-label">${window.tableFilterSidebarHidden[moduleKey] ? 'Hiện filter' : 'Ẩn filter'}</span></button>` : ''}
       ${moduleKey === 'my_request' && dropdownFiltersHTML ? `<button class="btn btn-outline btn-sm table-filter-toggle" id="table-filter-toggle-${moduleKey}" type="button" aria-expanded="${window.tableFilterPanelOpen[moduleKey] ? 'true' : 'false'}" onclick="toggleTableFilterPanel('${moduleKey}')"><span class="material-symbols-rounded" style="font-size:16px;">filter_list</span><span class="filter-toggle-label">${window.tableFilterPanelOpen[moduleKey] ? 'Ẩn filter' : 'Hiện filter'}</span></button>` : ''}
-      ${isActionAllowed(moduleKey, 'add') ? `<button class="btn btn-custom-action" onclick="openAddModal('${moduleKey}')"><span class="material-symbols-rounded">add</span><span>${t('table.add', 'Add')}</span></button>` : ''}
+      ${!financeListModules.has(moduleKey) && isActionAllowed(moduleKey, 'add') ? `<button class="btn btn-custom-action" onclick="openAddModal('${moduleKey}')"><span class="material-symbols-rounded">add</span><span>${t('table.add', 'Add')}</span></button>` : ''}
       <button class="btn btn-outline btn-sm" onclick="exportToCSV('${moduleKey}')"><span class="material-symbols-rounded" style="font-size:14px;">upload</span> ${t('table.export', 'Export')}</button>
     `;
 
@@ -3235,7 +3377,7 @@ window.changePage = function(moduleKey, page) {
   if (moduleStates[moduleKey]) moduleStates[moduleKey].scrollTop = 0;
   
   const dropdownFilters = activeDropdownFilters[moduleKey] || {};
-  const serverFilteredModules = ['employee', 'employee_active', 'payment', 'expense', 'request', 'service', 'asset', 'mtr', 'account', 'request_activity_log'];
+  const serverFilteredModules = ['employee', 'employee_active', 'payment', 'expense', 'invoice', 'request', 'service', 'asset', 'mtr', 'account', 'request_activity_log'];
   const isGlobalFetch = !serverFilteredModules.includes(moduleKey) && Object.keys(dropdownFilters).length > 0;
   
   if (isGlobalFetch && currentData && currentData.length > 50) {
@@ -3531,7 +3673,7 @@ function applyAllFilters(moduleKey) {
   const countEl = document.getElementById(`count-${moduleKey}`);
   if (!tbody) return;
 
-  const serverFilteredModules = ['employee', 'employee_active', 'payment', 'expense', 'request', 'service', 'asset', 'mtr', 'account', 'request_activity_log'];
+  const serverFilteredModules = ['employee', 'employee_active', 'payment', 'expense', 'invoice', 'request', 'service', 'asset', 'mtr', 'account', 'request_activity_log'];
   const mod = MODULES[moduleKey];
   const colFilters = activeColumnFilters[moduleKey] || {};
   const dropdownFilters = activeDropdownFilters[moduleKey] || {};
@@ -6959,7 +7101,10 @@ async function loadChildTable(childKey, parentKey, parentPkVal) {
             }
         }
         const activeContainer = contentPane.querySelector(`#child-table-container-${childKey}`) || container;
-        if (activeContainer) activeContainer.innerHTML = html;
+        if (activeContainer) {
+          activeContainer.innerHTML = html;
+          applyChildTablePagination(activeContainer, childKey);
+        }
       }
   } catch (err) {
     const activeContainer = contentPane.querySelector(`#child-table-container-${childKey}`) || container;
@@ -9322,10 +9467,13 @@ window.addEventListener('DOMContentLoaded', async () => {
   // Load i18n locale
   await loadLocale(currentLang);
 
-  // Fetch Setup Status
+  // Fetch Setup Status (with 6s timeout so slow DB doesn't block the whole app)
   if (localStorage.getItem('crc_token')) {
     try {
-      const setupStatus = await apiGet('/system-setup/status');
+      const setupStatus = await Promise.race([
+        apiGet('/system-setup/status'),
+        new Promise((_, reject) => setTimeout(() => reject(new Error('Setup status timeout')), 6000))
+      ]);
       window.setupCompleted = setupStatus.setupCompleted;
       window.setupTableCounts = setupStatus.tableCounts;
       window.isHelpdesk = false;
@@ -9340,8 +9488,11 @@ window.addEventListener('DOMContentLoaded', async () => {
     }
   }
 
-  // Apply menu permissions
-  await applyMenuPermissions();
+  // Apply menu permissions (with 6s timeout — permissions load in background if slow)
+  await Promise.race([
+    applyMenuPermissions(),
+    new Promise(resolve => setTimeout(resolve, 6000))
+  ]);
 
   // Adjust sidebar layout for helpdesk app
   adjustSidebarForHelpdesk();
@@ -9387,7 +9538,7 @@ window.addEventListener('DOMContentLoaded', async () => {
 
   // Background prefetch for instant lookups
   setTimeout(() => {
-    ['employee', 'request', 'my_company', 'department', 'policy', 'company', 'v_finance'].forEach(k => getSelectOptions(k).catch(()=>{}));
+    ['employee', 'request', 'my_company', 'department', 'policy', 'company', 'finance'].forEach(k => getSelectOptions(k).catch(()=>{}));
   }, 1500);
 
   // Start background auto-refresh
@@ -9397,9 +9548,30 @@ window.addEventListener('DOMContentLoaded', async () => {
 // ============================================================
 // IMPORT / EXPORT CSV 
 // ============================================================
-window.exportToCSV = function (moduleKey) {
+
+// Lazy-load SheetJS only when user actually exports/imports
+// (Prevents CDN from blocking initial page load)
+async function ensureXLSX() {
+  if (window.XLSX) return;
+  await new Promise((resolve, reject) => {
+    const script = document.createElement('script');
+    script.src = 'https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js';
+    script.onload = resolve;
+    script.onerror = () => reject(new Error('Failed to load SheetJS. Check your internet connection.'));
+    document.head.appendChild(script);
+  });
+}
+
+window.exportToCSV = async function (moduleKey) {
   if (!currentData || currentData.length === 0) {
     showToast('No data available to export.', 'warning');
+    return;
+  }
+
+  try {
+    await ensureXLSX();
+  } catch (e) {
+    showToast(e.message, 'error');
     return;
   }
 
@@ -9419,6 +9591,14 @@ window.importFromCSV = async function (event, moduleKey) {
 
   const mod = MODULES[moduleKey];
   showToast('Parsing file...', 'info');
+
+  try {
+    await ensureXLSX();
+  } catch (e) {
+    showToast(e.message, 'error');
+    event.target.value = '';
+    return;
+  }
 
   const reader = new FileReader();
   reader.onload = async (e) => {
@@ -12050,4 +12230,5 @@ window.releaseTenantUserSeat = async function(email) {
     showToast(err.message, 'error');
   }
 };
+
 

@@ -2509,12 +2509,12 @@ button.btn.btn-custom-action {
   flex-direction: row !important;
   align-items: center !important;
   justify-content: center !important;
-  gap: 6px !important;
+  gap: 8px !important;
   
-  height: 24px !important;
-  padding: 3px 10px !important;
+  height: 32px !important;
+  padding: 6px 14px !important;
   font-weight: 600 !important;
-  font-size: 9px !important;
+  font-size: 11px !important;
   border-radius: 20px !important; /* Elegant pill frame */
   
   background: rgba(29, 78, 216, 0.05) !important;
@@ -2539,7 +2539,7 @@ button.btn.btn-custom-action:hover {
 
 button.btn.btn-custom-action .material-symbols-rounded {
   color: #1D4ED8 !important;
-  font-size: 11px !important; /* Compact 11px icon */
+  font-size: 15px !important; /* Compact 15px icon */
   transition: all 0.2s ease !important;
 }
 
@@ -2550,7 +2550,7 @@ button.btn.btn-custom-action:hover .material-symbols-rounded {
 
 button.btn.btn-custom-action span:not(.material-symbols-rounded),
 button.btn.btn-custom-action td:not(.material-symbols-rounded) {
-  font-size: 8px !important; /* Neat text size */
+  font-size: 11px !important; /* Neat text size */
   font-weight: 600 !important;
   text-transform: none !important;
   white-space: nowrap !important;
@@ -2604,8 +2604,8 @@ button.btn.btn-custom-action.btn-custom-action-success:hover .material-symbols-r
 
 /* Constrain inline SVGs to match material-symbols-rounded sizing */
 button.btn.btn-custom-action svg {
-  width: 11px !important;
-  height: 11px !important;
+  width: 15px !important;
+  height: 15px !important;
   transition: all 0.2s ease !important;
   vertical-align: middle !important;
   color: inherit !important;
@@ -4987,5 +4987,358 @@ tr.soft-deleted-row .child-count-badge {
     justify-content: center !important;
   }
   .table-filter-sidebar-toggle-label { display: none; }
+}
+
+/* ==========================================================================
+   RESTORE UI OVERRIDES FROM 2026-07-27
+   These rules intentionally live at the end so the merged main styles cannot
+   pull the interface back to the older visual treatment.
+   ========================================================================== */
+
+/* Compact global breadcrumb/topbar. */
+.topbar {
+  height: 56px !important;
+  min-height: 56px !important;
+  padding: 0 16px !important;
+}
+
+.topbar-title {
+  font-size: 15px !important;
+  line-height: 20px !important;
+}
+
+.topbar-subtitle {
+  font-size: 12px !important;
+}
+
+.tabs-bar {
+  min-height: 40px !important;
+  padding-top: 8px !important;
+}
+
+/* Final button cascade lock from the newer UI. */
+.btn-primary,
+button.btn-primary,
+.table-actions-wrapper > .btn-custom-action {
+  background: #F97316 !important;
+  border-color: #F97316 !important;
+  color: #FFFFFF !important;
+}
+
+.btn-primary:hover:not(:disabled),
+button.btn-primary:hover:not(:disabled),
+.table-actions-wrapper > .btn-custom-action:hover:not(:disabled) {
+  background: #EA580C !important;
+  border-color: #EA580C !important;
+  color: #FFFFFF !important;
+}
+
+.btn-success,
+button.btn-success,
+.btn-custom-action-success,
+.btn-custom-action-submit {
+  background: #ECFDF5 !important;
+  border-color: #A7F3D0 !important;
+  color: #047857 !important;
+}
+
+.btn-danger,
+button.btn-danger,
+.btn-custom-action-danger {
+  background: #FEF2F2 !important;
+  border-color: #FECACA !important;
+  color: #DC2626 !important;
+}
+
+/* Detail workflow actions: same compact box for every semantic variant. */
+#detail-actions-container .btn-custom-action,
+.detail-left > div:first-child > div .btn-custom-action,
+button[onclick*="openEditModal"].btn-custom-action {
+  box-sizing: border-box !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 6px !important;
+  width: auto !important;
+  min-width: 0 !important;
+  height: 32px !important;
+  min-height: 32px !important;
+  padding: 0 10px !important;
+  border-radius: 999px !important;
+  font-size: 11px !important;
+  font-weight: 600 !important;
+  line-height: 1 !important;
+  box-shadow: none !important;
+}
+
+#detail-actions-container .btn-custom-action .material-symbols-rounded,
+.detail-left > div:first-child > div .btn-custom-action .material-symbols-rounded,
+button[onclick*="openEditModal"].btn-custom-action .material-symbols-rounded {
+  display: inline-flex !important;
+  width: 14px !important;
+  height: 14px !important;
+  font-size: 14px !important;
+  color: currentColor !important;
+}
+
+#detail-actions-container .btn-custom-action-edit,
+.detail-left > div:first-child > div .btn-custom-action-edit,
+button[onclick*="openEditModal"].btn-custom-action {
+  background: #EFF6FF !important;
+  border-color: #BFDBFE !important;
+  color: #2563EB !important;
+}
+
+#detail-actions-container .btn-custom-action-danger,
+.detail-left > div:first-child > div .btn-custom-action-danger {
+  background: #FEF2F2 !important;
+  border-color: #FECACA !important;
+  color: #DC2626 !important;
+}
+
+#detail-actions-container .btn-custom-action-success,
+#detail-actions-container .btn-custom-action-submit,
+.detail-left > div:first-child > div .btn-custom-action-success,
+.detail-left > div:first-child > div .btn-custom-action-submit {
+  background: #ECFDF5 !important;
+  border-color: #A7F3D0 !important;
+  color: #047857 !important;
+}
+
+#detail-actions-container .btn-custom-action-withdraw,
+.detail-left > div:first-child > div .btn-custom-action-withdraw {
+  background: #FFFFFF !important;
+  border-color: #D1D5DB !important;
+  color: #475569 !important;
+}
+
+/* Invoice report restored to the newer compact report layout. */
+#view-invoice {
+  height: 100% !important;
+  overflow: hidden !important;
+  background: #FFFFFF !important;
+}
+
+#view-invoice .dv-status-cards-outer {
+  padding: 8px 24px !important;
+  border-bottom: 1px solid #E5E7EB !important;
+  background: #F8FAFC !important;
+}
+
+#view-invoice .dv-status-cards {
+  gap: 12px !important;
+  padding-bottom: 0 !important;
+}
+
+#view-invoice .dv-status-card {
+  min-width: 150px !important;
+  height: 64px !important;
+  padding: 10px 12px !important;
+}
+
+#view-invoice .dv-search-header {
+  height: 60px !important;
+  min-height: 60px !important;
+  padding: 8px 16px !important;
+}
+
+#view-invoice .dv-search-header > div:first-child,
+#view-invoice .dv-search-header .search-input {
+  height: 40px !important;
+  min-height: 40px !important;
+}
+
+#view-invoice .dv-search-header .search-input:focus {
+  outline: none !important;
+  border-color: #F97316 !important;
+  box-shadow: 0 0 0 3px rgba(249, 115, 22, .12) !important;
+}
+
+#view-invoice .table-actions-wrapper {
+  flex-shrink: 0 !important;
+  gap: 8px !important;
+}
+
+#view-invoice .table-actions-wrapper .btn {
+  height: 36px !important;
+  min-height: 36px !important;
+  border-radius: 8px !important;
+}
+
+#view-invoice .dv-main-layout {
+  gap: 0 !important;
+  min-height: 0 !important;
+  overflow: hidden !important;
+}
+
+#view-invoice .dv-filter-sidebar {
+  width: 260px !important;
+  padding: 16px !important;
+  border: 0 !important;
+}
+
+#view-invoice .dv-filter-sidebar.is-hidden {
+  display: none !important;
+}
+
+#view-invoice .dv-filter-header {
+  padding: 2px 2px 10px !important;
+  border-bottom: 1px solid #E5E7EB !important;
+  color: #111827 !important;
+}
+
+#view-invoice .dv-filter-group {
+  padding: 12px 0 4px !important;
+  border-bottom: 0 !important;
+}
+
+#view-invoice .dv-filter-group-title {
+  margin: 8px 0 !important;
+  color: #374151 !important;
+  font-size: 11px !important;
+}
+
+#view-invoice .dv-filter-option {
+  min-height: 30px !important;
+  padding: 4px 0 !important;
+  gap: 8px !important;
+}
+
+#view-invoice .dv-filter-option input:checked + .dv-filter-checkbox {
+  border-color: #F97316 !important;
+  background: #F97316 !important;
+}
+
+#view-invoice .dv-filter-option input:checked ~ .dv-filter-text {
+  color: #F97316 !important;
+  font-weight: 600 !important;
+}
+
+#view-invoice .dv-filter-option input:checked ~ .dv-filter-count {
+  background: #FFF1E8 !important;
+  color: #F97316 !important;
+}
+
+#view-invoice .table-wrapper {
+  min-width: 0 !important;
+  min-height: 0 !important;
+  overflow: auto !important;
+}
+
+#view-invoice .data-table {
+  width: 100% !important;
+  border-collapse: collapse !important;
+  background: #FFFFFF !important;
+}
+
+#view-invoice .data-table thead th {
+  position: sticky !important;
+  top: 0 !important;
+  z-index: 2 !important;
+}
+
+#view-invoice .data-table tbody tr {
+  height: 48px !important;
+  border-bottom: 1px solid #F1F5F9 !important;
+}
+
+#view-invoice .data-table tbody tr:hover {
+  background: #FFF7ED !important;
+}
+
+#view-invoice .data-table tbody td {
+  padding: 8px 12px !important;
+  color: #111827 !important;
+  font-size: 13px !important;
+}
+
+#view-invoice .pagination-container {
+  min-height: 34px !important;
+  padding: 2px 12px !important;
+  border-top: 1px solid #E5E7EB !important;
+}
+
+#view-invoice .pagination-controls {
+  height: 28px !important;
+  gap: 6px !important;
+}
+
+#view-invoice .pagination-controls .btn,
+[id^="dv-pagination-"] .pagination-page-btn,
+#view-my_request .pagination-controls .pagination-page-btn,
+#view-invoice .pagination-controls .pagination-page-btn {
+  height: 28px !important;
+  min-height: 28px !important;
+}
+
+[id^="dv-pagination-"] .pagination-page-btn,
+#view-my_request .pagination-controls .pagination-page-btn,
+#view-invoice .pagination-controls .pagination-page-btn {
+  flex: 0 0 28px !important;
+  width: 28px !important;
+  min-width: 28px !important;
+}
+
+[id^="dv-pagination-"] .pagination-page-btn.is-active,
+#view-my_request .pagination-controls .pagination-page-btn.is-active,
+#view-invoice .pagination-controls .pagination-page-btn.is-active {
+  border-color: #F97316 !important;
+  background: #FFF7ED !important;
+  color: #EA580C !important;
+}
+
+@media (max-width: 768px) {
+  #view-invoice {
+    overflow-y: auto !important;
+  }
+
+  #view-invoice .dv-status-cards-outer {
+    padding: 8px 10px !important;
+  }
+
+  #view-invoice .dv-status-cards {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 8px !important;
+  }
+
+  #view-invoice .dv-status-card {
+    min-width: 0 !important;
+  }
+
+  #view-invoice .dv-search-header {
+    height: 56px !important;
+    min-height: 56px !important;
+    padding: 8px 10px !important;
+  }
+
+  #view-invoice .table-actions-wrapper .btn {
+    width: 36px !important;
+    min-width: 36px !important;
+    padding: 0 !important;
+  }
+
+  #view-invoice .table-actions-wrapper .btn span:not(.material-symbols-rounded) {
+    display: none !important;
+  }
+
+  #view-invoice .dv-main-layout {
+    flex-direction: column !important;
+    overflow: visible !important;
+  }
+
+  #view-invoice .dv-filter-sidebar {
+    width: 100% !important;
+    max-height: none !important;
+    padding: 10px !important;
+  }
+
+  #view-invoice .data-table {
+    min-width: 680px !important;
+  }
+
+  #view-invoice .pagination-container > div:first-child {
+    display: none !important;
+  }
 }
 

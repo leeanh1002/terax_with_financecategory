@@ -35,7 +35,8 @@ router.get('/', async (req, res) => {
         t3.full_name AS tier3_name,
         sr.full_name AS sr_owner_name,
         mc.company_shortname,
-        d.department_name
+        d.department_name,
+        (SELECT COUNT(*)::int FROM request r WHERE r.request_type = p.policy_id AND r.deleted_at IS NULL) AS request_count
       FROM POLICY_AND_PROGRAM p
       LEFT JOIN EMPLOYEE t1 ON p.tier1_approval = t1.email
       LEFT JOIN EMPLOYEE t2 ON p.tier2_approval = t2.email
@@ -64,7 +65,8 @@ router.get('/:id', async (req, res) => {
         t3.full_name AS tier3_name,
         sr.full_name AS sr_owner_name,
         mc.company_shortname,
-        d.department_name
+        d.department_name,
+        (SELECT COUNT(*)::int FROM request r WHERE r.request_type = p.policy_id AND r.deleted_at IS NULL) AS request_count
       FROM POLICY_AND_PROGRAM p
       LEFT JOIN EMPLOYEE t1 ON p.tier1_approval = t1.email
       LEFT JOIN EMPLOYEE t2 ON p.tier2_approval = t2.email
