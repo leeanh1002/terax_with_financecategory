@@ -9,7 +9,6 @@ const { checkPermission, clearPermissionCache } = require('../helpers/permission
 const { broadcastSSE } = require('../helpers/sseHelper');
 const { triggerNotifications } = require('../helpers/notificationHelper');
 const { validateTableData } = require('../helpers/validation');
-const { uploadBase64File } = require('../helpers/fileStorageHelper');
 
 // Tables that live exclusively in crc_helpdesk_db
 const HELPDESK_TABLES = ['ticket', 'ticket_comment', 'ticket_type'];
@@ -153,27 +152,6 @@ const getUserFromReq = (req) => {
   return req.user || {};
 };
 
-// Preprocess any base64 encoded strings in the payload fields
-async function processBase64Files(tableName, recordId, data, userEmail, originalBody) {
-  const dbCols = await getTableColumns(tableName);
-  for (const colName of dbCols) {
-    const val = data[colName];
-    if (typeof val === 'string' && val.trim().startsWith('data:') && val.includes(';base64,')) {
-      try {
-        const newUrl = await uploadBase64File(val, tableName, recordId, colName, userEmail);
-        if (newUrl) {
-          data[colName] = newUrl;
-          if (originalBody && originalBody[colName] !== undefined) {
-            originalBody[colName] = newUrl;
-          }
-        }
-      } catch (uploadErr) {
-        console.error(`[FileStorage] Error processing base64 for column ${colName}:`, uploadErr);
-      }
-    }
-  }
-}
-
 // Helper to determine primary key from table name
 function getPrimaryKey(tableName) {
   if (tableName === 'employee' || tableName === 'employee_active') return 'employee_id';
@@ -214,7 +192,7 @@ router.post('/:tableName/bulk', async (req, res) => {
   }
 
   const client = await getPoolForTable(tableName).connect();
-  const userEmail = req.user && req.user.employee_id ? req.user.employee_id : 'system';
+  const userEmployeeId = req.user && req.user.employee_id ? req.user.employee_id : 'system';
 
   try {
     const dbCols = await getTableColumns(tableName);
@@ -254,8 +232,8 @@ router.post('/:tableName/bulk', async (req, res) => {
 
        // 3. Audit Fields
        // We only set created_by/updated_by if necessary, DB trigger handles dates and logs.
-       if (colCreatedBy && !finalData[colCreatedBy]) finalData[colCreatedBy] = userEmail;
-       if (colUpdatedBy && !finalData[colUpdatedBy]) finalData[colUpdatedBy] = userEmail;
+       if (colCreatedBy && !finalData[colCreatedBy]) finalData[colCreatedBy] = userEmployeeId;
+       if (colUpdatedBy && !finalData[colUpdatedBy]) finalData[colUpdatedBy] = userEmployeeId;
 
        const keys = Object.keys(finalData);
        if (keys.length === 0) continue;
@@ -286,6 +264,21 @@ router.get('/:tableName', async (req, res) => {
   
   try {
     const user = getUserFromReq(req);
+    // Backward compatibility interceptor: If frontend sends email or username in query, convert to employee_id
+    if (user && user.employee_id) {
+      const emailLower = (user.email || '').toLowerCase();
+      const usernameLower = (user.username || '').toLowerCase();
+      for (const key of Object.keys(filters)) {
+        const val = filters[key];
+        if (typeof val === 'string') {
+          const valLower = val.toLowerCase();
+          if (valLower === emailLower || valLower === usernameLower) {
+            filters[key] = user.employee_id;
+            req.query[key] = user.employee_id; // Just in case it's used elsewhere
+          }
+        }
+      }
+    }
     const isSuperAdmin = user && user.role && user.role.toUpperCase() === 'SUPER ADMIN';
     const dbCols = await getTableColumns(tableName);
     let whereClauses = [];
@@ -460,78 +453,65 @@ router.get('/:tableName', async (req, res) => {
         userForFilter.role.toUpperCase() === 'ADMIN'
       );
       if (!isGlobalAdmin && userForFilter.employee_id) {
-        const userEmpId = userForFilter.employee_id;
+        const userEmpId = (userForFilter.employee_id || '').toLowerCase();
         if (tableName === 'request') {
           whereClauses.push(`(
-            "request"."requester" = $${valIdx} OR
-            "request"."sr_creater" = $${valIdx} OR
-            $${valIdx} = ANY("request"."sr_owner") OR
-            "request"."policy_lead" = $${valIdx} OR
-            COALESCE("request"."tier_1_approval", '') = $${valIdx} OR
-            COALESCE("request"."tier_2_approval", '') = $${valIdx} OR
-            COALESCE("request"."tier_3_approval", '') = $${valIdx} OR
-            EXISTS (SELECT 1 FROM "employee" mgr WHERE mgr.employee_id = $${valIdx} AND (LOWER(mgr.email) = (SELECT LOWER(emp.direct_manager) FROM "employee" emp WHERE emp.employee_id = ANY("request"."sr_owner") LIMIT 1) OR mgr.employee_id = (SELECT emp.direct_manager FROM "employee" emp WHERE emp.employee_id = ANY("request"."sr_owner") LIMIT 1)))
+            LOWER("request"."requester") = $${valIdx} OR
+            LOWER("request"."sr_creater") = $${valIdx} OR
+            $${valIdx} = ANY(SELECT LOWER(x) FROM UNNEST("request"."sr_owner") x) OR
+            LOWER("request"."policy_lead") = $${valIdx} OR
+            LOWER(COALESCE("request"."tier_1_approval", '')) = $${valIdx} OR
+            LOWER(COALESCE("request"."tier_2_approval", '')) = $${valIdx} OR
+            LOWER(COALESCE("request"."tier_3_approval", '')) = $${valIdx} OR
+            EXISTS (SELECT 1 FROM "employee" mgr WHERE LOWER(mgr.employee_id) = $${valIdx} AND LOWER(mgr.employee_id) = (SELECT LOWER(emp.direct_manager) FROM "employee" emp WHERE LOWER(emp.employee_id) = ANY(SELECT LOWER(x) FROM UNNEST("request"."sr_owner") x) LIMIT 1))
           )`);
         } else if (tableName === 'mtr') {
           let extraOwnerConds = [];
-          if (dbCols.includes('employee')) extraOwnerConds.push(`"${tableName}"."employee" = $${valIdx}`);
-          if (dbCols.includes('created_by')) extraOwnerConds.push(`"${tableName}"."created_by" = $${valIdx}`);
+          if (dbCols.includes('employee')) extraOwnerConds.push(`LOWER(COALESCE("${tableName}"."employee", '')) = $${valIdx}`);
+          if (dbCols.includes('created_by')) extraOwnerConds.push(`LOWER(COALESCE("${tableName}"."created_by", '')) = $${valIdx}`);
           const extraStr = extraOwnerConds.length > 0 ? ' OR ' + extraOwnerConds.join(' OR ') : '';
 
           whereClauses.push(`(
-            "${tableName}"."request" IN (
-              SELECT request_id
+            LOWER("${tableName}"."request") IN (
+              SELECT LOWER(request_id)
               FROM "request"
               WHERE
-                requester = $${valIdx} OR
-                sr_creater = $${valIdx} OR
-                $${valIdx} = ANY(sr_owner) OR
-                policy_lead = $${valIdx} OR
-                COALESCE(tier_1_approval, '') = $${valIdx} OR
-                COALESCE(tier_2_approval, '') = $${valIdx} OR
-                COALESCE(tier_3_approval, '') = $${valIdx} OR
-                EXISTS (SELECT 1 FROM "employee" mgr WHERE mgr.employee_id = $${valIdx} AND (LOWER(mgr.email) = (SELECT LOWER(emp.direct_manager) FROM "employee" emp WHERE emp.employee_id = ANY(sr_owner) LIMIT 1) OR mgr.employee_id = (SELECT emp.direct_manager FROM "employee" emp WHERE emp.employee_id = ANY(sr_owner) LIMIT 1)))
+                LOWER(requester) = $${valIdx} OR
+                LOWER(sr_creater) = $${valIdx} OR
+                $${valIdx} = ANY(SELECT LOWER(x) FROM UNNEST(sr_owner) x) OR
+                LOWER(policy_lead) = $${valIdx} OR
+                LOWER(COALESCE(tier_1_approval, '')) = $${valIdx} OR
+                LOWER(COALESCE(tier_2_approval, '')) = $${valIdx} OR
+                LOWER(COALESCE(tier_3_approval, '')) = $${valIdx} OR
+                EXISTS (SELECT 1 FROM "employee" mgr WHERE LOWER(mgr.employee_id) = $${valIdx} AND LOWER(mgr.employee_id) = (SELECT LOWER(emp.direct_manager) FROM "employee" emp WHERE LOWER(emp.employee_id) = ANY(SELECT LOWER(x) FROM UNNEST(sr_owner) x) LIMIT 1))
             ) OR EXISTS (
               SELECT 1 FROM "account" acc
               WHERE acc.account_id = "${tableName}"."account" AND (
-                string_to_array(REPLACE(REPLACE(LOWER(COALESCE(acc.finance_control, '')), ' ', ''), '@mps-aisa.com', '@mps-asia.com'), ',') @> ARRAY[LOWER((SELECT email FROM employee WHERE employee_id = $${valIdx}))] OR
-                string_to_array(REPLACE(REPLACE(LOWER(COALESCE(acc.transaction_managed_by, '')), ' ', ''), '@mps-aisa.com', '@mps-asia.com'), ',') @> ARRAY[LOWER((SELECT email FROM employee WHERE employee_id = $${valIdx}))]
+                string_to_array(REPLACE(REPLACE(LOWER(COALESCE(acc.finance_control, '')), ' ', ''), '@mps-aisa.com', '@mps-asia.com'), ',') @> ARRAY[$${valIdx}] OR
+                string_to_array(REPLACE(REPLACE(LOWER(COALESCE(acc.transaction_managed_by, '')), ' ', ''), '@mps-aisa.com', '@mps-asia.com'), ',') @> ARRAY[$${valIdx}]
               )
             )${extraStr}
           )`);
         } else {
           let extraOwnerConds = [];
-          if (dbCols.includes('employee')) extraOwnerConds.push(`"${tableName}"."employee" = $${valIdx}`);
-          if (dbCols.includes('created_by')) extraOwnerConds.push(`"${tableName}"."created_by" = $${valIdx}`);
+          if (dbCols.includes('employee')) extraOwnerConds.push(`LOWER(COALESCE("${tableName}"."employee", '')) = $${valIdx}`);
+          if (dbCols.includes('created_by')) extraOwnerConds.push(`LOWER(COALESCE("${tableName}"."created_by", '')) = $${valIdx}`);
           const extraStr = extraOwnerConds.length > 0 ? ' OR ' + extraOwnerConds.join(' OR ') : '';
 
-          // For comment table: also allow access if user is tagged in any comment on that request (EMP-ID or email)
-          const taggedClause = tableName === 'comment' ? `
-            OR "${tableName}"."request" IN (
-              SELECT DISTINCT c2.request FROM "comment" c2
-              WHERE c2.deleted_at IS NULL AND (
-                c2.tag = $${valIdx} OR c2.tag LIKE '%,' || $${valIdx} OR c2.tag LIKE $${valIdx} || ',%' OR c2.tag LIKE '%,' || $${valIdx} || ',%'
-                OR c2.tag = (SELECT email FROM employee WHERE employee_id = $${valIdx} LIMIT 1)
-                OR c2.tag LIKE '%,' || (SELECT email FROM employee WHERE employee_id = $${valIdx} LIMIT 1)
-                OR c2.tag LIKE (SELECT email FROM employee WHERE employee_id = $${valIdx} LIMIT 1) || ',%'
-                OR c2.tag LIKE '%,' || (SELECT email FROM employee WHERE employee_id = $${valIdx} LIMIT 1) || ',%'
-              )
-            )` : '';
-
           whereClauses.push(`(
-            "${tableName}"."request" IN (
-              SELECT request_id
+            LOWER("${tableName}"."request") IN (
+              SELECT LOWER(request_id)
               FROM "request"
               WHERE
-                requester = $${valIdx} OR
-                sr_creater = $${valIdx} OR
-                $${valIdx} = ANY(sr_owner) OR
-                policy_lead = $${valIdx} OR
-                COALESCE(tier_1_approval, '') = $${valIdx} OR
-                COALESCE(tier_2_approval, '') = $${valIdx} OR
-                COALESCE(tier_3_approval, '') = $${valIdx} OR
-                EXISTS (SELECT 1 FROM "employee" mgr WHERE mgr.employee_id = $${valIdx} AND (LOWER(mgr.email) = (SELECT LOWER(emp.direct_manager) FROM "employee" emp WHERE emp.employee_id = ANY(sr_owner) LIMIT 1) OR mgr.employee_id = (SELECT emp.direct_manager FROM "employee" emp WHERE emp.employee_id = ANY(sr_owner) LIMIT 1)))
-            )${taggedClause}${extraStr}
+                LOWER(requester) = $${valIdx} OR
+                LOWER(sr_creater) = $${valIdx} OR
+                $${valIdx} = ANY(SELECT LOWER(x) FROM UNNEST(sr_owner) x) OR
+                LOWER(policy_lead) = $${valIdx} OR
+                LOWER(COALESCE(tier_1_approval, '')) = $${valIdx} OR
+                LOWER(COALESCE(tier_2_approval, '')) = $${valIdx} OR
+                LOWER(COALESCE(tier_3_approval, '')) = $${valIdx} OR
+                EXISTS (SELECT 1 FROM "employee" mgr WHERE LOWER(mgr.employee_id) = $${valIdx} AND LOWER(mgr.employee_id) = (SELECT LOWER(emp.direct_manager) FROM "employee" emp WHERE LOWER(emp.employee_id) = ANY(SELECT LOWER(x) FROM UNNEST(sr_owner) x) LIMIT 1))
+            )${extraStr}
           )`);
         }
         values.push(userEmpId);
@@ -562,7 +542,7 @@ router.get('/:tableName', async (req, res) => {
       baseTableOrCTE = `(
         SELECT a.*, mc.company_shortname as company_id
         FROM "asset" a
-        LEFT JOIN "employee" e ON a.current_owner = e.email
+        LEFT JOIN "employee" e ON a.current_owner = e.employee_id
         LEFT JOIN "my_company" mc ON e.company_id = mc.my_company_id
       ) as "${tableName}"`;
     } else if (tableName === 'service') {
@@ -573,7 +553,7 @@ router.get('/:tableName', async (req, res) => {
           (SELECT COALESCE(SUM((ex.value_before_vat + COALESCE(ex.vat_value, 0)) * COALESCE(ex.exchange_rate, 1)), 0) FROM "expense" ex WHERE ex.request = s.request) as value_in_base_currency
         FROM "service" s
         LEFT JOIN "request" r ON s.request = r.request_id
-        LEFT JOIN "employee" e ON r.requester = e.email
+        LEFT JOIN "employee" e ON r.requester = e.employee_id
         LEFT JOIN "my_company" mc ON e.company_id = mc.my_company_id
       ) as "${tableName}"`;
     } else if (tableName === 'mtr') {
@@ -592,7 +572,7 @@ router.get('/:tableName', async (req, res) => {
           ROUND(COALESCE(p.value, 0) * COALESCE(p.exchange_rate, 1)) as value_in_vnd
         FROM "payment" p
         LEFT JOIN "request" r ON p.request = r.request_id
-        LEFT JOIN "employee" e ON r.requester = e.email
+        LEFT JOIN "employee" e ON r.requester = e.employee_id
         LEFT JOIN "my_company" mc ON e.company_id = mc.my_company_id
       ) as "${tableName}"`;
     } else if (tableName === 'expense') {
@@ -604,14 +584,14 @@ router.get('/:tableName', async (req, res) => {
           ROUND((COALESCE(ex.value_before_vat, 0) + COALESCE(ex.vat_value, 0)) * COALESCE(ex.exchange_rate, 1)) as total_value_in_vnd
         FROM "expense" ex
         LEFT JOIN "request" r ON ex.request = r.request_id
-        LEFT JOIN "employee" e ON r.requester = e.email
+        LEFT JOIN "employee" e ON r.requester = e.employee_id
         LEFT JOIN "my_company" mc ON e.company_id = mc.my_company_id
       ) as "${tableName}"`;
     } else if (tableName === 'request') {
       baseTableOrCTE = `(
         SELECT r.*, mc.company_shortname as company_id, p.policy_name, p.approval_level as policy_approval_level, p.elements as policy_elements
         FROM "request" r
-        LEFT JOIN "employee" e ON r.requester = e.email
+        LEFT JOIN "employee" e ON r.requester = e.employee_id
         LEFT JOIN "my_company" mc ON e.company_id = mc.my_company_id
         LEFT JOIN "policy_and_program" p ON r.request_type = p.policy_id::text
       ) as "${tableName}"`;
@@ -651,6 +631,8 @@ router.get('/:tableName', async (req, res) => {
       orderBy = 'due_date DESC NULLS LAST';
     } else if (tableName === 'expense') {
       orderBy = 'created_date DESC NULLS LAST';
+    } else if (tableName === 'invoice') {
+      orderBy = 'invoice_date DESC NULLS LAST';
     } else if (tableName === 'service') {
       orderBy = 'end_date DESC NULLS LAST';
     } else if (tableName === 'asset') {
@@ -674,6 +656,8 @@ router.get('/:tableName', async (req, res) => {
         statusCol = 'payment_status';
       } else if (tableName === 'expense') {
         statusCol = 'expense_type';
+      } else if (tableName === 'invoice') {
+        statusCol = 'invoice_status';
       } else if (tableName === 'request') {
         statusCol = 'sr_status';
       } else if (tableName === 'service') {
@@ -759,7 +743,7 @@ router.get('/:tableName', async (req, res) => {
           faceted_summary.payment_method = payment_method;
           faceted_summary.fy = fy;
           faceted_summary.overdue = overdue;
-       } else if (tableName === 'expense') {
+      } else if (tableName === 'expense') {
          const getExpenseFyCounts = async () => {
            try {
                const qFy = `
@@ -781,6 +765,15 @@ router.get('/:tableName', async (req, res) => {
          faceted_summary.company_id = company_id;
          faceted_summary.fy = fy;
          faceted_summary.expense_type = expense_type;
+      } else if (tableName === 'invoice') {
+         const [invoice_status, invoice_type, currency] = await Promise.all([
+           getFacetedCounts('invoice_status'),
+           getFacetedCounts('invoice_type'),
+           getFacetedCounts('currency')
+         ]);
+         faceted_summary.invoice_status = invoice_status;
+         faceted_summary.invoice_type = invoice_type;
+         faceted_summary.currency = currency;
       } else if (tableName === 'request') {
          const getRequestPolicyCounts = async () => {
            try {
@@ -959,8 +952,8 @@ router.get('/:tableName/:id', async (req, res) => {
         userForCheck.role.toUpperCase() === 'ADMINISTRATOR' ||
         userForCheck.role.toUpperCase() === 'ADMIN'
       );
-      if (!isAdmin && userForCheck.employee_id) {
-        const userEmpId = userForCheck.employee_id;
+      if (!isAdmin && userForCheck.email) {
+        const userEmployeeId = userForCheck.email.toLowerCase();
         let targetRequest = null;
         
         if (tableName === 'request') {
@@ -973,67 +966,39 @@ router.get('/:tableName/:id', async (req, res) => {
         }
         
         if (targetRequest) {
-          const requester = targetRequest.requester || '';
-          const creator = targetRequest.sr_creater || '';
+          const requester = (targetRequest.requester || '').toLowerCase();
+          const creator = (targetRequest.sr_creater || '').toLowerCase();
+          // sr_owner is now TEXT[] — normalize to array for comparison
           const srOwnerArr = Array.isArray(targetRequest.sr_owner)
-            ? targetRequest.sr_owner
-            : (targetRequest.sr_owner ? [targetRequest.sr_owner] : []);
-          const policyLead = targetRequest.policy_lead || '';
-          const tier1 = targetRequest.tier_1_approval || '';
-          const tier2 = targetRequest.tier_2_approval || '';
-          const tier3 = targetRequest.tier_3_approval || '';
+            ? targetRequest.sr_owner.map(s => s.toLowerCase())
+            : (targetRequest.sr_owner ? [targetRequest.sr_owner.toLowerCase()] : []);
+          const policyLead = (targetRequest.policy_lead || '').toLowerCase();
+          const tier1 = (targetRequest.tier_1_approval || '').toLowerCase();
+          const tier2 = (targetRequest.tier_2_approval || '').toLowerCase();
+          const tier3 = (targetRequest.tier_3_approval || '').toLowerCase();
           
           const isDirectlyInvolved = (
-            userEmpId === requester || userEmpId === creator ||
-            srOwnerArr.includes(userEmpId) || userEmpId === policyLead ||
-            (tier1 && userEmpId === tier1) ||
-            (tier2 && userEmpId === tier2) ||
-            (tier3 && userEmpId === tier3)
+            userEmployeeId === requester || userEmployeeId === creator ||
+            srOwnerArr.includes(userEmployeeId) || userEmployeeId === policyLead ||
+            (tier1 && userEmployeeId === tier1) ||
+            (tier2 && userEmployeeId === tier2) ||
+            (tier3 && userEmployeeId === tier3)
           );
           
           let isManager = false;
           if (!isDirectlyInvolved && srOwnerArr.length > 0) {
             try {
               const mgrRes = await pool.query(
-                `SELECT 1 FROM "employee" 
-                 WHERE employee_id = ANY($1) AND (
-                   LOWER(direct_manager) = (SELECT LOWER(email) FROM "employee" WHERE employee_id = $2) OR
-                   direct_manager = $2
-                 ) LIMIT 1`,
-                [srOwnerArr, userEmpId]
+                `SELECT 1 FROM "employee" WHERE LOWER(email) = ANY($1) AND LOWER(direct_manager) = $2 LIMIT 1`,
+                [srOwnerArr, userEmployeeId]
               );
               isManager = mgrRes.rows.length > 0;
             } catch (mgrErr) { /* ignore */ }
           }
           
-          let isTagged = false;
           if (!isDirectlyInvolved && !isManager) {
-            try {
-              // Get user email for legacy email-based tag fallback
-              let userEmail = '';
-              try {
-                const empEmailRes = await pool.query(`SELECT email FROM employee WHERE employee_id = $1 LIMIT 1`, [userEmpId]);
-                if (empEmailRes.rows.length > 0) userEmail = empEmailRes.rows[0].email || '';
-              } catch (e) { /* ignore */ }
-
-              const tagRes = await pool.query(
-                `SELECT 1 FROM "comment" 
-                 WHERE request = $1 AND deleted_at IS NULL AND (
-                   tag = $2 OR tag LIKE $3 OR tag LIKE $4 OR tag LIKE $5
-                   ${userEmail ? `OR tag = $6 OR tag LIKE $7 OR tag LIKE $8 OR tag LIKE $9` : ''}
-                 ) LIMIT 1`,
-                userEmail
-                  ? [targetRequest.request_id, userEmpId, `%,${userEmpId}`, `${userEmpId},%`, `%,${userEmpId},%`, userEmail, `%,${userEmail}`, `${userEmail},%`, `%,${userEmail},%`]
-                  : [targetRequest.request_id, userEmpId, `%,${userEmpId}`, `${userEmpId},%`, `%,${userEmpId},%`]
-              );
-              isTagged = tagRes.rows.length > 0;
-            } catch (tagErr) { /* ignore */ }
-          }
-          
-          if (!isDirectlyInvolved && !isManager && !isTagged) {
             return res.status(403).json({ error: 'Access denied: You do not have permission to view this record.' });
           }
-
         } else if (tablesWithRequestCol.includes(tableName) && record.request) {
           return res.status(403).json({ error: 'Access denied: Linked request not accessible.' });
         }
@@ -1106,7 +1071,7 @@ router.post('/:tableName', async (req, res) => {
   }
   const pk = getPrimaryKey(tableName);
   const dbCols = await getTableColumns(tableName);
-  const userEmail = req.user && req.user.employee_id ? req.user.employee_id : 'system';
+  const userEmployeeId = req.user && req.user.employee_id ? req.user.employee_id : 'system';
 
   const activePool = getPoolForTable(tableName);
   const client = await activePool.connect();
@@ -1114,8 +1079,8 @@ router.post('/:tableName', async (req, res) => {
     await client.query('BEGIN');
 
     if (tableName === 'request') {
-      if (!data.requester) data.requester = userEmail;
-      if (!data.sr_creater) data.sr_creater = userEmail;
+      if (!data.requester) data.requester = userEmployeeId;
+      if (!data.sr_creater) data.sr_creater = userEmployeeId;
       data.sr_created_date = new Date();
       
       // Validate request type restrictions
@@ -1137,9 +1102,9 @@ router.post('/:tableName', async (req, res) => {
 
       // Setup audit log column
       const tzTimeStr = new Date().toISOString();
-      const logEntries = [{ timestamp: tzTimeStr, user: userEmail, action: 'created request' }];
+      const logEntries = [{ timestamp: tzTimeStr, user: userEmployeeId, action: 'created request' }];
       if (data.sr_status === 'Pending Approval') {
-        logEntries.push({ timestamp: tzTimeStr, user: userEmail, action: 'submitted request' });
+        logEntries.push({ timestamp: tzTimeStr, user: userEmployeeId, action: 'submitted request' });
       }
       data.log = JSON.stringify(logEntries);
 
@@ -1172,7 +1137,7 @@ router.post('/:tableName', async (req, res) => {
       const yy = String(vnDate.getFullYear()).slice(-2);
       const dateStr = `${dd}${mm}${yy}`;
       
-      const requesterEmail = data.requester || userEmail;
+      const requesterEmail = data.requester || userEmployeeId;
       const prefixEmail = requesterEmail.split('@')[0];
       const initials = prefixEmail.slice(0, 2).toUpperCase() || 'XX';
       
@@ -1203,7 +1168,7 @@ router.post('/:tableName', async (req, res) => {
           const yy = String(vnDate.getFullYear()).slice(-2);
           const dateStr = `${dd}${mm}${yy}`;
           
-          const requesterEmail = data.employee || userEmail;
+          const requesterEmail = data.employee || userEmployeeId;
           const prefixEmail = requesterEmail.includes('@') ? requesterEmail.split('@')[0] : requesterEmail;
           const initials = prefixEmail.slice(0, 2).toUpperCase() || 'XX';
           const prefix = `PAY-${dateStr}-${initials}-`;
@@ -1235,12 +1200,9 @@ router.post('/:tableName', async (req, res) => {
       if (requestChildren.includes(tableName)) {
         const userRole = req.user && req.user.role ? req.user.role : '';
         const reqId = data.request;
-        await validateRequestChildPermissions(tableName, reqId, userEmail, userRole, client);
+        await validateRequestChildPermissions(tableName, reqId, userEmployeeId, userRole, client);
       }
     }
-
-    // Process base64 files
-    await processBase64Files(tableName, data[pk], data, userEmail, req.body);
 
     // Helper to find exact column name regardless of case/spacing
     const findCol = (name) => dbCols.find(c => c.toLowerCase().replace(/\s+/g, '_') === name);
@@ -1252,7 +1214,7 @@ router.post('/:tableName', async (req, res) => {
     const colLog = findCol('logs') || findCol('log');
 
     if (tableName === 'comment' || tableName === 'ticket_comment') {
-      if (!data.comment_by) data.comment_by = userEmail;
+      if (!data.comment_by) data.comment_by = userEmployeeId;
       if (!data.comment_date) data.comment_date = new Date().toISOString();
       if (tableName === 'ticket_comment') {
         data.logs = { origin: 'client' };
@@ -1260,8 +1222,8 @@ router.post('/:tableName', async (req, res) => {
     }
 
     // We let the database trigger handle created_date, updated_date, and logs.
-    if (colCreatedBy && !data[colCreatedBy]) data[colCreatedBy] = userEmail;
-    if (colUpdatedBy && !data[colUpdatedBy]) data[colUpdatedBy] = userEmail;
+    if (colCreatedBy && !data[colCreatedBy]) data[colCreatedBy] = userEmployeeId;
+    if (colUpdatedBy && !data[colUpdatedBy]) data[colUpdatedBy] = userEmployeeId;
 
     if (tableName === 'ticket' || tableName === 'request') {
       const requestHost = (req.headers.host || '').split(':')[0].toLowerCase();
@@ -1271,8 +1233,8 @@ router.post('/:tableName', async (req, res) => {
         data.subdomain = 'dev.terax.ai';
       }
       if (tableName === 'ticket') {
-        if (!data.requester) data.requester = userEmail;
-        if (!data.sr_creater) data.sr_creater = userEmail;
+        if (!data.requester) data.requester = userEmployeeId;
+        if (!data.sr_creater) data.sr_creater = userEmployeeId;
         await resolveTicketApprovals(data, client);
       }
     }
@@ -1295,7 +1257,7 @@ router.post('/:tableName', async (req, res) => {
         await client.query(
           `INSERT INTO "comment" ("comment_id", "request", "comment", "file", "comment_by", "comment_date", "created_by", "created_date") 
            VALUES ($1, $2, $3, $4, $5, CURRENT_TIMESTAMP, $6, CURRENT_TIMESTAMP)`,
-          [commId, reqId, commentText || null, fileText || null, userEmail, userEmail]
+          [commId, reqId, commentText || null, fileText || null, userEmployeeId, userEmployeeId]
         );
       }
     }
@@ -1330,7 +1292,7 @@ router.post('/:tableName', async (req, res) => {
         await client.query(`
           INSERT INTO ticket_comment (comment_id, ticket, comment, file, comment_by, comment_date, created_by, created_date)
           VALUES ($1, $2, $3, $4, $5, CURRENT_TIMESTAMP, $6, CURRENT_TIMESTAMP)
-        `, [cmtId, responseData.ticket_id, commentText || null, fileText || null, userEmail, userEmail]);
+        `, [cmtId, responseData.ticket_id, commentText || null, fileText || null, userEmployeeId, userEmployeeId]);
       }
     }
 
@@ -1382,7 +1344,7 @@ router.put('/:tableName/:id', async (req, res) => {
     return res.status(400).json({ error: 'Invalid primary key column name' });
   }
   const hasIdCol = dbCols.includes('id');
-  const userEmail = req.user && req.user.employee_id ? req.user.employee_id : 'system';
+  const userEmployeeId = req.user && req.user.employee_id ? req.user.employee_id : 'system';
 
   const findCol = (name) => dbCols.find(c => c.toLowerCase().replace(/\s+/g, '_') === name);
   const colCreatedBy = findCol('created_by');
@@ -1417,7 +1379,7 @@ router.put('/:tableName/:id', async (req, res) => {
     const userRole = req.user && req.user.role ? req.user.role : '';
     const reqId = data.request || oldRecord.request;
     try {
-      await validateRequestChildPermissions(tableName, reqId, userEmail, userRole);
+      await validateRequestChildPermissions(tableName, reqId, userEmployeeId, userRole);
     } catch (authErr) {
       return res.status(403).json({ error: authErr.message });
     }
@@ -1456,10 +1418,10 @@ router.put('/:tableName/:id', async (req, res) => {
       const policyLead = oldRecord.policy_lead;
       
       const isAuthorizedUser = (
-        userEmail.toLowerCase() === (creator || '').toLowerCase() ||
-        userEmail.toLowerCase() === (requester || '').toLowerCase() ||
-        srOwnerArr.includes(userEmail.toLowerCase()) ||
-        userEmail.toLowerCase() === (policyLead || '').toLowerCase()
+        userEmployeeId.toLowerCase() === (creator || '').toLowerCase() ||
+        userEmployeeId.toLowerCase() === (requester || '').toLowerCase() ||
+        srOwnerArr.includes(userEmployeeId.toLowerCase()) ||
+        userEmployeeId.toLowerCase() === (policyLead || '').toLowerCase()
       );
 
       if (!isAuthorizedUser) {
@@ -1495,7 +1457,7 @@ router.put('/:tableName/:id', async (req, res) => {
         data.sr_submitted_date = new Date();
 
         const tzTimeStr = new Date().toISOString();
-        const submitLog = { timestamp: tzTimeStr, user: userEmail, action: 'submitted request' };
+        const submitLog = { timestamp: tzTimeStr, user: userEmployeeId, action: 'submitted request' };
         
         let currentLogs = [];
         try {
@@ -1507,7 +1469,7 @@ router.put('/:tableName/:id', async (req, res) => {
         data.log = JSON.stringify(currentLogs);
       } else {
         const tzTimeStr = new Date().toISOString();
-        const editLog = { timestamp: tzTimeStr, user: userEmail, action: 'updated request' };
+        const editLog = { timestamp: tzTimeStr, user: userEmployeeId, action: 'updated request' };
         let currentLogs = [];
         try {
           currentLogs = typeof oldRecord.log === 'string' ? JSON.parse(oldRecord.log) : (oldRecord.log || []);
@@ -1550,14 +1512,11 @@ router.put('/:tableName/:id', async (req, res) => {
       }
     }
   }
-  // Process base64 files
-  await processBase64Files(tableName, id, data, userEmail, req.body);
-
   // Prevent overriding creation fields
   if (colCreatedBy) delete data[colCreatedBy];
   if (colCreatedDate) delete data[colCreatedDate];
 
-  if (colUpdatedBy) data[colUpdatedBy] = userEmail;
+  if (colUpdatedBy) data[colUpdatedBy] = userEmployeeId;
   // Let the DB trigger handle updated_date and diff logs
 
   const keys = Object.keys(data).filter(k => dbCols.includes(k));
@@ -1592,14 +1551,14 @@ router.put('/:tableName/:id', async (req, res) => {
              try {
                 await pool.query(
                   `UPDATE "payment" SET payment_status = 'Ready for payment', updated_by = $2 WHERE payment_request = $1`,
-                  [updatedRecord.request_id, userEmail]
+                  [updatedRecord.request_id, userEmployeeId]
                 );
              } catch (e) { console.error('[Automation Error] Payment update failed:', e); }
           } else if (requestType === '12') {
              try {
                 await pool.query(
                   `UPDATE "invoice" SET invoice_status = 'Ready to issue', updated_by = $2 WHERE invoice_request = $1`,
-                  [updatedRecord.request_id, userEmail]
+                  [updatedRecord.request_id, userEmployeeId]
                 );
              } catch (e) { console.error('[Automation Error] Invoice update failed:', e); }
           }
@@ -1615,7 +1574,7 @@ router.put('/:tableName/:id', async (req, res) => {
          await pool.query(
            `INSERT INTO "comment" ("comment_id", "request", "comment", "file", "comment_by", "comment_date", "created_by", "created_date") 
             VALUES ($1, $2, $3, $4, $5, CURRENT_TIMESTAMP, $6, CURRENT_TIMESTAMP)`,
-           [commId, reqId, commentText || null, fileText || null, userEmail, userEmail]
+           [commId, reqId, commentText || null, fileText || null, userEmployeeId, userEmployeeId]
          );
        }
      }
@@ -1675,7 +1634,7 @@ router.delete('/:tableName/:id', async (req, res) => {
   const pk = getPrimaryKey(tableName);
   const dbCols = await getTableColumns(tableName);
   const hasIdCol = dbCols.includes('id');
-  const userEmail = req.user && req.user.employee_id ? req.user.employee_id : '';
+  const userEmployeeId = req.user && req.user.employee_id ? req.user.employee_id : '';
   const userRole = req.user && req.user.role ? req.user.role : '';
 
   try {
@@ -1711,7 +1670,7 @@ router.delete('/:tableName/:id', async (req, res) => {
       if (existingRes.rows.length > 0) {
         const reqId = existingRes.rows[0].request;
         try {
-          await validateRequestChildPermissions(tableName, reqId, userEmail, userRole);
+          await validateRequestChildPermissions(tableName, reqId, userEmployeeId, userRole);
         } catch (authErr) {
           return res.status(403).json({ error: authErr.message });
         }
@@ -1879,7 +1838,7 @@ async function validateRequestTypeRestrictions(requesterEmail, requestType, clie
   }
 }
 
-async function validateRequestChildPermissions(tableName, requestId, userEmail, userRole, client = pool) {
+async function validateRequestChildPermissions(tableName, requestId, userEmployeeId, userRole, client = pool) {
   const requestChildren = ['expense', 'payment', 'invoice', 'mtr', 'service', 'asset'];
   if (!requestChildren.includes(tableName)) return;
 
@@ -1903,7 +1862,7 @@ async function validateRequestChildPermissions(tableName, requestId, userEmail, 
     throw new Error('Bảng con chỉ cho phép thêm/sửa/xóa khi trạng thái Request là Processing hoặc Completed.');
   }
 
-  const email = (userEmail || '').toLowerCase();
+  const email = (userEmployeeId || '').toLowerCase();
   // sr_owner is TEXT[] — check if email is in the array
   const srOwnerArr = Array.isArray(req.sr_owner)
     ? req.sr_owner.map(s => s.toLowerCase())

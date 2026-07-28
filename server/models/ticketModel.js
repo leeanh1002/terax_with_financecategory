@@ -5,7 +5,7 @@ class TicketModel {
    * My Processing Tasks (previously My Approval Slice):
    * Shows tickets where the user is the engineer for the CURRENT active processing tier.
    */
-  static async getMyApprovals(userEmail) {
+  static async getMyApprovals(userEmpId) {
     const query = `
       SELECT * FROM ticket
       WHERE
@@ -13,7 +13,7 @@ class TicketModel {
         OR (tier_2_approval = $1 AND COALESCE((processing_flow->>'current_level')::int, 1) = 2)
         OR (tier_3_approval = $1 AND COALESCE((processing_flow->>'current_level')::int, 1) = 3)
     `;
-    const result = await pool.query(query, [userEmail]);
+    const result = await pool.query(query, [userEmpId]);
     return result.rows;
   }
 
@@ -21,7 +21,7 @@ class TicketModel {
    * My Request Slice:
    * Only shows if the user is the creator, requester, or tagged in comments.
    */
-  static async getMyRequests(userEmail) {
+  static async getMyRequests(userEmpId) {
     const query = `
       SELECT r.* FROM ticket r
       WHERE r.sr_creater = $1
@@ -32,7 +32,7 @@ class TicketModel {
                AND (rd.tag LIKE '%' || $1 || '%')
          )
     `;
-    const result = await pool.query(query, [userEmail]);
+    const result = await pool.query(query, [userEmpId]);
     return result.rows;
   }
 
@@ -116,12 +116,12 @@ class TicketModel {
    * Request Owner Slice:
    * Filter tickets where the user is policy lead or coordinator.
    */
-  static async getRequestOwnerSlice(userEmail) {
+  static async getRequestOwnerSlice(userEmpId) {
     const query = `
       SELECT * FROM ticket
       WHERE policy_lead = $1 OR $1 = ANY(sr_coordinator)
     `;
-    const result = await pool.query(query, [userEmail]);
+    const result = await pool.query(query, [userEmpId]);
     return result.rows;
   }
 

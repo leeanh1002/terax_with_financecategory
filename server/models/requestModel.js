@@ -7,7 +7,7 @@ class RequestModel {
    * Nếu user là tier 2 => tier 1 phải approved rồi.
    * Nếu user là tier 3 => tier 2 phải approved rồi.
    */
-  static async getMyApprovals(userEmail) {
+  static async getMyApprovals(userEmpId) {
     const query = `
       SELECT * FROM request
       WHERE
@@ -15,7 +15,7 @@ class RequestModel {
         OR (tier_2_approval = $1 AND LOWER(tier_1_status) = 'approved')
         OR (tier_3_approval = $1 AND LOWER(tier_2_status) = 'approved')
     `;
-    const result = await pool.query(query, [userEmail]);
+    const result = await pool.query(query, [userEmpId]);
     return result.rows;
   }
 
@@ -24,7 +24,7 @@ class RequestModel {
    * Chỉ hiển thị nếu user là SR creater, requester, 
    * hoặc nằm trong list 'tag' của bảng "comment" thuộc request đó.
    */
-  static async getMyRequests(userEmail) {
+  static async getMyRequests(userEmpId) {
     const query = `
       SELECT r.* FROM request r
       WHERE r.sr_creater = $1
@@ -35,7 +35,7 @@ class RequestModel {
                AND (rd.tag LIKE '%' || $1 || '%')
          )
     `;
-    const result = await pool.query(query, [userEmail]);
+    const result = await pool.query(query, [userEmpId]);
     return result.rows;
   }
 
@@ -174,12 +174,12 @@ class RequestModel {
    * Request Owner Slice:
    * Lọc các request mà user là SR owner hoặc policy lead.
    */
-  static async getRequestOwnerSlice(userEmail) {
+  static async getRequestOwnerSlice(userEmpId) {
     const query = `
       SELECT * FROM request
       WHERE policy_lead = $1 OR sr_owner = $1
     `;
-    const result = await pool.query(query, [userEmail]);
+    const result = await pool.query(query, [userEmpId]);
     return result.rows;
   }
 

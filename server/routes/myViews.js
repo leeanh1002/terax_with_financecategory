@@ -5,7 +5,7 @@ const RequestModel = require('../models/requestModel');
 
 router.get('/request-activity-log', async (req, res) => {
   const user = req.user;
-  if (!user || !user.employee_id) return res.status(401).json({ error: 'Unauthorized' });
+  if (!user || !user.email) return res.status(401).json({ error: 'Unauthorized' });
 
   const page = parseInt(req.query.page) || 1;
   const limit = parseInt(req.query.limit) || 50;
@@ -18,198 +18,194 @@ router.get('/request-activity-log', async (req, res) => {
   const yearFilter = req.query.year;
 
   const ALLOWED_TABLES = ['employee', 'payment', 'expense', 'request', 'service', 'asset', 'mtr', 'account'];
+  const allowedLogsTables = ALLOWED_TABLES.map(t => `'${t}'`).join(',');
 
   try {
-    let query = `
-      SELECT al.*, e.full_name as changer_name, e.employee_id
-      FROM audit_logs al
-      LEFT JOIN employee e ON al.changed_by = e.employee_id OR al.changed_by = e.email
-      WHERE 1=1
-    `;
+    let whereConditions = [`a.table_name IN (${allowedLogsTables})`];
     let values = [];
-    let valIdx = 1;
+    let paramIdx = 1;
 
-    // Filter tables to prevent sql injection
-    if (tableFilter) {
-      if (!ALLOWED_TABLES.includes(tableFilter.toLowerCase())) {
-        return res.status(400).json({ error: 'Invalid table filter' });
-      }
-      query += ` AND al.table_name = $${valIdx++}`;
-      values.push(tableFilter);
-    }
-
-    if (monthFilter) {
-      query += ` AND EXTRACT(MONTH FROM al.changed_at) = $${valIdx++}`;
-      values.push(parseInt(monthFilter));
-    }
-
-    if (yearFilter) {
-      query += ` AND EXTRACT(YEAR FROM al.changed_at) = $${valIdx++}`;
-      values.push(parseInt(yearFilter));
-    }
-
+    // Search condition
     if (search) {
-      query += ` AND (
-        al.record_id ILIKE $${valIdx} 
-        OR al.action ILIKE $${valIdx} 
-        OR e.full_name ILIKE $${valIdx}
-      )`;
+      whereConditions.push(`(
+        a.record_id ILIKE $${paramIdx} OR 
+        a.changed_by ILIKE $${paramIdx} OR
+        a.action ILIKE $${paramIdx} OR
+        COALESCE(r.description, p.counter_party, ex.description) ILIKE $${paramIdx}
+      )`);
       values.push(`%${search}%`);
-      valIdx++;
+      paramIdx++;
     }
 
-    // Row-level visibility for non-admin users
-    const isSuperAdmin = user.role && (
-      user.role.toUpperCase() === 'SUPER ADMIN' ||
-      user.role.toUpperCase() === 'HR' ||
-      user.role.toUpperCase() === 'ADMINISTRATOR' ||
-      user.role.toUpperCase() === 'ADMIN'
-    );
-
-    if (!isSuperAdmin) {
-      // Non-admins can only see logs of requests they own, created, or are tier approvers of
-      query += ` AND (
-        al.table_name = 'request' AND al.record_id IN (
-          SELECT request_id FROM request 
-          WHERE requester = $${valIdx} 
-             OR sr_creater = $${valIdx} 
-             OR $${valIdx} = ANY(sr_owner) 
-             OR policy_lead = $${valIdx} 
-             OR tier_1_approval = $${valIdx} 
-             OR tier_2_approval = $${valIdx} 
-             OR tier_3_approval = $${valIdx}
-        )
-      )`;
-      values.push(user.employee_id);
-      valIdx++;
-    }
-
-    // Pagination
-    query += ` ORDER BY al.changed_at DESC LIMIT $${valIdx++} OFFSET $${valIdx++}`;
-    values.push(limit, offset);
-
-    const result = await pool.query(query, values);
-
-    // Get count for pagination
-    let countQuery = `
-      SELECT COUNT(*) 
-      FROM audit_logs al
-      LEFT JOIN employee e ON al.changed_by = e.employee_id OR al.changed_by = e.email
-      WHERE 1=1
-    `;
-    let countValues = [];
-    let countValIdx = 1;
-
+    // Table filter
     if (tableFilter) {
-      countQuery += ` AND al.table_name = $${countValIdx++}`;
-      countValues.push(tableFilter);
-    }
-    if (monthFilter) {
-      countQuery += ` AND EXTRACT(MONTH FROM al.changed_at) = $${countValIdx++}`;
-      countValues.push(parseInt(monthFilter));
-    }
-    if (yearFilter) {
-      countQuery += ` AND EXTRACT(YEAR FROM al.changed_at) = $${countValIdx++}`;
-      countValues.push(parseInt(yearFilter));
-    }
-    if (search) {
-      countQuery += ` AND (
-        al.record_id ILIKE $${countValIdx} 
-        OR al.action ILIKE $countValIdx 
-        OR e.full_name ILIKE $${countValIdx}
-      )`;
-      countValues.push(`%${search}%`);
-      countValIdx++;
-    }
-    if (!isSuperAdmin) {
-      countQuery += ` AND (
-        al.table_name = 'request' AND al.record_id IN (
-          SELECT request_id FROM request 
-          WHERE requester = $${countValIdx} 
-             OR sr_creater = $${countValIdx} 
-             OR $${countValIdx} = ANY(sr_owner) 
-             OR policy_lead = $${countValIdx} 
-             OR tier_1_approval = $${countValIdx} 
-             OR tier_2_approval = $${countValIdx} 
-             OR tier_3_approval = $${countValIdx}
-        )
-      )`;
-      countValues.push(user.employee_id);
-      countValIdx++;
+      const tables = tableFilter.split(',').map(t => t.trim());
+      if (tables.length > 0) {
+        const placeHolders = tables.map((_, i) => `$${paramIdx + i}`).join(',');
+        whereConditions.push(`a.table_name IN (${placeHolders})`);
+        values.push(...tables);
+        paramIdx += tables.length;
+      }
     }
 
-    const countResult = await pool.query(countQuery, countValues);
-    const total = parseInt(countResult.rows[0].count);
+    // Month filter
+    if (monthFilter) {
+      const months = monthFilter.split(',').map(m => m.trim().padStart(2, '0'));
+      if (months.length > 0) {
+        const placeHolders = months.map((_, i) => `$${paramIdx + i}`).join(',');
+        whereConditions.push(`to_char(a.created_at, 'MM') IN (${placeHolders})`);
+        values.push(...months);
+        paramIdx += months.length;
+      }
+    }
+
+    // Year filter
+    if (yearFilter) {
+      const years = yearFilter.split(',').map(y => y.trim());
+      if (years.length > 0) {
+        const placeHolders = years.map((_, i) => `$${paramIdx + i}`).join(',');
+        whereConditions.push(`to_char(a.created_at, 'YYYY') IN (${placeHolders})`);
+        values.push(...years);
+        paramIdx += years.length;
+      }
+    }
+
+    const whereClause = whereConditions.length > 0 ? `WHERE ${whereConditions.join(' AND ')}` : '';
+
+    // Total records count query
+    const totalQuery = `
+      SELECT COUNT(*)
+      FROM audit_logs a
+      LEFT JOIN request r ON a.table_name = 'request' AND a.record_id = r.request_id
+      LEFT JOIN payment p ON a.table_name = 'payment' AND a.record_id = p.payment_id
+      LEFT JOIN expense ex ON a.table_name = 'expense' AND a.record_id = ex.expense_id
+      ${whereClause}
+    `;
+    const countRes = await pool.query(totalQuery, values);
+    const total = parseInt(countRes.rows[0].count);
+
+    // Data query
+    const dataQuery = `
+      SELECT 
+        a.id,
+        a.table_name,
+        a.record_id AS request_id,
+        COALESCE(
+          r.description,
+          p.counter_party,
+          ex.description,
+          a.table_name || ' #' || a.record_id
+        ) AS description,
+        a.changed_by AS username,
+        a.action,
+        to_char(a.created_at, 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS timestamp,
+        a.changes,
+        a.created_at AS log_time
+      FROM audit_logs a
+      LEFT JOIN request r ON a.table_name = 'request' AND a.record_id = r.request_id
+      LEFT JOIN payment p ON a.table_name = 'payment' AND a.record_id = p.payment_id
+      LEFT JOIN expense ex ON a.table_name = 'expense' AND a.record_id = ex.expense_id
+      ${whereClause}
+      ORDER BY a.created_at DESC, a.id DESC
+      LIMIT $${paramIdx} OFFSET $${paramIdx + 1}
+    `;
+    const result = await pool.query(dataQuery, [...values, limit, offset]);
+
+    // Faceted summary logic
+    let faceted_summary = {};
+    if (page === 1) {
+      // Get table counts
+      const tableRes = await pool.query(
+        `SELECT table_name, COUNT(*)::int FROM audit_logs WHERE table_name IN (${allowedLogsTables}) GROUP BY table_name`
+      );
+      const table_name = {};
+      tableRes.rows.forEach(r => { table_name[r.table_name] = r.count; });
+      faceted_summary.table_name = table_name;
+
+      // Get month counts
+      const monthRes = await pool.query(
+        `SELECT to_char(created_at, 'MM') AS m, COUNT(*)::int FROM audit_logs WHERE table_name IN (${allowedLogsTables}) GROUP BY to_char(created_at, 'MM')`
+      );
+      const month = {};
+      monthRes.rows.forEach(r => { month[r.m] = r.count; });
+      faceted_summary.month = month;
+
+      // Get year counts
+      const yearRes = await pool.query(
+        `SELECT to_char(created_at, 'YYYY') AS y, COUNT(*)::int FROM audit_logs WHERE table_name IN (${allowedLogsTables}) GROUP BY to_char(created_at, 'YYYY')`
+      );
+      const year = {};
+      yearRes.rows.forEach(r => { year[r.y] = r.count; });
+      faceted_summary.year = year;
+    }
 
     res.json({
       data: result.rows,
-      pagination: {
+      meta: {
+        total,
         page,
         limit,
-        total,
-        totalPages: Math.ceil(total / limit)
+        faceted_summary
       }
     });
-
   } catch (err) {
-    console.error('Error fetching request activity log:', err);
+    console.error('Error in request-activity-log:', err);
     res.status(500).json({ error: err.message });
   }
 });
 
-// GET /api/my-views/summary-metrics
-router.get('/summary-metrics', async (req, res) => {
+router.get('/request-activity-log/:id', async (req, res) => {
+  const { id } = req.params;
   const user = req.user;
-  if (!user || !user.employee_id) return res.status(401).json({ error: 'Unauthorized' });
+  if (!user || !user.email) return res.status(401).json({ error: 'Unauthorized' });
 
-  const employeeId = user.employee_id;
   try {
-    // 1. My Request count
-    const reqRes = await pool.query(
-      `SELECT COUNT(*) FROM request WHERE (sr_creater = $1 OR requester = $1) AND deleted_at IS NULL`,
-      [employeeId]
+    const logRes = await pool.query(
+      `SELECT 
+        a.id,
+        a.table_name,
+        a.record_id AS request_id,
+        COALESCE(
+          r.description,
+          p.counter_party,
+          ex.description,
+          a.table_name || ' #' || a.record_id
+        ) AS description,
+        a.changed_by AS username,
+        a.action,
+        to_char(a.created_at, 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS timestamp,
+        a.changes,
+        a.created_at AS log_time
+      FROM audit_logs a
+      LEFT JOIN request r ON a.table_name = 'request' AND a.record_id = r.request_id
+      LEFT JOIN payment p ON a.table_name = 'payment' AND a.record_id = p.payment_id
+      LEFT JOIN expense ex ON a.table_name = 'expense' AND a.record_id = ex.expense_id
+      WHERE a.id = $1`,
+      [id]
     );
 
-    // 2. My Approval count (pending level matching user)
-    const appRes = await pool.query(
-      `SELECT COUNT(*) FROM request 
-       WHERE sr_status != 'Draft' AND deleted_at IS NULL
-         AND (
-           (tier_1_approval = $1 AND tier_1_status = 'Pending Approval')
-           OR (tier_2_approval = $1 AND tier_2_status = 'Pending Approval' AND COALESCE(LOWER(tier_1_status), '') != 'rejected')
-           OR (tier_3_approval = $1 AND tier_3_status = 'Pending Approval' AND COALESCE(LOWER(tier_1_status), '') != 'rejected' AND COALESCE(LOWER(tier_2_status), '') != 'rejected')
-         )`,
-      [employeeId]
-    );
+    if (logRes.rows.length === 0) {
+      return res.status(404).json({ error: 'Log entry not found' });
+    }
 
-    // 3. My Task count
-    const taskRes = await pool.query(
-      `SELECT COUNT(*) FROM request WHERE $1 = ANY(sr_owner) AND deleted_at IS NULL`,
-      [employeeId]
-    );
-
-    res.json({
-      myRequestCount: parseInt(reqRes.rows[0].count, 10),
-      myApprovalCount: parseInt(appRes.rows[0].count, 10),
-      myTaskCount: parseInt(taskRes.rows[0].count, 10)
-    });
+    res.json(logRes.rows[0]);
   } catch (err) {
-    console.error('Error fetching summary metrics:', err);
+    console.error('Error fetching single log entry:', err);
     res.status(500).json({ error: err.message });
   }
 });
 
 /**
  * GET /api/my-views/:viewType
- * viewType: 'my-request' | 'my-approval' | 'my-task' | 'my-team'
+ * viewType: 'my-request' | 'my-approval' | 'my-task'
  * Returns all matching requests for the logged-in user
  */
 router.get('/:viewType', async (req, res) => {
   const { viewType } = req.params;
   const user = req.user;
-  if (!user || !user.employee_id) return res.status(401).json({ error: 'Unauthorized' });
+  if (!user || (!user.email && !user.employee_id)) return res.status(401).json({ error: 'Unauthorized' });
 
-  const employeeId = user.employee_id;
+  const empId = user.employee_id;
   const isSuperAdmin = user.role && user.role.toUpperCase() === 'SUPER ADMIN';
 
   try {
@@ -229,7 +225,7 @@ router.get('/:viewType', async (req, res) => {
         ORDER BY r.created_date DESC NULLS LAST
         LIMIT 1000
       `;
-      values = [employeeId];
+      values = [empId];
     } else if (viewType === 'my-approval') {
       // Requests where user is one of the tier approvers
       // Exclude requests where a preceding tier has already rejected
@@ -249,7 +245,7 @@ router.get('/:viewType', async (req, res) => {
         ORDER BY r.created_date DESC NULLS LAST
         LIMIT 1000
       `;
-      values = [employeeId];
+      values = [empId];
     } else if (viewType === 'my-task') {
       // Requests where user is sr_owner
       query = `
@@ -263,7 +259,7 @@ router.get('/:viewType', async (req, res) => {
         ORDER BY r.created_date DESC NULLS LAST
         LIMIT 1000
       `;
-      values = [employeeId];
+      values = [empId];
     } else if (viewType === 'my-team') {
       // Requests where user is policy_lead OR the manager of the sr_owner
       // AND sr_status = 'Approved'
@@ -283,7 +279,7 @@ router.get('/:viewType', async (req, res) => {
         ORDER BY r.created_date DESC NULLS LAST, r.request_id
         LIMIT 1000
       `;
-      values = [employeeId];
+      values = [empId];
     } else {
       return res.status(400).json({ error: 'Invalid view type' });
     }
@@ -307,6 +303,8 @@ router.get('/:viewType', async (req, res) => {
 
     const result = await pool.query(query, values);
     let data = result.rows;
+
+    // No post-processing filter needed as database query pre-filters duplicates and tier rejections
 
     data.forEach(r => RequestModel.enrichRequest(r));
 
