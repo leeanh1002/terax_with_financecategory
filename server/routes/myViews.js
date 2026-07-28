@@ -259,7 +259,7 @@ router.get('/:viewType', async (req, res) => {
         LEFT JOIN employee e6 ON r.policy_lead = e6.employee_id
         LEFT JOIN my_company mc ON e.company_id = mc.my_company_id
         LEFT JOIN policy_and_program p ON r.request_type = p.policy_id::text
-        WHERE r.sr_status = 'Processing'
+        WHERE r.sr_status IN ('Processing', 'Pending Approval')
           ${isSuperAdmin ? '' : 'AND r.deleted_at IS NULL'}
           AND (
             LOWER(r.tier_1_approval) = LOWER($1)

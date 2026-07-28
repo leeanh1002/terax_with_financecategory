@@ -540,14 +540,14 @@ router.get('/:tableName', async (req, res) => {
       ) as "${tableName}"`;
     } else if (tableName === 'asset') {
       baseTableOrCTE = `(
-        SELECT a.*, mc.company_shortname as company_id
+        SELECT a.*, mc.company_shortname as company_id, e.full_name as current_owner
         FROM "asset" a
         LEFT JOIN "employee" e ON a.current_owner = e.employee_id
         LEFT JOIN "my_company" mc ON e.company_id = mc.my_company_id
       ) as "${tableName}"`;
     } else if (tableName === 'service') {
       baseTableOrCTE = `(
-        SELECT s.*, COALESCE(s.my_company, mc.company_shortname) as company_id,
+        SELECT s.*, COALESCE(s.my_company, mc.company_shortname) as company_id, e.full_name as requester,
           (SELECT COALESCE(SUM(ex.value_before_vat + COALESCE(ex.vat_value, 0)), 0) FROM "expense" ex WHERE ex.request = s.request) as value,
           (SELECT ex.currency FROM "expense" ex WHERE ex.request = s.request LIMIT 1) as currency,
           (SELECT COALESCE(SUM((ex.value_before_vat + COALESCE(ex.vat_value, 0)) * COALESCE(ex.exchange_rate, 1)), 0) FROM "expense" ex WHERE ex.request = s.request) as value_in_base_currency
@@ -568,7 +568,7 @@ router.get('/:tableName', async (req, res) => {
       ) as "${tableName}"`;
     } else if (tableName === 'payment') {
       baseTableOrCTE = `(
-        SELECT p.*, mc.company_shortname as company_id, p.counter_party as company,
+        SELECT p.*, mc.company_shortname as company_id, p.counter_party as company, e.full_name as requester,
           ROUND(COALESCE(p.value, 0) * COALESCE(p.exchange_rate, 1)) as value_in_vnd
         FROM "payment" p
         LEFT JOIN "request" r ON p.request = r.request_id
@@ -577,7 +577,7 @@ router.get('/:tableName', async (req, res) => {
       ) as "${tableName}"`;
     } else if (tableName === 'expense') {
       baseTableOrCTE = `(
-        SELECT ex.*, mc.company_shortname as company_id,
+        SELECT ex.*, mc.company_shortname as company_id, e.full_name as requester,
           ROUND(COALESCE(ex.value_before_vat, 0) * COALESCE(ex.exchange_rate, 1)) as value_in_vnd,
           ROUND(COALESCE(ex.vat_value, 0) * COALESCE(ex.exchange_rate, 1)) as vat_value_in_vnd,
           (COALESCE(ex.value_before_vat, 0) + COALESCE(ex.vat_value, 0)) as total_value,
@@ -1825,7 +1825,7 @@ async function validateRequestTypeRestrictions(requesterEmail, requestType, clie
   const empRes = await client.query(
     `SELECT company_id, department_id 
      FROM employee 
-     WHERE email = $1`, 
+     WHERE email = $1 OR employee_id = $1`, 
     [requesterEmail]
   );
   if (empRes.rows.length === 0) {
