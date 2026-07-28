@@ -23,55 +23,31 @@ async function initNotificationTable() {
 
 async function createNotification(users, title, body, link, context = null) {
     if (!users || users.length === 0) return;
-    const flatUsers = users.flat(Infinity);
-    const uniqueUsers = [...new Set(flatUsers.filter(u => u && typeof u === 'string' && u.trim() !== ''))];
-    console.log('[DEBUG Notification] uniqueUsers (raw):', uniqueUsers, 'title:', title, 'link:', link);
+    const uniqueUsers = [...new Set(users.filter(u => u && u.trim() !== ''))];
     if (uniqueUsers.length === 0) return;
-
-    // Resolve any email-format identifiers to employee_id
-    const resolvedUsers = [];
-    for (const u of uniqueUsers) {
-        if (u.includes('@')) {
-            // It's an email — look up the employee_id
-            try {
-                const empRes = await pool.query(`SELECT employee_id FROM employee WHERE LOWER(email) = LOWER($1) AND deleted_at IS NULL LIMIT 1`, [u]);
-                if (empRes.rows.length > 0) {
-                    resolvedUsers.push(empRes.rows[0].employee_id);
-                } else {
-                    console.warn(`[Notification] Could not resolve email to employee_id: ${u}`);
-                }
-            } catch (e) {
-                console.error('[Notification] Error resolving email:', u, e.message);
-            }
-        } else {
-            resolvedUsers.push(u);
-        }
-    }
-    console.log('[DEBUG Notification] resolvedUsers (employee_id):', resolvedUsers);
-    if (resolvedUsers.length === 0) return;
 
     try {
         const client = await pool.connect();
-        // Collect inserted rows to broadcast AFTER commit (avoid broadcasting rolled-back rows)
-        const insertedRows = [];
         try {
             await client.query('BEGIN');
-            for (const user_employee_id of resolvedUsers) {
+            for (const user_employee_id of uniqueUsers) {
                 const res = await client.query(
                     `INSERT INTO "notification" (user_employee_id, title, body, link) VALUES ($1, $2, $3, $4) RETURNING *`,
                     [user_employee_id, title, body, link]
                 );
-                console.log('[DEBUG Notification] Inserted row:', res.rows[0]);
-                insertedRows.push({ row: res.rows[0], user_employee_id });
+                broadcastSSE('new_notification', res.rows[0]);
+                
+                // Web Push Notification
+                const plainBody = (body || '').replace(/<[^>]*>?/gm, '');
+                sendPushNotification(user_employee_id, title, plainBody, link).catch(err => console.error(err));
             }
-
-            // Use SAVEPOINT for notification_logs so failure doesn't abort the whole transaction
+            
+            // Append log to parent record if context is provided
             if (context && context.tableName && context.id && context.pk) {
                 try {
-                    await client.query('SAVEPOINT sp_noti_logs');
                     const logEntry = JSON.stringify([{
                         sent_at: new Date().toISOString(),
-                        recipients: resolvedUsers,
+                        recipients: uniqueUsers,
                         title,
                         body
                     }]);
@@ -81,22 +57,12 @@ async function createNotification(users, title, body, link, context = null) {
                          WHERE "${context.pk}" = $2`,
                         [logEntry, context.id]
                     );
-                    await client.query('RELEASE SAVEPOINT sp_noti_logs');
                 } catch(e) {
-                    // Rollback only the savepoint — keep notification inserts alive
-                    await client.query('ROLLBACK TO SAVEPOINT sp_noti_logs');
-                    console.warn('[Notification] notification_logs update skipped (column may not exist):', e.message);
+                    console.error('[Notification] Failed to update notification_logs in parent record:', e.message);
                 }
             }
 
             await client.query('COMMIT');
-
-            // Broadcast AFTER commit so only persisted notifications are shown
-            for (const { row, user_employee_id } of insertedRows) {
-                broadcastSSE('new_notification', row);
-                const plainBody = (body || '').replace(/<[^>]*>?/gm, '');
-                sendPushNotification(user_employee_id, title, plainBody, link).catch(err => console.error(err));
-            }
         } catch (e) {
             await client.query('ROLLBACK');
             throw e;
@@ -251,14 +217,12 @@ async function triggerNotifications(tableName, oldRecord, newRecord) {
             let authorName = newRecord.comment_by || 'User';
             if (newRecord.comment_by) {
                 try {
-                    const empRes = await pool.query(`SELECT full_name as fname FROM employee WHERE employee_id = $1`, [newRecord.comment_by]);
+                    const empRes = await pool.query(`SELECT full_name as fname FROM employee WHERE email = $1`, [newRecord.comment_by]);
                     if (empRes.rows.length > 0 && empRes.rows[0].fname) authorName = empRes.rows[0].fname;
                 } catch(e) {}
             }
 
-            const flatOwners = owners.flat(Infinity).filter(Boolean);
-            const flatTags = tags.flat(Infinity).filter(Boolean);
-            const allUsers = [...new Set([...flatTags, ...flatOwners])].filter(u => u && typeof u === 'string' && u.toLowerCase() !== (newRecord.comment_by || '').toLowerCase());
+            const allUsers = [...new Set([...tags, ...owners])].filter(u => u && u.toLowerCase() !== (newRecord.comment_by || '').toLowerCase());
             
             for (const u of allUsers) {
                 let title = `🏷️ Mentioned you in a comment`;

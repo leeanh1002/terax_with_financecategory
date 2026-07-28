@@ -3,7 +3,6 @@ const express = require('express');
 const cors = require('cors');
 const path = require('path');
 const rateLimit = require('express-rate-limit');
-const pool = require('./db');
 
 // Trigger server reload to apply view_name updates in DB action rules
 const app = express();
@@ -90,35 +89,14 @@ app.get('/api/stream', (req, res) => {
 app.use('/api/cms', require('./routes/cmsSync'));
 app.use('/api/support', require('./routes/support').router);
 
-// Health check (Public for K8s readiness/liveness probes)
-app.get('/api/health', (req, res) => {
-  res.json({ status: 'OK', timestamp: new Date().toISOString() });
-});
-
 // Authentication Middleware
-const authenticate = async (req, res, next) => {
+const authenticate = (req, res, next) => {
   const authHeader = req.headers.authorization;
-  let token;
-  if (authHeader) {
-    token = authHeader.split(' ')[1];
-  } else if (req.query.token) {
-    token = req.query.token;
-  }
-
-  if (!token) return res.status(401).json({ error: 'Auth token missing' });
+  if (!authHeader) return res.status(401).json({ error: 'Auth token missing' });
+  const token = authHeader.split(' ')[1];
   try {
     const decoded = jwt.verify(token, JWT_SECRET);
     req.user = decoded;
-    if (decoded && !decoded.employee_id && decoded.email) {
-      try {
-        const empRes = await pool.query('SELECT employee_id FROM employee WHERE LOWER(email) = LOWER($1) AND deleted_at IS NULL LIMIT 1', [decoded.email]);
-        if (empRes.rows.length > 0) {
-          req.user.employee_id = empRes.rows[0].employee_id;
-        }
-      } catch (dbErr) {
-        console.error('Error resolving employee_id in auth middleware:', dbErr.message);
-      }
-    }
     next();
   } catch (err) {
     return res.status(401).json({ error: 'Invalid or expired token' });
@@ -129,7 +107,6 @@ const authenticate = async (req, res, next) => {
 app.use('/api', authenticate);
 
 // API Routes
-app.get('/api/files/download/:id/:filename', require('./helpers/fileStorageHelper').handleFileDownload);
 app.use('/api/system-setup', require('./routes/systemSetup'));
 app.use('/api/my-company', require('./routes/myCompany'));
 app.use('/api/departments', require('./routes/department'));
@@ -145,6 +122,11 @@ app.use('/api/my-views', require('./routes/myViews'));
 app.use('/api/notifications', require('./routes/notifications').router);
 app.use('/api/backup', require('./routes/backup'));
 
+// Health check
+app.get('/api/health', (req, res) => {
+  res.json({ status: 'OK', timestamp: new Date().toISOString() });
+});
+
 // Fallback: serve index.html for all non-API routes
 app.get('*', (req, res) => {
   res.sendFile(path.join(__dirname, '../public/index.html'));
@@ -153,6 +135,7 @@ app.get('*', (req, res) => {
 // Initialize scheduled background jobs
 require('./cron');
 
+const pool = require('./db');
 pool.query(`
   INSERT INTO action_rules (action_id, view_name, roles, description, display_name, display)
   VALUES ('payment_change_mtr', 'payment', '[request.sr_owner],[request.policy_lead]', 'Thay đổi MTR transaction cho payment đã thanh toán.', 'Change MTR', true)

@@ -1,7 +1,7 @@
 const pool = require('../db');
 const { Pool } = require('pg');
 
-const FILE_STORAGE_URL = process.env.FILE_STORAGE_URL || 'http://localhost:5005';
+const FILE_STORAGE_URL = process.env.FILE_STORAGE_URL || 'http://127.0.0.1:5005';
 const HELPDESK_TABLES = ['ticket', 'ticket_comment', 'ticket_type'];
 
 let _helpdeskPool = null;
@@ -194,10 +194,11 @@ async function checkRecordAccess(tableName, recordId, req) {
   return true;
 }
 
+
 /**
  * Uploads a base64 encoded file to the sidecar container and registers it in uploaded_files
  */
-async function uploadBase64File(base64Str, tableName, recordId, columnName, uploadedBy) {
+async function uploadBase64File(base64Str, tableName, recordId, columnName, uploadedBy, dbPool = pool) {
   const matches = base64Str.match(/^data:([^;]+);base64,(.+)$/);
   if (!matches) {
     throw new Error('Invalid base64 payload format');
@@ -251,7 +252,7 @@ async function uploadBase64File(base64Str, tableName, recordId, columnName, uplo
     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
     RETURNING *
   `;
-  await pool.query(insertQuery, [
+  await dbPool.query(insertQuery, [
     fileId,
     tableName,
     recordId,

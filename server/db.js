@@ -262,19 +262,6 @@ pool.query(`
     "created_date" TIMESTAMP DEFAULT CURRENT_TIMESTAMP
   );
 
-  -- Create uploaded_files table
-  CREATE TABLE IF NOT EXISTS "uploaded_files" (
-    "id" UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    "table_name" VARCHAR(100) NOT NULL,
-    "record_id" VARCHAR(100) NOT NULL,
-    "column_name" VARCHAR(100) NOT NULL,
-    "file_name" VARCHAR(255) NOT NULL,
-    "mime_type" VARCHAR(100) NOT NULL,
-    "file_path" VARCHAR(512) NOT NULL,
-    "uploaded_by" VARCHAR(100) NOT NULL,
-    "uploaded_at" TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-  );
-
   -- Create or replace v_finance view
   CREATE OR REPLACE VIEW public.v_finance AS
   SELECT

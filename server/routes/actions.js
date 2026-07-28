@@ -274,7 +274,7 @@ router.get('/:tableName/:recordId', async (req, res) => {
   if (!isValidTable(tableName)) {
     return res.status(403).json({ error: `Access denied: table '${tableName}' is invalid or restricted.` });
   }
-  const user = req.user ? { ...req.user, email: req.user.employee_id, actualEmail: req.user.email } : null;
+  const user = req.user;
   if (!user) return res.status(401).json({ error: 'Unauthorized' });
 
   try {
@@ -414,7 +414,7 @@ router.get('/:tableName/:recordId', async (req, res) => {
             `SELECT finance_control, transaction_managed_by FROM account WHERE company_entity = $1`,
             [record.my_company]
           );
-          const uEmailNormalized = normalizeEmail(user.actualEmail || user.email);
+          const uEmailNormalized = normalizeEmail(user.email);
           for (const row of accRes.rows) {
             if (row.finance_control) {
               const controls = row.finance_control.split(',').map(s => normalizeEmail(s.trim()));
@@ -509,7 +509,7 @@ router.post('/execute', async (req, res) => {
   if (!isValidTable(table_name)) {
     return res.status(403).json({ error: `Access denied: table '${table_name}' is invalid or restricted.` });
   }
-  const user = req.user ? { ...req.user, email: req.user.employee_id, actualEmail: req.user.email } : null;
+  const user = req.user;
   if (!user) return res.status(401).json({ error: 'Unauthorized' });
 
   // Add robust transaction logic
@@ -1051,7 +1051,7 @@ router.post('/execute', async (req, res) => {
           throw new Error("MTR Transaction không hợp lệ hoặc không tồn tại.");
         }
         const row = checkRes.rows[0];
-        const userEmailNormalized = normalizeEmail(user.actualEmail || user.email);
+        const userEmailNormalized = normalizeEmail(user.email);
         let hasAccess = false;
 
         if (row.finance_control && userEmailNormalized) {
@@ -1188,7 +1188,7 @@ router.post('/execute', async (req, res) => {
 // Dùng cho dropdown khi user nhấn action Paid
 router.get('/payment/:paymentId/mtrs', async (req, res) => {
   const { paymentId } = req.params;
-  const user = req.user ? { ...req.user, email: req.user.employee_id, actualEmail: req.user.email } : null;
+  const user = req.user;
   if (!user) return res.status(401).json({ error: 'Unauthorized' });
 
   try {
@@ -1206,7 +1206,7 @@ router.get('/payment/:paymentId/mtrs', async (req, res) => {
       [myCompany]
     );
 
-    const userEmailNormalized = normalizeEmail(user.actualEmail || user.email);
+    const userEmailNormalized = normalizeEmail(user.email);
     const isSuperAdmin = user.role && user.role.toUpperCase() === 'SUPER ADMIN';
 
     // Lọc danh sách account mà user được quyền quản lý (chỉ check nếu không phải Super Admin)
