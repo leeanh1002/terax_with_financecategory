@@ -9,6 +9,7 @@ const { checkPermission, clearPermissionCache } = require('../helpers/permission
 const { broadcastSSE } = require('../helpers/sseHelper');
 const { triggerNotifications } = require('../helpers/notificationHelper');
 const { validateTableData } = require('../helpers/validation');
+const { uploadBase64File } = require('../helpers/fileStorageHelper');
 
 // Tables that live exclusively in crc_helpdesk_db
 const HELPDESK_TABLES = ['ticket', 'ticket_comment', 'ticket_type'];
@@ -152,6 +153,27 @@ const getUserFromReq = (req) => {
   return req.user || {};
 };
 
+// Preprocess any base64 encoded strings in the payload fields
+async function processBase64Files(tableName, recordId, data, userEmail, originalBody) {
+  const dbCols = await getTableColumns(tableName);
+  for (const colName of dbCols) {
+    const val = data[colName];
+    if (typeof val === 'string' && val.trim().startsWith('data:') && val.includes(';base64,')) {
+      try {
+        const newUrl = await uploadBase64File(val, tableName, recordId, colName, userEmail);
+        if (newUrl) {
+          data[colName] = newUrl;
+          if (originalBody && originalBody[colName] !== undefined) {
+            originalBody[colName] = newUrl;
+          }
+        }
+      } catch (uploadErr) {
+        console.error(`[FileStorage] Error processing base64 for column ${colName}:`, uploadErr);
+      }
+    }
+  }
+}
+
 // Helper to determine primary key from table name
 function getPrimaryKey(tableName) {
   if (tableName === 'employee' || tableName === 'employee_active') return 'employee_id';
@@ -192,7 +214,7 @@ router.post('/:tableName/bulk', async (req, res) => {
   }
 
   const client = await getPoolForTable(tableName).connect();
-  const userEmail = req.user && req.user.email ? req.user.email : 'system';
+  const userEmail = req.user && req.user.employee_id ? req.user.employee_id : 'system';
 
   try {
     const dbCols = await getTableColumns(tableName);
@@ -437,69 +459,82 @@ router.get('/:tableName', async (req, res) => {
         userForFilter.role.toUpperCase() === 'ADMINISTRATOR' ||
         userForFilter.role.toUpperCase() === 'ADMIN'
       );
-      if (!isGlobalAdmin && userForFilter.email) {
-        const userEmail = userForFilter.email.toLowerCase().trim().replace(/@mps-aisa\.com$/, '@mps-asia.com');
+      if (!isGlobalAdmin && userForFilter.employee_id) {
+        const userEmpId = userForFilter.employee_id;
         if (tableName === 'request') {
           whereClauses.push(`(
-            LOWER("request"."requester") = $${valIdx} OR
-            LOWER("request"."sr_creater") = $${valIdx} OR
-            $${valIdx} = ANY(SELECT LOWER(x) FROM UNNEST("request"."sr_owner") x) OR
-            LOWER("request"."policy_lead") = $${valIdx} OR
-            LOWER(COALESCE("request"."tier_1_approval", '')) = $${valIdx} OR
-            LOWER(COALESCE("request"."tier_2_approval", '')) = $${valIdx} OR
-            LOWER(COALESCE("request"."tier_3_approval", '')) = $${valIdx} OR
-            EXISTS (SELECT 1 FROM "employee" mgr WHERE LOWER(mgr.email) = $${valIdx} AND LOWER(mgr.email) = (SELECT LOWER(emp.direct_manager) FROM "employee" emp WHERE LOWER(emp.email) = ANY(SELECT LOWER(x) FROM UNNEST("request"."sr_owner") x) LIMIT 1))
+            "request"."requester" = $${valIdx} OR
+            "request"."sr_creater" = $${valIdx} OR
+            $${valIdx} = ANY("request"."sr_owner") OR
+            "request"."policy_lead" = $${valIdx} OR
+            COALESCE("request"."tier_1_approval", '') = $${valIdx} OR
+            COALESCE("request"."tier_2_approval", '') = $${valIdx} OR
+            COALESCE("request"."tier_3_approval", '') = $${valIdx} OR
+            EXISTS (SELECT 1 FROM "employee" mgr WHERE mgr.employee_id = $${valIdx} AND (LOWER(mgr.email) = (SELECT LOWER(emp.direct_manager) FROM "employee" emp WHERE emp.employee_id = ANY("request"."sr_owner") LIMIT 1) OR mgr.employee_id = (SELECT emp.direct_manager FROM "employee" emp WHERE emp.employee_id = ANY("request"."sr_owner") LIMIT 1)))
           )`);
         } else if (tableName === 'mtr') {
           let extraOwnerConds = [];
-          if (dbCols.includes('employee')) extraOwnerConds.push(`LOWER(COALESCE("${tableName}"."employee", '')) = $${valIdx}`);
-          if (dbCols.includes('created_by')) extraOwnerConds.push(`LOWER(COALESCE("${tableName}"."created_by", '')) = $${valIdx}`);
+          if (dbCols.includes('employee')) extraOwnerConds.push(`"${tableName}"."employee" = $${valIdx}`);
+          if (dbCols.includes('created_by')) extraOwnerConds.push(`"${tableName}"."created_by" = $${valIdx}`);
           const extraStr = extraOwnerConds.length > 0 ? ' OR ' + extraOwnerConds.join(' OR ') : '';
 
           whereClauses.push(`(
-            LOWER("${tableName}"."request") IN (
-              SELECT LOWER(request_id)
+            "${tableName}"."request" IN (
+              SELECT request_id
               FROM "request"
               WHERE
-                LOWER(requester) = $${valIdx} OR
-                LOWER(sr_creater) = $${valIdx} OR
-                $${valIdx} = ANY(SELECT LOWER(x) FROM UNNEST(sr_owner) x) OR
-                LOWER(policy_lead) = $${valIdx} OR
-                LOWER(COALESCE(tier_1_approval, '')) = $${valIdx} OR
-                LOWER(COALESCE(tier_2_approval, '')) = $${valIdx} OR
-                LOWER(COALESCE(tier_3_approval, '')) = $${valIdx} OR
-                EXISTS (SELECT 1 FROM "employee" mgr WHERE LOWER(mgr.email) = $${valIdx} AND LOWER(mgr.email) = (SELECT LOWER(emp.direct_manager) FROM "employee" emp WHERE LOWER(emp.email) = ANY(SELECT LOWER(x) FROM UNNEST(sr_owner) x) LIMIT 1))
+                requester = $${valIdx} OR
+                sr_creater = $${valIdx} OR
+                $${valIdx} = ANY(sr_owner) OR
+                policy_lead = $${valIdx} OR
+                COALESCE(tier_1_approval, '') = $${valIdx} OR
+                COALESCE(tier_2_approval, '') = $${valIdx} OR
+                COALESCE(tier_3_approval, '') = $${valIdx} OR
+                EXISTS (SELECT 1 FROM "employee" mgr WHERE mgr.employee_id = $${valIdx} AND (LOWER(mgr.email) = (SELECT LOWER(emp.direct_manager) FROM "employee" emp WHERE emp.employee_id = ANY(sr_owner) LIMIT 1) OR mgr.employee_id = (SELECT emp.direct_manager FROM "employee" emp WHERE emp.employee_id = ANY(sr_owner) LIMIT 1)))
             ) OR EXISTS (
               SELECT 1 FROM "account" acc
               WHERE acc.account_id = "${tableName}"."account" AND (
-                string_to_array(REPLACE(REPLACE(LOWER(COALESCE(acc.finance_control, '')), ' ', ''), '@mps-aisa.com', '@mps-asia.com'), ',') @> ARRAY[$${valIdx}] OR
-                string_to_array(REPLACE(REPLACE(LOWER(COALESCE(acc.transaction_managed_by, '')), ' ', ''), '@mps-aisa.com', '@mps-asia.com'), ',') @> ARRAY[$${valIdx}]
+                string_to_array(REPLACE(REPLACE(LOWER(COALESCE(acc.finance_control, '')), ' ', ''), '@mps-aisa.com', '@mps-asia.com'), ',') @> ARRAY[LOWER((SELECT email FROM employee WHERE employee_id = $${valIdx}))] OR
+                string_to_array(REPLACE(REPLACE(LOWER(COALESCE(acc.transaction_managed_by, '')), ' ', ''), '@mps-aisa.com', '@mps-asia.com'), ',') @> ARRAY[LOWER((SELECT email FROM employee WHERE employee_id = $${valIdx}))]
               )
             )${extraStr}
           )`);
         } else {
           let extraOwnerConds = [];
-          if (dbCols.includes('employee')) extraOwnerConds.push(`LOWER(COALESCE("${tableName}"."employee", '')) = $${valIdx}`);
-          if (dbCols.includes('created_by')) extraOwnerConds.push(`LOWER(COALESCE("${tableName}"."created_by", '')) = $${valIdx}`);
+          if (dbCols.includes('employee')) extraOwnerConds.push(`"${tableName}"."employee" = $${valIdx}`);
+          if (dbCols.includes('created_by')) extraOwnerConds.push(`"${tableName}"."created_by" = $${valIdx}`);
           const extraStr = extraOwnerConds.length > 0 ? ' OR ' + extraOwnerConds.join(' OR ') : '';
 
+          // For comment table: also allow access if user is tagged in any comment on that request (EMP-ID or email)
+          const taggedClause = tableName === 'comment' ? `
+            OR "${tableName}"."request" IN (
+              SELECT DISTINCT c2.request FROM "comment" c2
+              WHERE c2.deleted_at IS NULL AND (
+                c2.tag = $${valIdx} OR c2.tag LIKE '%,' || $${valIdx} OR c2.tag LIKE $${valIdx} || ',%' OR c2.tag LIKE '%,' || $${valIdx} || ',%'
+                OR c2.tag = (SELECT email FROM employee WHERE employee_id = $${valIdx} LIMIT 1)
+                OR c2.tag LIKE '%,' || (SELECT email FROM employee WHERE employee_id = $${valIdx} LIMIT 1)
+                OR c2.tag LIKE (SELECT email FROM employee WHERE employee_id = $${valIdx} LIMIT 1) || ',%'
+                OR c2.tag LIKE '%,' || (SELECT email FROM employee WHERE employee_id = $${valIdx} LIMIT 1) || ',%'
+              )
+            )` : '';
+
           whereClauses.push(`(
-            LOWER("${tableName}"."request") IN (
-              SELECT LOWER(request_id)
+            "${tableName}"."request" IN (
+              SELECT request_id
               FROM "request"
               WHERE
-                LOWER(requester) = $${valIdx} OR
-                LOWER(sr_creater) = $${valIdx} OR
-                $${valIdx} = ANY(SELECT LOWER(x) FROM UNNEST(sr_owner) x) OR
-                LOWER(policy_lead) = $${valIdx} OR
-                LOWER(COALESCE(tier_1_approval, '')) = $${valIdx} OR
-                LOWER(COALESCE(tier_2_approval, '')) = $${valIdx} OR
-                LOWER(COALESCE(tier_3_approval, '')) = $${valIdx} OR
-                EXISTS (SELECT 1 FROM "employee" mgr WHERE LOWER(mgr.email) = $${valIdx} AND LOWER(mgr.email) = (SELECT LOWER(emp.direct_manager) FROM "employee" emp WHERE LOWER(emp.email) = ANY(SELECT LOWER(x) FROM UNNEST(sr_owner) x) LIMIT 1))
-            )${extraStr}
+                requester = $${valIdx} OR
+                sr_creater = $${valIdx} OR
+                $${valIdx} = ANY(sr_owner) OR
+                policy_lead = $${valIdx} OR
+                COALESCE(tier_1_approval, '') = $${valIdx} OR
+                COALESCE(tier_2_approval, '') = $${valIdx} OR
+                COALESCE(tier_3_approval, '') = $${valIdx} OR
+                EXISTS (SELECT 1 FROM "employee" mgr WHERE mgr.employee_id = $${valIdx} AND (LOWER(mgr.email) = (SELECT LOWER(emp.direct_manager) FROM "employee" emp WHERE emp.employee_id = ANY(sr_owner) LIMIT 1) OR mgr.employee_id = (SELECT emp.direct_manager FROM "employee" emp WHERE emp.employee_id = ANY(sr_owner) LIMIT 1)))
+            )${taggedClause}${extraStr}
           )`);
         }
-        values.push(userEmail);
+        values.push(userEmpId);
         valIdx++;
       }
     }
@@ -924,8 +959,8 @@ router.get('/:tableName/:id', async (req, res) => {
         userForCheck.role.toUpperCase() === 'ADMINISTRATOR' ||
         userForCheck.role.toUpperCase() === 'ADMIN'
       );
-      if (!isAdmin && userForCheck.email) {
-        const userEmail = userForCheck.email.toLowerCase();
+      if (!isAdmin && userForCheck.employee_id) {
+        const userEmpId = userForCheck.employee_id;
         let targetRequest = null;
         
         if (tableName === 'request') {
@@ -938,39 +973,67 @@ router.get('/:tableName/:id', async (req, res) => {
         }
         
         if (targetRequest) {
-          const requester = (targetRequest.requester || '').toLowerCase();
-          const creator = (targetRequest.sr_creater || '').toLowerCase();
-          // sr_owner is now TEXT[] — normalize to array for comparison
+          const requester = targetRequest.requester || '';
+          const creator = targetRequest.sr_creater || '';
           const srOwnerArr = Array.isArray(targetRequest.sr_owner)
-            ? targetRequest.sr_owner.map(s => s.toLowerCase())
-            : (targetRequest.sr_owner ? [targetRequest.sr_owner.toLowerCase()] : []);
-          const policyLead = (targetRequest.policy_lead || '').toLowerCase();
-          const tier1 = (targetRequest.tier_1_approval || '').toLowerCase();
-          const tier2 = (targetRequest.tier_2_approval || '').toLowerCase();
-          const tier3 = (targetRequest.tier_3_approval || '').toLowerCase();
+            ? targetRequest.sr_owner
+            : (targetRequest.sr_owner ? [targetRequest.sr_owner] : []);
+          const policyLead = targetRequest.policy_lead || '';
+          const tier1 = targetRequest.tier_1_approval || '';
+          const tier2 = targetRequest.tier_2_approval || '';
+          const tier3 = targetRequest.tier_3_approval || '';
           
           const isDirectlyInvolved = (
-            userEmail === requester || userEmail === creator ||
-            srOwnerArr.includes(userEmail) || userEmail === policyLead ||
-            (tier1 && userEmail === tier1) ||
-            (tier2 && userEmail === tier2) ||
-            (tier3 && userEmail === tier3)
+            userEmpId === requester || userEmpId === creator ||
+            srOwnerArr.includes(userEmpId) || userEmpId === policyLead ||
+            (tier1 && userEmpId === tier1) ||
+            (tier2 && userEmpId === tier2) ||
+            (tier3 && userEmpId === tier3)
           );
           
           let isManager = false;
           if (!isDirectlyInvolved && srOwnerArr.length > 0) {
             try {
               const mgrRes = await pool.query(
-                `SELECT 1 FROM "employee" WHERE LOWER(email) = ANY($1) AND LOWER(direct_manager) = $2 LIMIT 1`,
-                [srOwnerArr, userEmail]
+                `SELECT 1 FROM "employee" 
+                 WHERE employee_id = ANY($1) AND (
+                   LOWER(direct_manager) = (SELECT LOWER(email) FROM "employee" WHERE employee_id = $2) OR
+                   direct_manager = $2
+                 ) LIMIT 1`,
+                [srOwnerArr, userEmpId]
               );
               isManager = mgrRes.rows.length > 0;
             } catch (mgrErr) { /* ignore */ }
           }
           
+          let isTagged = false;
           if (!isDirectlyInvolved && !isManager) {
+            try {
+              // Get user email for legacy email-based tag fallback
+              let userEmail = '';
+              try {
+                const empEmailRes = await pool.query(`SELECT email FROM employee WHERE employee_id = $1 LIMIT 1`, [userEmpId]);
+                if (empEmailRes.rows.length > 0) userEmail = empEmailRes.rows[0].email || '';
+              } catch (e) { /* ignore */ }
+
+              const tagRes = await pool.query(
+                `SELECT 1 FROM "comment" 
+                 WHERE request = $1 AND deleted_at IS NULL AND (
+                   tag = $2 OR tag LIKE $3 OR tag LIKE $4 OR tag LIKE $5
+                   ${userEmail ? `OR tag = $6 OR tag LIKE $7 OR tag LIKE $8 OR tag LIKE $9` : ''}
+                 ) LIMIT 1`,
+                userEmail
+                  ? [targetRequest.request_id, userEmpId, `%,${userEmpId}`, `${userEmpId},%`, `%,${userEmpId},%`, userEmail, `%,${userEmail}`, `${userEmail},%`, `%,${userEmail},%`]
+                  : [targetRequest.request_id, userEmpId, `%,${userEmpId}`, `${userEmpId},%`, `%,${userEmpId},%`]
+              );
+              isTagged = tagRes.rows.length > 0;
+            } catch (tagErr) { /* ignore */ }
+          }
+          
+          if (!isDirectlyInvolved && !isManager && !isTagged) {
             return res.status(403).json({ error: 'Access denied: You do not have permission to view this record.' });
           }
+
         } else if (tablesWithRequestCol.includes(tableName) && record.request) {
           return res.status(403).json({ error: 'Access denied: Linked request not accessible.' });
         }
@@ -1043,7 +1106,7 @@ router.post('/:tableName', async (req, res) => {
   }
   const pk = getPrimaryKey(tableName);
   const dbCols = await getTableColumns(tableName);
-  const userEmail = req.user && req.user.email ? req.user.email : 'system';
+  const userEmail = req.user && req.user.employee_id ? req.user.employee_id : 'system';
 
   const activePool = getPoolForTable(tableName);
   const client = await activePool.connect();
@@ -1175,6 +1238,9 @@ router.post('/:tableName', async (req, res) => {
         await validateRequestChildPermissions(tableName, reqId, userEmail, userRole, client);
       }
     }
+
+    // Process base64 files
+    await processBase64Files(tableName, data[pk], data, userEmail, req.body);
 
     // Helper to find exact column name regardless of case/spacing
     const findCol = (name) => dbCols.find(c => c.toLowerCase().replace(/\s+/g, '_') === name);
@@ -1316,7 +1382,7 @@ router.put('/:tableName/:id', async (req, res) => {
     return res.status(400).json({ error: 'Invalid primary key column name' });
   }
   const hasIdCol = dbCols.includes('id');
-  const userEmail = req.user && req.user.email ? req.user.email : 'system';
+  const userEmail = req.user && req.user.employee_id ? req.user.employee_id : 'system';
 
   const findCol = (name) => dbCols.find(c => c.toLowerCase().replace(/\s+/g, '_') === name);
   const colCreatedBy = findCol('created_by');
@@ -1484,6 +1550,9 @@ router.put('/:tableName/:id', async (req, res) => {
       }
     }
   }
+  // Process base64 files
+  await processBase64Files(tableName, id, data, userEmail, req.body);
+
   // Prevent overriding creation fields
   if (colCreatedBy) delete data[colCreatedBy];
   if (colCreatedDate) delete data[colCreatedDate];
@@ -1606,7 +1675,7 @@ router.delete('/:tableName/:id', async (req, res) => {
   const pk = getPrimaryKey(tableName);
   const dbCols = await getTableColumns(tableName);
   const hasIdCol = dbCols.includes('id');
-  const userEmail = req.user && req.user.email ? req.user.email : '';
+  const userEmail = req.user && req.user.employee_id ? req.user.employee_id : '';
   const userRole = req.user && req.user.role ? req.user.role : '';
 
   try {

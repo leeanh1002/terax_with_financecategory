@@ -244,7 +244,7 @@ pool.query(`
 
   -- Create push_subscriptions table
   CREATE TABLE IF NOT EXISTS "push_subscriptions" (
-    "user_email" TEXT,
+    "user_employee_id" TEXT,
     "endpoint" TEXT PRIMARY KEY,
     "p256dh" TEXT,
     "auth" TEXT,
@@ -254,12 +254,25 @@ pool.query(`
   -- Create notification table
   CREATE TABLE IF NOT EXISTS "notification" (
     "id" UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    "user_email" VARCHAR(255) NOT NULL,
+    "user_employee_id" VARCHAR(255) NOT NULL,
     "title" VARCHAR(255),
     "body" TEXT,
     "link" VARCHAR(512),
     "is_read" BOOLEAN DEFAULT FALSE,
     "created_date" TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+  );
+
+  -- Create uploaded_files table
+  CREATE TABLE IF NOT EXISTS "uploaded_files" (
+    "id" UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    "table_name" VARCHAR(100) NOT NULL,
+    "record_id" VARCHAR(100) NOT NULL,
+    "column_name" VARCHAR(100) NOT NULL,
+    "file_name" VARCHAR(255) NOT NULL,
+    "mime_type" VARCHAR(100) NOT NULL,
+    "file_path" VARCHAR(512) NOT NULL,
+    "uploaded_by" VARCHAR(100) NOT NULL,
+    "uploaded_at" TIMESTAMP DEFAULT CURRENT_TIMESTAMP
   );
 
   -- Create or replace v_finance view

@@ -44,7 +44,7 @@ async function checkPermission(ruleType, ruleName, user, viewName = null) {
     }
   }
 
-  if (!user || (!user.email && !user.employee_level && !user.position && !user.role)) {
+  if (!user || (!user.employee_id && !user.employee_level && !user.position && !user.role)) {
     return false;
   }
 
@@ -131,8 +131,8 @@ async function checkPermission(ruleType, ruleName, user, viewName = null) {
         }
       }
 
-      // 1. Email exception (highest priority)
-      if (match(rule.exceptions, user.email)) return true;
+      // 1. Employee ID exception (highest priority)
+      if (match(rule.exceptions, user.employee_id)) return true;
 
       // 2. Role match
       if (match(rule.roles, user.role)) return true;

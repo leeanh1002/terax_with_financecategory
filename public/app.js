@@ -100,7 +100,7 @@ window.getActiveBaseCurrency = function() {
     } else {
       let compId = record.my_company_id || record.company_id || record.company_entity;
       if (!compId && record.requester && selectCache['employee']) {
-        const emp = selectCache['employee'].find(e => e.email === record.requester);
+        const emp = selectCache['employee'].find(e => String(e.employee_id) === String(record.requester) || String(e.email) === String(record.requester));
         if (emp) compId = emp.company_id;
       }
       if (!compId && record.request_type && selectCache['policy']) {
@@ -178,6 +178,14 @@ function parseBufferVal(val) {
     return str;
   }
   return val;
+}
+
+function getFileUrl(url) {
+  if (url && url.startsWith('/api/files/download/')) {
+    const token = localStorage.getItem('crc_token');
+    return `${url}${url.includes('?') ? '&' : '?'}token=${encodeURIComponent(token)}`;
+  }
+  return url;
 }
 
 // ============================================================
@@ -300,16 +308,18 @@ function showToast(msg, type = 'info', title = null, requireHoverToDismiss = fal
   if (requireHoverToDismiss) {
     let hasHovered = false;
     toast.style.cursor = 'pointer';
+    // Auto-dismiss after 8 seconds even without hover
+    dismissTimeout = setTimeout(fadeOut, 8000);
     toast.addEventListener('mouseenter', () => {
       hasHovered = true;
+      clearTimeout(dismissTimeout); // Pause auto-dismiss while hovering
     });
     toast.addEventListener('mouseleave', () => {
-      if (hasHovered) fadeOut();
+      if (hasHovered) fadeOut(); // Dismiss immediately on mouse-out after hover
     });
     toast.addEventListener('click', () => {
       fadeOut();
     });
-    // No timeout! It will stay indefinitely until hovered.
   } else {
     dismissTimeout = setTimeout(fadeOut, 3000);
   }
@@ -796,7 +806,7 @@ window.handleSchemaTableChange = async function (selectEl, fieldKey) {
         const modKey = Object.keys(MODULES).find(k => MODULES[k].writeTable === tableName || k === tableName);
         if (modKey && MODULES[modKey].fields) {
             const employeeCols = MODULES[modKey].fields
-                .filter(f => f.optionsFrom === 'employee')
+                .filter(f => f.optionsFrom === 'employee' || f.optionsFrom === 'employee_active')
                 .map(f => f.key);
             cols = cols.filter(c => employeeCols.includes(c.column));
         } else {
@@ -920,11 +930,25 @@ async function getSelectOptions(moduleKey) {
 // ============================================================
 async function prefetchLookups(moduleKey, dataArr = typeof currentData !== 'undefined' ? currentData : null) {
   const mod = MODULES[moduleKey];
-  if (!mod || !mod.fields) return;
+  if (!mod) return;
   const promises = [];
   const smallTables = ['employee', 'department', 'my_company', 'policy', 'company', 'operation_program', 'account', 'v_finance', 'finance'];
   
-  for (const f of mod.fields) {
+  const allFields = [
+    ...(mod.fields || []),
+    ...(mod.columns || []),
+    ...(mod.detailFields || [])
+  ];
+  const uniqueFields = [];
+  const seenKeys = new Set();
+  for (const f of allFields) {
+    if (f.key && !seenKeys.has(f.key)) {
+      seenKeys.add(f.key);
+      uniqueFields.push(f);
+    }
+  }
+
+  for (const f of uniqueFields) {
     if (f.optionsFrom) {
       if (smallTables.includes(f.optionsFrom)) {
         if (!selectCache[f.optionsFrom] || !selectCache[f.optionsFrom].isFullList) {
@@ -1027,7 +1051,7 @@ function resolveLookupValue(moduleKey, fieldKey, val) {
           return String(parsed.id);
         } else if (parsed.type === 'employee') {
           const empMatch = selectCache['employee']
-            ? selectCache['employee'].find(x => String(x.email) === String(parsed.id))
+            ? selectCache['employee'].find(x => String(x.email) === String(parsed.id) || String(x.employee_id) === String(parsed.id))
             : null;
           if (empMatch) return empMatch.full_name || empMatch.email || String(parsed.id);
           return String(parsed.id);
@@ -1052,15 +1076,15 @@ function resolveLookupValue(moduleKey, fieldKey, val) {
   let fallbackLabelKey = 'name';
 
   if (!fieldDef || (!fieldDef.optionsFrom && !fieldDef.staticOptions)) {
-    // 1. Employee Lookups (by Email)
+    // 1. Employee Lookups (by Employee ID or Email)
     if (
       ['direct_manager', 'tier_1_approval', 'tier_2_approval', 'tier_3_approval', 
        'sr_owner', 'sr_coordinator', 'policy_lead', 'requester', 'sr_creater', 'created_by', 
-       'updated_by', 'comment_by', 'employee'].includes(fieldKey) ||
-      (typeof val === 'string' && val.includes('@'))
+       'updated_by', 'comment_by', 'employee', 'manager_email'].includes(fieldKey) ||
+      (typeof val === 'string' && (val.includes('@') || val.startsWith('EMP-')))
     ) {
       fallbackOptionsFrom = 'employee';
-      fallbackValueKey = 'email';
+      fallbackValueKey = (typeof val === 'string' && val.includes('@')) ? 'email' : 'employee_id';
       fallbackLabelKey = 'full_name';
     }
     // 2. Company / Customer Lookups
@@ -1156,6 +1180,9 @@ function resolveLookupValue(moduleKey, fieldKey, val) {
     }
     
     if (match) {
+      if (refModKey === 'employee' || refModKey === 'employee_active') {
+        return match.full_name || val;
+      }
       if (refMod && refMod.labelTemplate) {
         let str = refMod.labelTemplate;
         for (const k in match) {
@@ -1562,12 +1589,15 @@ function resolveCompanyForRecord(rowData) {
     
     if (req && req.requester) {
       if (selectCache['employee']) {
-        if (!selectCache['employee_index_by_email'] || selectCache['employee_index_by_email'].size !== selectCache['employee'].length) {
+        if (!selectCache['employee_index_by_id_or_email'] || selectCache['employee_index_by_id_or_email'].size === 0) {
           const m = new Map();
-          selectCache['employee'].forEach(x => { if(x.email) m.set(x.email.toLowerCase(), x); });
-          selectCache['employee_index_by_email'] = m;
+          selectCache['employee'].forEach(x => {
+            if (x.employee_id) m.set(String(x.employee_id).toLowerCase(), x);
+            if (x.email) m.set(String(x.email).toLowerCase(), x);
+          });
+          selectCache['employee_index_by_id_or_email'] = m;
         }
-        const emp = selectCache['employee_index_by_email'].get(req.requester.toLowerCase());
+        const emp = selectCache['employee_index_by_id_or_email'].get(req.requester.toLowerCase());
         
         if (emp) {
           if (emp.company_shortname) return emp.company_shortname;
@@ -3427,19 +3457,34 @@ function buildSingleRowHTML(moduleKey, row, parentGroupId = '', visibleCols = nu
     if (isEmployeeName || isPartnerName) {
       const imgKey = isEmployeeName ? 'avatar' : 'logo';
       const imgVal = row[imgKey];
-      const imgHTML = (imgVal && String(imgVal).includes('base64')) 
-        ? `<img src="${imgVal}" style="width:24px;height:24px;${isEmployeeName ? 'border-radius:50%;' : 'border-radius:4px;'}object-fit:cover;margin-right:8px;vertical-align:middle;" />`
+      const isImgUrl = imgVal && (String(imgVal).includes('base64') || String(imgVal).startsWith('/api/files/download/'));
+      const srcUrl = isImgUrl ? getFileUrl(imgVal) : '';
+      const imgHTML = srcUrl
+        ? `<img src="${srcUrl}" style="width:24px;height:24px;${isEmployeeName ? 'border-radius:50%;' : 'border-radius:4px;'}object-fit:cover;margin-right:8px;vertical-align:middle;" />`
         : '';
       return `<td class="col-${col.key}" data-label="${escapeHTML(col.label)}" title="${String(val).replace(/"/g, '&quot;')}">${imgHTML}${val}</td>`;
     }
 
-    if (typeof val === 'string' && val.trim().toLowerCase().includes('data:image') && val.trim().toLowerCase().includes('base64')) {
-      // If it's a standalone logo column in 'my_company', make it square as requested
+    const isBase64Image = typeof val === 'string' && val.trim().toLowerCase().includes('data:image') && val.trim().toLowerCase().includes('base64');
+    const isUploadedFile = typeof val === 'string' && val.trim().startsWith('/api/files/download/');
+    
+    if (isBase64Image || isUploadedFile) {
+      const fileUrl = isUploadedFile ? getFileUrl(val.trim()) : val.trim();
       const isMyCompanyLogo = moduleKey === 'my_company' && k === 'logo';
-      const style = isMyCompanyLogo 
-        ? 'width:40px;height:40px;border-radius:4px;object-fit:contain;' 
-        : 'width:32px;height:32px;border-radius:50%;object-fit:cover;';
-      return `<td class="col-${col.key}" data-label="${escapeHTML(col.label)}"><img src="${val.trim()}" alt="Img" style="${style}vertical-align:middle;" /></td>`;
+      
+      // Determine if this is meant to be rendered as an image
+      const isImageField = ['avatar', 'logo', 'logo_path'].includes(k) || 
+                           /\.(jpg|jpeg|png|gif|webp|svg)($|\?)/i.test(String(val));
+                           
+      if (isImageField) {
+        const style = isMyCompanyLogo 
+          ? 'width:40px;height:40px;border-radius:4px;object-fit:contain;' 
+          : 'width:32px;height:32px;border-radius:50%;object-fit:cover;';
+        return `<td class="col-${col.key}" data-label="${escapeHTML(col.label)}"><img src="${fileUrl}" alt="Img" style="${style}vertical-align:middle;" /></td>`;
+      } else {
+        // Render as a download link
+        return `<td class="col-${col.key}" data-label="${escapeHTML(col.label)}"><a href="${fileUrl}" target="_blank" style="display:inline-flex; align-items:center; gap:4px; color:var(--accent); text-decoration:none;"><span class="material-symbols-rounded" style="font-size:16px;">download</span> Tải file</a></td>`;
+      }
     }
     const display = String(val).length > 50 ? String(val).substring(0, 48) + '…' : String(val);
     return `<td class="col-${col.key}" data-label="${escapeHTML(col.label)}" title="${escapeHTML(String(val))}">${escapeHTML(display)}</td>`;
@@ -4162,8 +4207,8 @@ function showCustomPrompt(title, label, defaultValue = '', placeholder = '', fie
       const resolvedOptions = options.map(o => {
         const val = typeof o === 'object' ? (o[valKey] !== undefined ? o[valKey] : o.value || o.email) : o;
         let lbl = typeof o === 'object' ? (o[labelKey] !== undefined ? o[labelKey] : o.label || o.full_name) : o;
-        if ((fieldConfig.optionsFrom === 'employee' || fieldConfig.key === 'sr_owner') && typeof o === 'object' && o.email && o.full_name) {
-          lbl = `${o.full_name} (${o.email})`;
+        if ((fieldConfig.optionsFrom === 'employee' || fieldConfig.optionsFrom === 'employee_active' || fieldConfig.key === 'sr_owner') && typeof o === 'object' && o.full_name) {
+          lbl = `${o.full_name} (${o.email || o.username || ''})`;
         }
         return { value: String(val), label: String(lbl) };
       });
@@ -4314,8 +4359,8 @@ function showCustomPrompt(title, label, defaultValue = '', placeholder = '', fie
       options.forEach(o => {
         const val = typeof o === 'object' ? (o[valKey] !== undefined ? o[valKey] : o.value) : o;
         let lbl = typeof o === 'object' ? (o[labelKey] !== undefined ? o[labelKey] : o.label) : o;
-        if (fieldConfig.optionsFrom === 'employee' && typeof o === 'object' && o.email && o.full_name) {
-          lbl = `${o.full_name} (${o.email})`;
+        if ((fieldConfig.optionsFrom === 'employee' || fieldConfig.optionsFrom === 'employee_active') && typeof o === 'object' && o.full_name) {
+          lbl = `${o.full_name} (${o.email || o.username || ''})`;
         }
         const isSelected = String(val) === String(defaultValue) ? 'selected' : '';
         html += `<option value="${val}" ${isSelected}>${lbl}</option>`;
@@ -5264,6 +5309,20 @@ function buildDetailViewHTML(moduleKey, record) {
         valHTML = `<pre style="font-size:11px; white-space:pre-wrap; margin:0; background:#F8FAFC; padding:8px; border-radius:6px; border:1px solid #E2E8F0; width:100%;">${escapeHTML(JSON.stringify(val, null, 2))}</pre>`;
       } else if (typeof val === 'string' && val.trim().toLowerCase().includes('data:image') && val.trim().toLowerCase().includes('base64')) {
         valHTML = `<img src="${val.trim()}" style="max-width:150px; max-height:150px; border-radius:8px; border:1px solid #E2E8F0;" />`;
+      } else if (typeof val === 'string' && val.trim().startsWith('/api/files/download/')) {
+        const fileUrl = getFileUrl(val.trim());
+        const isImageField = ['avatar', 'logo', 'logo_path'].includes(row.key) || 
+                             /\.(jpg|jpeg|png|gif|webp|svg)($|\?)/i.test(String(val));
+        if (isImageField) {
+          valHTML = `<img src="${fileUrl}" style="max-width:150px; max-height:150px; border-radius:8px; border:1px solid #E2E8F0;" />`;
+        } else {
+          valHTML = `
+            <a href="${fileUrl}" target="_blank" style="display:inline-flex; align-items:center; gap:6px; padding:6px 12px; background:var(--accent); color:#fff; border-radius:6px; font-size:12px; text-decoration:none; font-weight:500;">
+              <span class="material-symbols-rounded" style="font-size:16px;">download</span>
+              Tải file
+            </a>
+          `;
+        }
       } else {
         const k = String(row.key).toLowerCase();
         const l = String(row.label || '').toLowerCase();
@@ -6568,7 +6627,10 @@ async function loadChildTable(childKey, parentKey, parentPkVal) {
       contentPane.selectedInlineTags = [];
       
       const empMap = {};
-      empOpts.forEach(o => { if (o.email) empMap[o.email] = o.full_name || o.email.split('@')[0]; });
+      empOpts.forEach(o => {
+        if (o.email) empMap[o.email] = o.full_name || o.email.split('@')[0];
+        if (o.employee_id) empMap[o.employee_id] = o.full_name || o.email.split('@')[0];
+      });
 
       // Sort newest first (reverse chronological order)
       data.sort((a,b) => new Date(b.created_date || b.comment_date) - new Date(a.created_date || a.comment_date));
@@ -6673,11 +6735,16 @@ async function loadChildTable(childKey, parentKey, parentPkVal) {
             if (cmt.file || cmt.link) {
                attachmentsHtml += `<div style="margin-top:10px; display:flex; flex-direction:column; gap:6px;">`;
                if (cmt.file) {
-                  if (String(cmt.file).startsWith('data:image')) {
-                     attachmentsHtml += `<div style="border:1px solid var(--border); border-radius:6px; overflow:hidden; display:inline-block; max-width:100%; cursor:pointer;" onclick="const m=document.createElement('div');m.style.position='fixed';m.style.inset='0';m.style.background='rgba(0,0,0,0.8)';m.style.zIndex='9999';m.style.display='flex';m.style.alignItems='center';m.style.justifyContent='center';m.onclick=()=>m.remove();const i=document.createElement('img');i.src='${cmt.file}';i.style.maxWidth='90%';i.style.maxHeight='90%';i.style.borderRadius='8px';m.appendChild(i);document.body.appendChild(m);"><img src="${cmt.file}" style="width:100%; height:auto; display:block; max-height:200px; object-fit:contain;" title="Click to enlarge" /></div>`;
+                  const fileVal = cmt.file;
+                  const isUploaded = String(fileVal).startsWith('/api/files/download/');
+                  const fileUrl = isUploaded ? getFileUrl(fileVal) : fileVal;
+                  const isImage = String(fileVal).startsWith('data:image') || 
+                                  /\.(jpg|jpeg|png|gif|webp|svg)($|\?)/i.test(String(fileVal));
+                  if (isImage) {
+                     attachmentsHtml += `<div style="border:1px solid var(--border); border-radius:6px; overflow:hidden; display:inline-block; max-width:100%; cursor:pointer;" onclick="const m=document.createElement('div');m.style.position='fixed';m.style.inset='0';m.style.background='rgba(0,0,0,0.8)';m.style.zIndex='9999';m.style.display='flex';m.style.alignItems='center';m.style.justifyContent='center';m.onclick=()=>m.remove();const i=document.createElement('img');i.src='${fileUrl}';i.style.maxWidth='90%';i.style.maxHeight='90%';i.style.borderRadius='8px';m.appendChild(i);document.body.appendChild(m);"><img src="${fileUrl}" style="width:100%; height:auto; display:block; max-height:200px; object-fit:contain;" title="Click to enlarge" /></div>`;
                   } else {
                      const downloadFileName = (currentRecord?.sr_id || parentPkVal || parentKey) + '_attachment_' + (cmt.comment_id || '');
-                     attachmentsHtml += `<a href="${cmt.file}" download="${downloadFileName}" style="display:inline-flex; align-items:center; gap:6px; padding:6px 12px; background:var(--bg-hover); border:1px solid var(--border); border-radius:6px; font-size:10px; color:var(--text); text-decoration:none;"><span class="material-symbols-rounded" style="font-size:13px;">attach_file</span> ${downloadFileName}</a>`;
+                     attachmentsHtml += `<a href="${fileUrl}" download="${downloadFileName}" style="display:inline-flex; align-items:center; gap:6px; padding:6px 12px; background:var(--bg-hover); border:1px solid var(--border); border-radius:6px; font-size:10px; color:var(--text); text-decoration:none;"><span class="material-symbols-rounded" style="font-size:13px;">attach_file</span> ${downloadFileName}</a>`;
                   }
                }
                if (cmt.link) {
@@ -6690,16 +6757,16 @@ async function loadChildTable(childKey, parentKey, parentPkVal) {
             if (cmt.tag) {
                const toArr = Array.isArray(cmt.tag) ? cmt.tag : (typeof cmt.tag === 'string' ? cmt.tag.split(',') : []);
                if (toArr.length > 0) {
-                  const tagHtml = toArr.map(email => {
-                     const cleanEmail = email.trim();
-                     const dispName = empMap[cleanEmail] || cleanEmail.split('@')[0];
+                  const tagHtml = toArr.map(empId => {
+                     const cleanEmpId = empId.trim();
+                     const dispName = empMap[cleanEmpId] || cleanEmpId;
                      return `<span style="display:inline-block; padding:2px 8px; background:rgba(2, 132, 199, 0.1); color:#0284c7; border-radius:12px; font-size:8px; font-weight:700; margin-right:4px;">@${escapeHTML(dispName)}</span>`;
                   }).join('');
                   toTags = `<div style="margin-bottom:8px; display:flex; align-items:center; flex-wrap:wrap;">${tagHtml}</div>`;
                }
             }
             
-            const isMyComment = (typeof authUser !== 'undefined' && authUser.email === cmt.created_by);
+            const isMyComment = (typeof authUser !== 'undefined' && authUser.employee_id === cmt.created_by);
             
             const formattedDate = formatDateTime(cmt.created_date) || date;
 
@@ -6970,12 +7037,12 @@ async function loadChildTable(childKey, parentKey, parentPkVal) {
 // ============================================================
 // GLOBAL INLINE COMMENT HANDLERS (Multi-tab Safe & Context-aware)
 // ============================================================
-window.addInlineTag = function(el, email, fullName) {
+window.addInlineTag = function(el, employeeId, fullName) {
   const commentBox = el.closest('.inline-comment-box');
   if (!commentBox) return;
   if (!commentBox.selectedInlineTags) commentBox.selectedInlineTags = [];
-  if (!commentBox.selectedInlineTags.includes(email)) {
-    commentBox.selectedInlineTags.push(email);
+  if (!commentBox.selectedInlineTags.includes(employeeId)) {
+    commentBox.selectedInlineTags.push(employeeId);
     window.renderSelectedTags(commentBox);
   }
   const searchInput = commentBox.querySelector('#tag-search-input');
@@ -6984,11 +7051,11 @@ window.addInlineTag = function(el, email, fullName) {
   if (dropdown) dropdown.style.display = 'none';
 };
 
-window.removeInlineTag = function(el, email) {
+window.removeInlineTag = function(el, employeeId) {
   const commentBox = el.closest('.inline-comment-box');
   if (!commentBox) return;
   if (!commentBox.selectedInlineTags) commentBox.selectedInlineTags = [];
-  commentBox.selectedInlineTags = commentBox.selectedInlineTags.filter(e => e !== email);
+  commentBox.selectedInlineTags = commentBox.selectedInlineTags.filter(e => e !== employeeId);
   window.renderSelectedTags(commentBox);
 };
 
@@ -7002,12 +7069,12 @@ window.renderSelectedTags = function(commentBox) {
     return;
   }
   
-  container.innerHTML = commentBox.selectedInlineTags.map(email => {
-    const name = (window.inlineEmpOpts || []).find(o => o.email === email)?.full_name || email.split('@')[0];
+  container.innerHTML = commentBox.selectedInlineTags.map(employeeId => {
+    const name = (window.inlineEmpOpts || []).find(o => o.employee_id === employeeId)?.full_name || employeeId;
     return `
       <span class="modern-tag-chip">
         @${escapeHTML(name)}
-        <span class="remove-btn" onclick="window.removeInlineTag(this, '${escapeHTML(email)}')">&times;</span>
+        <span class="remove-btn" onclick="window.removeInlineTag(this, '${escapeHTML(employeeId)}')">&times;</span>
       </span>
     `;
   }).join('');
@@ -7034,8 +7101,8 @@ window.filterInlineTags = function(inputEl) {
     dropdown.innerHTML = '<div style="padding:8px 12px; font-size:11px; color:var(--text-muted);">No matching employees</div>';
   } else {
     dropdown.innerHTML = filtered.map(o => `
-      <div class="tag-dropdown-item" onclick="window.addInlineTag(this, '${escapeHTML(o.email)}', '${escapeHTML(o.full_name || '')}')">
-        <strong>${escapeHTML(o.full_name || '')}</strong> <span style="opacity:0.7; font-size:10px;">(${escapeHTML(o.email)})</span>
+      <div class="tag-dropdown-item" onclick="window.addInlineTag(this, '${escapeHTML(o.employee_id)}', '${escapeHTML(o.full_name || '')}')">
+        <strong>${escapeHTML(o.full_name || '')}</strong> <span style="opacity:0.7; font-size:10px;">(${escapeHTML(o.email || o.username || '')})</span>
       </div>
     `).join('');
   }
@@ -7593,8 +7660,8 @@ async function renderFieldHTML(moduleKey, field, record) {
     const resolvedOptions = opts.map(o => {
       const val = typeof o === 'object' ? o[optValKey] : o;
       let lbl = typeof o === 'object' ? o[optLabelKey] : o;
-      if (optionsFrom === 'employee' && typeof o === 'object' && o.email && o.full_name) {
-        lbl = `${o.full_name} (${o.email})`;
+      if ((optionsFrom === 'employee' || optionsFrom === 'employee_active') && typeof o === 'object' && o.full_name) {
+        lbl = `${o.full_name} (${o.email || o.username || ''})`;
       }
       return { value: String(val), label: String(lbl) };
     });
@@ -7748,6 +7815,9 @@ async function renderFieldHTML(moduleKey, field, record) {
     const optHTML = opts.map(o => {
       const ov = o[field.optionValue];
       let ol = o[field.optionLabel] || ov;
+      if ((field.optionsFrom === 'employee' || field.optionsFrom === 'employee_active') && o.full_name) {
+        ol = `${o.full_name} (${o.email || o.username || ''})`;
+      }
       if (String(val) === String(ov)) {
         hasCurrentVal = true;
       }
@@ -10073,18 +10143,23 @@ function resolvePolicyName(policyId) {
   return policyId;
 }
 
-function resolveEmployeeName(email) {
-  if (!email) return '';
+function resolveEmployeeName(idOrEmail) {
+  if (!idOrEmail) return '';
   if (selectCache['employee']) {
-    if (!selectCache['employee_index_by_email'] || selectCache['employee_index_by_email'].size !== selectCache['employee'].length) {
+    if (!selectCache['employee_index_by_id_or_email'] || selectCache['employee_index_by_id_or_email'].size === 0) {
       const m = new Map();
-      selectCache['employee'].forEach(x => { if (x.email) m.set(x.email.toLowerCase(), x); });
-      selectCache['employee_index_by_email'] = m;
+      selectCache['employee'].forEach(x => {
+        if (x.employee_id) m.set(String(x.employee_id).toLowerCase(), x);
+        if (x.email) m.set(String(x.email).toLowerCase(), x);
+      });
+      selectCache['employee_index_by_id_or_email'] = m;
     }
-    const e = selectCache['employee_index_by_email'].get(email.toLowerCase());
-    if (e) return e.full_name || email;
+    const e = selectCache['employee_index_by_id_or_email'].get(String(idOrEmail).toLowerCase());
+    if (e) {
+      return e.full_name || idOrEmail;
+    }
   }
-  return email;
+  return idOrEmail;
 }
 
 async function loadDashboardView(viewKey) {
@@ -11476,10 +11551,10 @@ window.initializeSearchableDropdowns = function(container = document) {
     const resolvedOptions = checkboxes.map(cb => {
       const val = cb.value;
       let label = val;
-      if (optionsFrom === 'employee') {
-        const empMatch = selectCache['employee'] ? selectCache['employee'].find(x => String(x.email).toLowerCase() === val.toLowerCase()) : null;
+      if (optionsFrom === 'employee' || optionsFrom === 'employee_active') {
+        const empMatch = selectCache['employee'] ? selectCache['employee'].find(x => String(x.employee_id).toLowerCase() === val.toLowerCase() || String(x.email).toLowerCase() === val.toLowerCase()) : null;
         if (empMatch) {
-          label = `${empMatch.full_name} (${empMatch.email})`;
+          label = `${empMatch.full_name} (${empMatch.email || empMatch.username || ''})`;
         }
       } else if (optionsFrom) {
         label = resolveLookupValue(currentModule, fieldKey, val) || val;

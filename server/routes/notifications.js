@@ -13,9 +13,9 @@ webpush.setVapidDetails(
 );
 
 // Gửi Web Push
-async function sendPushNotification(userEmail, title, body, url = '/') {
+async function sendPushNotification(userEmployeeId, title, body, url = '/') {
     try {
-        const result = await pool.query('SELECT * FROM push_subscriptions WHERE user_email = $1', [userEmail]);
+        const result = await pool.query('SELECT * FROM push_subscriptions WHERE user_employee_id = $1', [userEmployeeId]);
         const subscriptions = result.rows;
         if (subscriptions.length === 0) return;
 
@@ -45,11 +45,11 @@ async function sendPushNotification(userEmail, title, body, url = '/') {
 // GET /api/notifications
 // Fetch notifications for the current user
 router.get('/', async (req, res) => {
-    const userEmail = req.user.email;
+    const userEmployeeId = req.user.employee_id;
     try {
         const result = await pool.query(
-            `SELECT * FROM "notification" WHERE user_email = $1 ORDER BY is_read ASC, created_date DESC LIMIT 50`,
-            [userEmail]
+            `SELECT * FROM "notification" WHERE user_employee_id = $1 ORDER BY is_read ASC, created_date DESC LIMIT 50`,
+            [userEmployeeId]
         );
         res.json(result.rows);
     } catch (err) {
@@ -60,11 +60,11 @@ router.get('/', async (req, res) => {
 
 // GET /api/notifications/unread-count
 router.get('/unread-count', async (req, res) => {
-    const userEmail = req.user.email;
+    const userEmployeeId = req.user.employee_id;
     try {
         const result = await pool.query(
-            `SELECT COUNT(*) FROM "notification" WHERE user_email = $1 AND is_read = false`,
-            [userEmail]
+            `SELECT COUNT(*) FROM "notification" WHERE user_employee_id = $1 AND is_read = false`,
+            [userEmployeeId]
         );
         res.json({ count: parseInt(result.rows[0].count, 10) });
     } catch (err) {
@@ -77,11 +77,11 @@ router.get('/unread-count', async (req, res) => {
 // Mark a notification as read
 router.put('/:id/read', async (req, res) => {
     const { id } = req.params;
-    const userEmail = req.user.email;
+    const userEmployeeId = req.user.employee_id;
     try {
         const result = await pool.query(
-            `UPDATE "notification" SET is_read = true WHERE id = $1 AND user_email = $2 RETURNING *`,
-            [id, userEmail]
+            `UPDATE "notification" SET is_read = true WHERE id = $1 AND user_employee_id = $2 RETURNING *`,
+            [id, userEmployeeId]
         );
         if (result.rows.length === 0) return res.status(404).json({ error: 'Notification not found' });
         res.json(result.rows[0]);
@@ -93,11 +93,11 @@ router.put('/:id/read', async (req, res) => {
 
 // PUT /api/notifications/read-all
 router.put('/read-all', async (req, res) => {
-    const userEmail = req.user.email;
+    const userEmployeeId = req.user.employee_id;
     try {
         await pool.query(
-            `UPDATE "notification" SET is_read = true WHERE user_email = $1 AND is_read = false`,
-            [userEmail]
+            `UPDATE "notification" SET is_read = true WHERE user_employee_id = $1 AND is_read = false`,
+            [userEmployeeId]
         );
         res.json({ message: 'All notifications marked as read' });
     } catch (err) {
@@ -108,15 +108,15 @@ router.put('/read-all', async (req, res) => {
 // PUT /api/notifications/:id/pin – Toggle ghim/bỏ ghim
 router.put('/:id/pin', async (req, res) => {
     const { id } = req.params;
-    const userEmail = req.user.email;
-    console.log(`[Notification API] Pin request received - ID: ${id}, User: ${userEmail}`);
+    const userEmployeeId = req.user.employee_id;
+    console.log(`[Notification API] Pin request received - ID: ${id}, User: ${userEmployeeId}`);
     try {
         const result = await pool.query(
             `UPDATE "notification"
              SET is_pinned = NOT COALESCE(is_pinned, false)
-             WHERE id = $1 AND user_email = $2
+             WHERE id = $1 AND user_employee_id = $2
              RETURNING *`,
-            [id, userEmail]
+            [id, userEmployeeId]
         );
         console.log(`[Notification API] Pin SQL executed - rows returned: ${result.rows.length}`);
         if (result.rows.length === 0) {
@@ -133,17 +133,17 @@ router.put('/:id/pin', async (req, res) => {
 // PUT /api/notifications/:id/flag – Toggle gắn cờ/bỏ cờ (task)
 router.put('/:id/flag', async (req, res) => {
     const { id } = req.params;
-    const userEmail = req.user.email;
+    const userEmployeeId = req.user.employee_id;
     const { note } = req.body || {};
-    console.log(`[Notification API] Flag request received - ID: ${id}, User: ${userEmail}, Note: ${note}`);
+    console.log(`[Notification API] Flag request received - ID: ${id}, User: ${userEmployeeId}, Note: ${note}`);
     try {
         const result = await pool.query(
             `UPDATE "notification"
              SET is_flagged = NOT COALESCE(is_flagged, false),
                  flagged_note = CASE WHEN NOT COALESCE(is_flagged, false) THEN $3 ELSE NULL END
-             WHERE id = $1 AND user_email = $2
+             WHERE id = $1 AND user_employee_id = $2
              RETURNING *`,
-            [id, userEmail, note || null]
+            [id, userEmployeeId, note || null]
         );
         console.log(`[Notification API] Flag SQL executed - rows returned: ${result.rows.length}`);
         if (result.rows.length === 0) {
@@ -159,13 +159,13 @@ router.put('/:id/flag', async (req, res) => {
 
 // GET /api/notifications/tasks – Lấy danh sách notification đang flagged (Task Pending)
 router.get('/tasks', async (req, res) => {
-    const userEmail = req.user.email;
+    const userEmployeeId = req.user.employee_id;
     try {
         const result = await pool.query(
             `SELECT * FROM "notification"
-             WHERE user_email = $1 AND is_flagged = true AND deleted_at IS NULL
+             WHERE user_employee_id = $1 AND is_flagged = true AND deleted_at IS NULL
              ORDER BY created_date DESC`,
-            [userEmail]
+            [userEmployeeId]
         );
         res.json(result.rows);
     } catch (err) {
@@ -177,14 +177,14 @@ router.get('/tasks', async (req, res) => {
 // PUT /api/notifications/:id/complete-task – Đánh dấu task hoàn thành (bỏ flag)
 router.put('/:id/complete-task', async (req, res) => {
     const { id } = req.params;
-    const userEmail = req.user.email;
+    const userEmployeeId = req.user.employee_id;
     try {
         const result = await pool.query(
             `UPDATE "notification"
              SET is_flagged = false, flagged_note = NULL
-             WHERE id = $1 AND user_email = $2
+             WHERE id = $1 AND user_employee_id = $2
              RETURNING *`,
-            [id, userEmail]
+            [id, userEmployeeId]
         );
         if (result.rows.length === 0) return res.status(404).json({ error: 'Notification not found' });
         res.json(result.rows[0]);
@@ -196,11 +196,11 @@ router.put('/:id/complete-task', async (req, res) => {
 
 // GET /api/notifications/watches – Lấy danh sách request user đang theo dõi
 router.get('/watches', async (req, res) => {
-    const userEmail = req.user.email;
+    const userEmployeeId = req.user.employee_id;
     try {
         const result = await pool.query(
-            `SELECT * FROM request_watches WHERE user_email = $1 ORDER BY updated_at DESC`,
-            [userEmail]
+            `SELECT * FROM request_watches WHERE user_employee_id = $1 ORDER BY updated_at DESC`,
+            [userEmployeeId]
         );
         res.json(result.rows);
     } catch (err) {
@@ -211,16 +211,16 @@ router.get('/watches', async (req, res) => {
 
 // POST /api/notifications/watch – Bắt đầu theo dõi request (auto-called when tagged)
 router.post('/watch', async (req, res) => {
-    const userEmail = req.user.email;
+    const userEmployeeId = req.user.employee_id;
     const { requestId } = req.body;
     if (!requestId) return res.status(400).json({ error: 'Missing requestId' });
     try {
         await pool.query(
-            `INSERT INTO request_watches (user_email, request_id, is_watching)
+            `INSERT INTO request_watches (user_employee_id, request_id, is_watching)
              VALUES ($1, $2, true)
-             ON CONFLICT (user_email, request_id)
+             ON CONFLICT (user_employee_id, request_id)
              DO UPDATE SET is_watching = true, updated_at = CURRENT_TIMESTAMP`,
-            [userEmail, requestId]
+            [userEmployeeId, requestId]
         );
         res.json({ message: 'Now watching request', requestId });
     } catch (err) {
@@ -231,16 +231,16 @@ router.post('/watch', async (req, res) => {
 
 // PUT /api/notifications/unwatch – Bỏ theo dõi request
 router.put('/unwatch', async (req, res) => {
-    const userEmail = req.user.email;
+    const userEmployeeId = req.user.employee_id;
     const { requestId } = req.body;
     if (!requestId) return res.status(400).json({ error: 'Missing requestId' });
     try {
         await pool.query(
-            `INSERT INTO request_watches (user_email, request_id, is_watching)
+            `INSERT INTO request_watches (user_employee_id, request_id, is_watching)
              VALUES ($1, $2, false)
-             ON CONFLICT (user_email, request_id)
+             ON CONFLICT (user_employee_id, request_id)
              DO UPDATE SET is_watching = false, updated_at = CURRENT_TIMESTAMP`,
-            [userEmail, requestId]
+            [userEmployeeId, requestId]
         );
         res.json({ message: 'Unfollowed request', requestId });
     } catch (err) {
@@ -252,20 +252,20 @@ router.put('/unwatch', async (req, res) => {
 // Đăng ký Web Push
 router.post('/subscribe', async (req, res) => {
     try {
-        const userEmail = req.user.email;
+        const userEmployeeId = req.user.employee_id;
         const { subscription } = req.body;
         if (!subscription || !subscription.endpoint) {
             return res.status(400).json({ error: 'Missing subscription details' });
         }
         await pool.query(
-            `INSERT INTO push_subscriptions (user_email, endpoint, p256dh, auth)
+            `INSERT INTO push_subscriptions (user_employee_id, endpoint, p256dh, auth)
              VALUES ($1, $2, $3, $4)
              ON CONFLICT (endpoint) DO UPDATE 
-             SET user_email = EXCLUDED.user_email,
+             SET user_employee_id = EXCLUDED.user_employee_id,
                  p256dh = EXCLUDED.p256dh,
                  auth = EXCLUDED.auth,
                  created_at = CURRENT_TIMESTAMP`,
-            [userEmail, subscription.endpoint, subscription.keys?.p256dh, subscription.keys?.auth]
+            [userEmployeeId, subscription.endpoint, subscription.keys?.p256dh, subscription.keys?.auth]
         );
 
         res.json({ message: 'Subscribed to push notifications' });
@@ -282,8 +282,6 @@ router.post('/update-subscription', async (req, res) => {
         if (oldEndpoint) {
             await pool.query('DELETE FROM push_subscriptions WHERE endpoint = $1', [oldEndpoint]);
         }
-        // Vì đây có thể gọi ngầm mà không có token auth nên chúng ta chỉ xóa cái cũ.
-        // User sẽ được map lại ở lần truy cập app sau.
         res.json({ message: 'Subscription updated' });
     } catch (err) {
         console.error('[Web Push] Update error', err);
