@@ -200,7 +200,7 @@ router.get('/request-activity-log/:id', async (req, res) => {
  * viewType: 'my-request' | 'my-approval' | 'my-task'
  * Returns all matching requests for the logged-in user
  */
-router.get('/:viewType', authenticateToken, async (req, res) => {
+router.get('/:viewType', async (req, res) => {
   try {
     const viewType = req.params.viewType; // e.g. "my-request", "my-approval", "my-task", "my-team"
     const user = req.user;
