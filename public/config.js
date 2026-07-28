@@ -323,6 +323,7 @@ const MODULES = {
       { key: 'policy_name', label: 'Policy Name' },
       { key: 'policy_type', label: 'Policy Type' },
       { key: 'description', label: 'Description' },
+      { key: 'request_count', label: 'Request', type: 'child_count' },
       { key: 'policy_lead', label: 'Policy Lead', optionsFrom: 'employee', optionValue: 'email', optionLabel: 'full_name' },
       { key: 'sr_owner', label: 'SR Owner', optionsFrom: 'employee', optionValue: 'email', optionLabel: 'full_name' },
       { key: 'tier1_approval', label: 'Tier 1', optionsFrom: 'employee', optionValue: 'email', optionLabel: 'full_name' },
@@ -427,7 +428,7 @@ const MODULES = {
     children: ['comment', 'expense', 'payment', 'invoice', 'mtr', 'service', 'asset', 'logs'],
     columns: [
       { key: 'request_id', label: 'ID', hidden: true },
-      { key: 'request_type', label: 'Type', optionsFrom: 'policy', optionValue: 'policy_id', optionLabel: 'policy_name' },
+      { key: 'request_type', label: 'Process Type', labelKey: 'col.process_type', optionsFrom: 'policy', optionValue: 'policy_id', optionLabel: 'policy_name' },
       { key: 'requester', label: 'Requester', optionsFrom: 'employee', optionValue: 'email', optionLabel: 'full_name' },
       { key: 'description', label: 'Description' },
       { key: 'policy_lead', label: 'Policy Lead', optionsFrom: 'employee', optionValue: 'email', optionLabel: 'full_name' },
@@ -451,7 +452,7 @@ const MODULES = {
         onchange: 'handleRequestCompanyChange()',
         required: true
       },
-      { key: 'request_type', label: 'REQUEST TYPE', type: 'select', optionsFrom: 'policy', optionValue: 'policy_id', optionLabel: 'policy_name', onchange: 'handleRequestTypeChange(\'request_type\')', required: true },
+      { key: 'request_type', label: 'PROCESS TYPE', labelKey: 'col.process_type', type: 'select', optionsFrom: 'policy', optionValue: 'policy_id', optionLabel: 'policy_name', onchange: 'handleRequestTypeChange(\'request_type\')', required: true },
       { key: 'approval_level', labelKey: 'col.non_standard', label: 'Non Standard', type: 'select', options: ['Standard', 'Non-Standard'], defaultValue: 'Standard' },
       { key: 'process_type_description', label: 'PROCESS TYPE DESCRIPTION', type: 'textarea', createReadonly: true, editReadonly: true, full: true },
       { key: 'description', label: 'DESCRIPTION', type: 'textarea', full: true, required: true },
@@ -463,7 +464,7 @@ const MODULES = {
     detailFields: [
       { section: 'request information' },
       { key: 'non_standard', label: 'Non Standard' },
-      { key: 'request_type', label: 'Process type' },
+      { key: 'request_type', label: 'Process Type', labelKey: 'col.process_type' },
       { key: 'requester', label: 'Requester' },
       { key: 'request_id', label: 'Request id' },
       { key: 'sr_creater', label: 'SR Creater' },
@@ -617,7 +618,7 @@ const MODULES = {
     columns: [
       { key: 'expense_id', label: 'ID', hidden: true },
       { key: 'description', label: 'Description' },
-      { key: 'expense', label: 'Expense name', optionsFrom: 'v_finance', optionValue: 'id', optionLabel: 'finance_label' },
+      { key: 'expense', label: 'Expense name', optionsFrom: 'finance', optionValue: 'id', optionLabel: 'finance_label' },
       { key: 'request', label: 'Request', optionsFrom: 'request', optionValue: 'request_id', optionLabel: 'description' },
       { key: 'employee', label: 'Employee', optionsFrom: 'employee', optionValue: 'email', optionLabel: 'full_name' },
       { key: 'value_before_vat', label: 'Value' },
@@ -625,7 +626,7 @@ const MODULES = {
     ],
     fields: [
       { section: 'expense summary' },
-      { key: 'expense', label: 'EXPENSE', type: 'select', optionsFrom: 'v_finance', optionValue: 'id', optionLabel: 'finance_label', required: true },
+      { key: 'expense', label: 'EXPENSE', type: 'select', optionsFrom: 'finance', optionValue: 'id', optionLabel: 'finance_label', required: true },
       { key: 'expense_type', label: 'EXPENSE TYPE', type: 'segmented', options: ['CAPEX', 'OPEX'], required: true },
       { key: 'my_company', label: 'MY COMPANY', labelKey: 'col.my_company', type: 'select', optionsFrom: 'my_company', optionValue: 'company_shortname', optionLabel: 'company_shortname', required: true },
       { key: 'cost_type', label: 'COST TYPE', type: 'text', required: true },
@@ -728,7 +729,7 @@ const MODULES = {
       { key: 'bank_info', label: 'BANK INFO', type: 'textarea', full: true },
       { key: 'request', label: 'REQUEST', type: 'select', optionsFrom: 'request', optionValue: 'request_id', optionLabel: 'description', hidden: true },
       { key: 'payment_request', label: 'PAYMENT REQUEST', type: 'select', optionsFrom: 'request', optionValue: 'request_id', optionLabel: 'description', hidden: true },
-      { key: 'transaction_id', label: 'MONEY TRANSACTION', type: 'select', optionsFrom: 'mtr', optionValue: 'transaction_id', optionLabel: 'description', hidden: true }
+      { key: 'transaction_id', label: 'TRANSACTION ID', labelKey: 'col.transaction_id', type: 'select', optionsFrom: 'mtr', optionValue: 'transaction_id', optionLabel: 'description', hidden: true }
     ],
     detailFields: [
       { section: 'payment summary' },
@@ -746,9 +747,9 @@ const MODULES = {
       { key: 'value_in_vnd', label: 'VALUE IN VND' },
       { key: 'exchange_rate', label: 'EXCHANGE RATE' },
       { section: 'request information' },
-      { key: 'request', label: 'REQUEST', optionsFrom: 'request' },
-      { key: 'payment_request', label: 'PAYMENT REQUEST', optionsFrom: 'request' },
-      { key: 'transaction_id', label: 'MONEY TRANSACTION', optionsFrom: 'mtr' }
+      { key: 'request', label: 'REQUEST', optionsFrom: 'request', full: true },
+      { key: 'payment_request', label: 'PAYMENT REQUEST', optionsFrom: 'request', full: true },
+      { key: 'transaction_id', label: 'TRANSACTION ID', labelKey: 'col.transaction_id', optionsFrom: 'mtr', full: true }
     ],
     displayName: (r) => r.payment_description || r.payment_id,
     children: ['mtr'],
@@ -760,6 +761,7 @@ const MODULES = {
     endpoint: '/table/invoice',
     pk: 'invoice_id',
     icon: '📁',
+    groupBy: ['invoice_status', 'invoice_type', 'currency'],
     columns: [
       { key: 'invoice_id', label: 'ID', hidden: true },
       { key: 'request', label: 'Request', optionsFrom: 'request', optionValue: 'request_id', optionLabel: 'description' },
@@ -834,14 +836,17 @@ const MODULES = {
     children: ['expense']
   },
 
-  v_finance: {
+  finance: {
     label: 'Finance',
     subtitle: 'Manage finance list',
-    endpoint: '/table/v_finance',
+    endpoint: '/table/finance',
     pk: 'id',
     columns: [
       { key: 'id', label: 'ID', hidden: true },
-      { key: 'finance_label', label: 'Finance Label' }
+      { key: 'account_code', label: 'Account Code' },
+      { key: 'account_type', label: 'Account Type' },
+      { key: 'account_name', label: 'Account Name' },
+      { key: 'example', label: 'Example' }
     ],
     displayName: (r) => r.finance_label || r.id
   },
@@ -1120,14 +1125,13 @@ const MODULES = {
     endpoint: '/my-views/request-activity-log',
     pk: 'id',
     icon: 'history',
-    hasRowActions: true,
+    hasRowActions: false,
     columns: [
       { key: 'log_time', label: 'Time' },
       { key: 'table_name', label: 'Table' },
       { key: 'request_id', label: 'Record ID' },
       { key: 'description', label: 'Description' },
       { key: 'username', label: 'User Email' },
-      { key: 'action', label: 'Action' },
       { key: 'changes', label: 'Changes' },
     ],
     fields: [
@@ -1136,7 +1140,6 @@ const MODULES = {
       { key: 'request_id', label: 'Record ID', type: 'text', readOnly: true },
       { key: 'description', label: 'Description', type: 'text', readOnly: true },
       { key: 'username', label: 'User Email', type: 'text', readOnly: true },
-      { key: 'action', label: 'Action', type: 'text', readOnly: true },
       { key: 'changes', label: 'Changes', type: 'textarea', readOnly: true, full: true },
     ],
     readOnly: true,
@@ -1192,7 +1195,8 @@ MODULES.my_request = {
   subtitle: 'Track your requests',
   endpoint: '/my-views/my-request',
   writeTable: 'request',
-  icon: 'check_box'
+  icon: 'check_box',
+  fields: MODULES.request.fields.map(f => f.key === 'elements' ? { ...f, hidden: true } : f)
 };
 
 MODULES.my_approval = {
@@ -1201,7 +1205,18 @@ MODULES.my_approval = {
   subtitle: 'Approve pending requests',
   endpoint: '/my-views/my-approval',
   writeTable: 'request',
-  icon: 'person'
+  icon: 'person',
+  columns: [
+    { key: 'request_id', label: 'ID', hidden: true },
+    { key: 'request_type', label: 'Process Type', labelKey: 'col.process_type', optionsFrom: 'policy', optionValue: 'policy_id', optionLabel: 'policy_name' },
+    { key: 'requester', label: 'Requester', optionsFrom: 'employee', optionValue: 'email', optionLabel: 'full_name' },
+    { key: 'description', label: 'Description' },
+    { key: 'policy_lead', label: 'Policy Lead', optionsFrom: 'employee', optionValue: 'email', optionLabel: 'full_name' },
+    { key: 'sr_owner', label: 'SR Owner', optionsFrom: 'employee', optionValue: 'email', optionLabel: 'full_name' },
+    { key: 'sr_status', label: 'SR Status', labelKey: 'col.sr_status', badge: true },
+    { key: 'sr_submitted_date', label: 'Submit Date', labelKey: 'col.submit_date' },
+    { key: 'process_status', label: 'Process Status', badge: true },
+  ]
 };
 
 MODULES.my_task = {
@@ -1210,7 +1225,18 @@ MODULES.my_task = {
   subtitle: 'Process assigned requests',
   endpoint: '/my-views/my-task',
   writeTable: 'request',
-  icon: 'task_alt'
+  icon: 'task_alt',
+  columns: [
+    { key: 'request_id', label: 'ID', hidden: true },
+    { key: 'request_type', label: 'Process Type', labelKey: 'col.process_type', optionsFrom: 'policy', optionValue: 'policy_id', optionLabel: 'policy_name' },
+    { key: 'requester', label: 'Requester', optionsFrom: 'employee', optionValue: 'email', optionLabel: 'full_name' },
+    { key: 'description', label: 'Description' },
+    { key: 'policy_lead', label: 'Policy Lead', optionsFrom: 'employee', optionValue: 'email', optionLabel: 'full_name' },
+    { key: 'sr_owner', label: 'SR Owner', optionsFrom: 'employee', optionValue: 'email', optionLabel: 'full_name' },
+    { key: 'sr_status', label: 'SR Status', labelKey: 'col.sr_status', badge: true },
+    { key: 'sr_submitted_date', label: 'Submit Date', labelKey: 'col.submit_date' },
+    { key: 'process_status', label: 'Process Status', badge: true },
+  ]
 };
 
 MODULES.my_team = {
@@ -1219,5 +1245,16 @@ MODULES.my_team = {
   subtitle: 'Track team requests',
   endpoint: '/my-views/my-team',
   writeTable: 'request',
-  icon: 'group'
+  icon: 'group',
+  columns: [
+    { key: 'request_id', label: 'ID', hidden: true },
+    { key: 'request_type', label: 'Process Type', labelKey: 'col.process_type', optionsFrom: 'policy', optionValue: 'policy_id', optionLabel: 'policy_name' },
+    { key: 'requester', label: 'Requester', optionsFrom: 'employee', optionValue: 'email', optionLabel: 'full_name' },
+    { key: 'description', label: 'Description' },
+    { key: 'policy_lead', label: 'Policy Lead', optionsFrom: 'employee', optionValue: 'email', optionLabel: 'full_name' },
+    { key: 'sr_owner', label: 'SR Owner', optionsFrom: 'employee', optionValue: 'email', optionLabel: 'full_name' },
+    { key: 'sr_status', label: 'SR Status', labelKey: 'col.sr_status', badge: true },
+    { key: 'sr_created_date', label: 'Created Date', labelKey: 'col.sr_created_date' },
+    { key: 'process_status', label: 'Process Status', badge: true },
+  ]
 };

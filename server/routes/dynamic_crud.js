@@ -616,6 +616,8 @@ router.get('/:tableName', async (req, res) => {
       orderBy = 'due_date DESC NULLS LAST';
     } else if (tableName === 'expense') {
       orderBy = 'created_date DESC NULLS LAST';
+    } else if (tableName === 'invoice') {
+      orderBy = 'invoice_date DESC NULLS LAST';
     } else if (tableName === 'service') {
       orderBy = 'end_date DESC NULLS LAST';
     } else if (tableName === 'asset') {
@@ -639,6 +641,8 @@ router.get('/:tableName', async (req, res) => {
         statusCol = 'payment_status';
       } else if (tableName === 'expense') {
         statusCol = 'expense_type';
+      } else if (tableName === 'invoice') {
+        statusCol = 'invoice_status';
       } else if (tableName === 'request') {
         statusCol = 'sr_status';
       } else if (tableName === 'service') {
@@ -724,7 +728,7 @@ router.get('/:tableName', async (req, res) => {
           faceted_summary.payment_method = payment_method;
           faceted_summary.fy = fy;
           faceted_summary.overdue = overdue;
-       } else if (tableName === 'expense') {
+      } else if (tableName === 'expense') {
          const getExpenseFyCounts = async () => {
            try {
                const qFy = `
@@ -746,6 +750,15 @@ router.get('/:tableName', async (req, res) => {
          faceted_summary.company_id = company_id;
          faceted_summary.fy = fy;
          faceted_summary.expense_type = expense_type;
+      } else if (tableName === 'invoice') {
+         const [invoice_status, invoice_type, currency] = await Promise.all([
+           getFacetedCounts('invoice_status'),
+           getFacetedCounts('invoice_type'),
+           getFacetedCounts('currency')
+         ]);
+         faceted_summary.invoice_status = invoice_status;
+         faceted_summary.invoice_type = invoice_type;
+         faceted_summary.currency = currency;
       } else if (tableName === 'request') {
          const getRequestPolicyCounts = async () => {
            try {

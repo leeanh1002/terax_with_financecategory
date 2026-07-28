@@ -904,6 +904,14 @@ async function getSelectOptions(moduleKey) {
   inFlightSelectRequests[moduleKey] = apiGet(endpointUrl).then(res => {
     const data = res.data && Array.isArray(res.data) ? res.data : (Array.isArray(res) ? res : []);
     data.isFullList = true;
+    if (moduleKey === 'finance') {
+      data.forEach(r => {
+        r.finance_label = [r.account_code, r.account_type, r.account_name, r.example]
+          .map(s => String(s || '').trim())
+          .filter(Boolean)
+          .join(' | ');
+      });
+    }
     selectCache[moduleKey] = data;
     delete inFlightSelectRequests[moduleKey];
     return data;
@@ -1263,6 +1271,9 @@ function updatePaneMeta(title, hashOverride) {
   if (content) {
     if (title) content.dataset.title = title.replace(/<[^>]*>?/gm, ''); // Strip HTML if any
     content.dataset.hash = hashOverride || window.location.hash.substring(1);
+    if (content.dataset.statusCardsHTML !== undefined) {
+      updateGlobalStatusCards(content.dataset.statusCardsHTML);
+    }
   }
   const topbarTitle = document.getElementById('topbar-title');
   if (topbarTitle && content && content.dataset.title) {
@@ -1586,6 +1597,114 @@ function resolveCompanyForRecord(rowData) {
   }
   return 'N/A';
 }
+// ============================================================
+// CHILD TABLE CLIENT-SIDE PAGINATION (DOM post-processing)
+// Runs after child table HTML is injected.
+// ============================================================
+function applyChildTablePagination(container, childKey, tabPane = null) {
+  if (!container) return;
+  const PAGE_SIZE = 50;
+
+  const table = container.querySelector('table');
+  if (!table) return;
+  const tbody = table.querySelector('tbody');
+  if (!tbody) return;
+  const allRows = Array.from(tbody.querySelectorAll('tr'));
+  const total = allRows.length;
+  if (total === 0) return;
+
+  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  let currentPage = 1;
+
+  container.querySelectorAll(':scope > .ct-pager-footer').forEach(el => el.remove());
+
+  // Keep each child table footer scoped to its own tab pane.
+  const footerParent = container;
+
+  function renderPage(page) {
+    currentPage = Math.max(1, Math.min(page, totalPages));
+    allRows.forEach((row, i) => {
+      row.style.display = (i >= (currentPage - 1) * PAGE_SIZE && i < currentPage * PAGE_SIZE) ? '' : 'none';
+    });
+    const info = footerParent.querySelector('.ct-page-info');
+    const prev = footerParent.querySelector('.ct-prev-btn');
+    const next = footerParent.querySelector('.ct-next-btn');
+    if (info) info.textContent = 'Page ' + currentPage + ' / ' + totalPages + '  (' + total + ' rows)';
+    if (prev) prev.disabled = currentPage <= 1;
+    if (next) next.disabled = currentPage >= totalPages;
+  }
+
+  // ── Restore container scroll (undo any previous override) ────────────
+  container.style.display = 'flex';
+  container.style.flexDirection = 'column';
+  container.style.minHeight = '0';
+  container.style.overflow = 'hidden';
+  const wrapper = table.closest('.table-responsive');
+  if (wrapper) {
+    wrapper.style.flex = '1 1 auto';
+    wrapper.style.minHeight = '0';
+    wrapper.style.overflowY = 'auto';
+    wrapper.style.overflowX = 'auto';
+  }
+
+  // ── Detect style context ───────────────────────────────────────────────
+  const isLight = container.closest('[style*="background: transparent"]') !== null ||
+                  container.closest('[style*="background:transparent"]') !== null;
+  const footerBg  = isLight ? '#F8FAFC'     : 'var(--bg-hover)';
+  const footerBrd = isLight ? '#E2E8F0'     : 'var(--border)';
+  const btnBg     = isLight ? '#ffffff'     : 'var(--bg-card)';
+  const btnColor  = isLight ? '#374151'     : 'var(--text-primary)';
+  const infoColor = isLight ? '#64748B'     : 'var(--text-muted)';
+
+  const footer = document.createElement('div');
+  footer.className = 'ct-pager-footer';
+  footer.style.cssText =
+    `display:flex;align-items:center;gap:8px;margin-top:auto;padding:8px 14px;flex-shrink:0;width:100%;z-index:10;` +
+    `background:${footerBg};border-top:1px solid ${footerBrd};` +
+    `font-family:Inter,sans-serif;`;
+
+  const btnStyle =
+    `display:inline-flex;align-items:center;gap:4px;padding:4px 12px;` +
+    `border:1px solid ${footerBrd};border-radius:6px;background:${btnBg};color:${btnColor};` +
+    `font-size:11px;font-weight:500;cursor:pointer;font-family:inherit;line-height:1.5;`;
+
+  footer.innerHTML =
+    `<span class="ct-page-info" style="font-size:11px;flex:1;color:${infoColor};">` +
+      `Page 1 / ${totalPages}  (${total} rows)</span>` +
+    (totalPages > 1
+      ? `<button class="ct-prev-btn" style="${btnStyle}">` +
+          `<span class="material-symbols-rounded" style="font-size:13px;">chevron_left</span>Prev` +
+        `</button>` +
+        `<button class="ct-next-btn" style="${btnStyle}">` +
+          `Next<span class="material-symbols-rounded" style="font-size:13px;">chevron_right</span>` +
+        `</button>`
+      : '');
+
+  if (totalPages > 1) {
+    footer.querySelector('.ct-prev-btn').addEventListener('click', () => renderPage(currentPage - 1));
+    footer.querySelector('.ct-next-btn').addEventListener('click', () => renderPage(currentPage + 1));
+  }
+
+  container.appendChild(footer);
+
+  renderPage(1);
+}
+
+window.updateGlobalStatusCards = function(html) {
+  const globalContainer = document.getElementById('global-status-cards-container');
+  if (!globalContainer) return;
+  const content = document.getElementById('content');
+  if (content && html !== undefined) {
+    content.dataset.statusCardsHTML = html;
+  }
+  if (html && html.trim()) {
+    globalContainer.innerHTML = `<div class="dv-status-cards-outer" style="flex-shrink:0; padding:12px 24px 8px 24px;">${html}</div>`;
+    globalContainer.style.display = 'block';
+  } else {
+    globalContainer.innerHTML = '';
+    globalContainer.style.display = 'none';
+  }
+};
 
 function buildTableStatusCards(moduleKey, data) {
   // Employee dashboard: show headcount by company. The signed-in user's
@@ -1685,13 +1804,10 @@ function buildTableStatusCards(moduleKey, data) {
       </div>`).join('')}</div>`;
   }
   if (moduleKey === 'policy') {
-    const deptCounts = {};
+    const typeCounts = {};
     (data || []).forEach(r => {
-      let dept = resolveLookupValue('policy', 'department_id', r.department_id);
-      if (!dept || dept === 'N/A' || dept === 'null') {
-        dept = r.department_name || 'Unassigned';
-      }
-      deptCounts[dept] = (deptCounts[dept] || 0) + 1;
+      const type = r.policy_type || 'Unassigned';
+      typeCounts[type] = (typeCounts[type] || 0) + 1;
     });
 
     const palette = [
@@ -1703,26 +1819,17 @@ function buildTableStatusCards(moduleKey, data) {
       { color: '#64748b', bg: '#f3f4f6', icon: 'folder' }
     ];
 
-    const cards = [
-      {
-        label: 'Total Processes',
-        count: currentTableTotal || data.length,
-        color: '#6366f1',
-        bg: '#e0e7ff',
-        icon: 'account_tree'
-      },
-      ...Object.entries(deptCounts).map(([dept, count], index) => {
-        const style = palette[index % palette.length];
-        return {
-          label: dept,
-          count,
-          ...style
-        };
-      })
-    ];
+    const cards = Object.entries(typeCounts).map(([type, count], index) => {
+      const style = palette[index % palette.length];
+      return {
+        label: type,
+        count,
+        ...style
+      };
+    });
 
     return `<div class="dv-status-cards" style="display:flex; gap:12px; width:100%; overflow-x:auto; padding-bottom:2px;">${cards.map(card => `
-      <div class="dv-status-card" style="flex:1; min-width:150px; height:64px; background:#ffffff; border:1px solid #E5E7EB; border-radius:12px; padding:10px 12px; display:flex; align-items:center; gap:12px; box-shadow:0 1px 2px rgba(16,24,40,0.04); border-bottom:3px solid ${card.color};">
+      <div class="dv-status-card" style="flex:1; min-width:140px; height:64px; background:#ffffff; border:1px solid #E5E7EB; border-radius:12px; padding:10px 12px; display:flex; align-items:center; gap:12px; box-shadow:0 1px 2px rgba(16,24,40,0.04); border-bottom:3px solid ${card.color};">
         <div style="width:28px; height:28px; border-radius:50%; display:flex; align-items:center; justify-content:center; background:${card.bg}; color:${card.color}; flex-shrink:0;"><span class="material-symbols-rounded" style="font-size:14px;">${card.icon}</span></div>
         <div style="display:flex; flex-direction:column; gap:2px; min-width:0;"><div style="font-size:16px; font-weight:700; color:#111827; line-height:1; font-family:Inter,sans-serif;">${formatNumber(card.count)}</div><div style="font-size:11px; font-weight:500; color:#6B7280; font-family:Inter,sans-serif; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;" title="${escapeHTML(String(card.label))}">${escapeHTML(String(card.label))}</div></div>
       </div>`).join('')}</div>`;
@@ -1741,6 +1848,7 @@ function buildTableStatusCards(moduleKey, data) {
        if (moduleKey === 'employee' || moduleKey === 'employee_active') facetKey = 'status';
        else if (moduleKey === 'payment') facetKey = 'payment_status';
        else if (moduleKey === 'expense') facetKey = 'expense_type';
+       else if (moduleKey === 'invoice') facetKey = 'invoice_status';
        else if (moduleKey === 'request') facetKey = 'sr_status';
        else if (moduleKey === 'service') facetKey = 'status';
        else if (moduleKey === 'asset') facetKey = 'status';
@@ -1767,6 +1875,11 @@ function buildTableStatusCards(moduleKey, data) {
     } else if (moduleKey === 'expense') {
       data.forEach(r => {
         const s = r.expense_type || 'OPEX';
+        counts[s] = (counts[s] || 0) + 1;
+      });
+    } else if (moduleKey === 'invoice') {
+      data.forEach(r => {
+        const s = r.invoice_status || 'Draft';
         counts[s] = (counts[s] || 0) + 1;
       });
     } else if (moduleKey === 'request') {
@@ -1816,6 +1929,15 @@ function buildTableStatusCards(moduleKey, data) {
     };
   } else if (moduleKey === 'expense') {
     colorMap = { 'CAPEX': '#7c3aed', 'OPEX': '#ea580c' };
+  } else if (moduleKey === 'invoice') {
+    counts = {
+      'Draft': 0,
+      'Issued': 0,
+      'Paid': 0,
+      'Void': 0,
+      ...counts
+    };
+    colorMap = { 'Draft': '#64748b', 'Issued': '#3b82f6', 'Paid': '#10b981', 'Void': '#ef4444' };
   } else if (moduleKey === 'request') {
     colorMap = { 'Draft': '#64748b', 'Submitted': '#3b82f6', 'Pending Approval': '#3b82f6', 'Approved': '#10b981', 'Rejected': '#ef4444', 'Closed': '#64748b', 'Open': '#64748b' };
   } else if (moduleKey === 'service') {
@@ -1927,12 +2049,12 @@ window.toggleMoreFilterOptions = function(btn, groupUniqueKey) {
 
 function buildDropdownFiltersHTML(moduleKey) {
   const mod = MODULES[moduleKey];
-  const allowedModules = ['employee', 'employee_active', 'payment', 'expense', 'my_request', 'my_approval', 'my_task', 'request', 'service', 'asset', 'mtr', 'account', 'my_company', 'request_activity_log'];
+  const allowedModules = ['employee', 'employee_active', 'payment', 'expense', 'invoice', 'my_request', 'my_approval', 'my_task', 'request', 'service', 'asset', 'mtr', 'account', 'my_company', 'request_activity_log'];
   if (!allowedModules.includes(moduleKey) && !(mod && mod.groupBy)) {
     return '';
   }
   // For client-side filtered modules, use original unfiltered data so sidebar counts don't disappear when a filter is active
-  const serverFilteredModulesForBuild = ['employee', 'employee_active', 'payment', 'expense', 'request', 'service', 'asset', 'mtr', 'account', 'request_activity_log'];
+  const serverFilteredModulesForBuild = ['employee', 'employee_active', 'payment', 'expense', 'invoice', 'request', 'service', 'asset', 'mtr', 'account', 'request_activity_log'];
   const isClientSideModule = !serverFilteredModulesForBuild.includes(moduleKey);
   const data = (isClientSideModule && originalClientData[moduleKey]) ? originalClientData[moduleKey] : (currentData || []);
   
@@ -2173,7 +2295,45 @@ function buildDropdownFiltersHTML(moduleKey) {
     }
     filterGroups.push({ key: 'my_company', label: 'Company', values: companyCounts });
 
-  } else if (['my_request', 'my_approval', 'my_task', 'request'].includes(moduleKey)) {
+  } else if (moduleKey === 'invoice') {
+    const buildInvoiceFacet = (facetKey, rowKey, fallbackValue) => {
+      const counts = {};
+      const originalFacet = originalFacetedSummary[moduleKey]?.[facetKey];
+      const currentFacet = currentFacetedSummary?.[facetKey];
+
+      if (originalFacet) {
+        for (const k of Object.keys(originalFacet)) counts[k] = originalFacet[k] || 0;
+      }
+
+      if (currentFacet) {
+        for (const k of Object.keys(counts)) counts[k] = 0;
+        for (const [k, v] of Object.entries(currentFacet)) counts[k] = v;
+      } else {
+        for (const k of Object.keys(counts)) counts[k] = 0;
+        data.forEach(r => {
+          const val = r[rowKey] || fallbackValue;
+          counts[val] = (counts[val] || 0) + 1;
+        });
+      }
+
+      return counts;
+    };
+
+    const statusCounts = {
+      Draft: 0,
+      Issued: 0,
+      Paid: 0,
+      Void: 0,
+      ...buildInvoiceFacet('invoice_status', 'invoice_status', 'Draft')
+    };
+    const typeCounts = buildInvoiceFacet('invoice_type', 'invoice_type', 'N/A');
+    const currencyCounts = buildInvoiceFacet('currency', 'currency', 'N/A');
+
+    filterGroups.push({ key: 'invoice_status', label: 'Invoice Status', values: statusCounts });
+    filterGroups.push({ key: 'invoice_type', label: 'Invoice Type', values: typeCounts });
+    filterGroups.push({ key: 'currency', label: 'Currency', values: currencyCounts });
+
+  } else if (['my_request', 'my_approval', 'my_task', 'my_team', 'request'].includes(moduleKey)) {
     const statusCounts = {};
     
     if (originalFacetedSummary[moduleKey] && originalFacetedSummary[moduleKey].sr_status) {
@@ -2673,7 +2833,7 @@ window.toggleTableFilter = function(moduleKey, filterKey, filterValue, checked) 
   moduleStates[moduleKey].page = 1;
   moduleStates[moduleKey].scrollTop = 0;
   
-  const serverFilteredModules = ['employee', 'employee_active', 'payment', 'expense', 'request', 'service', 'asset', 'mtr', 'account', 'request_activity_log'];
+  const serverFilteredModules = ['employee', 'employee_active', 'payment', 'expense', 'invoice', 'request', 'service', 'asset', 'mtr', 'account', 'request_activity_log'];
   if (serverFilteredModules.includes(moduleKey)) {
       renderTableView(moduleKey, 1, false);
   } else {
@@ -2691,7 +2851,7 @@ window.clearTableFilters = function(moduleKey) {
   // Manually uncheck to avoid full DOM redraw which resets faceted counts
   document.querySelectorAll(`#view-${moduleKey} .dv-filter-option input[type="checkbox"]`).forEach(cb => cb.checked = false);
   
-  const serverFilteredModules = ['employee', 'employee_active', 'payment', 'expense', 'request', 'service', 'asset', 'mtr', 'account', 'request_activity_log'];
+  const serverFilteredModules = ['employee', 'employee_active', 'payment', 'expense', 'invoice', 'request', 'service', 'asset', 'mtr', 'account', 'request_activity_log'];
   if (serverFilteredModules.includes(moduleKey)) {
       renderTableView(moduleKey, 1, false);
   } else {
@@ -3024,7 +3184,7 @@ async function renderTableView(moduleKey, page = 1, skipFetch = false) {
             }
         }
         // Cache original unfiltered data for client-side filtered modules (preserves filter sidebar counts)
-        const serverFilteredModules = ['employee', 'employee_active', 'payment', 'expense', 'request', 'service', 'asset', 'mtr', 'account', 'request_activity_log'];
+        const serverFilteredModules = ['employee', 'employee_active', 'payment', 'expense', 'invoice', 'request', 'service', 'asset', 'mtr', 'account', 'request_activity_log'];
         if (!serverFilteredModules.includes(moduleKey) && filterParams === '') {
           originalClientData[moduleKey] = [...data];
         }
@@ -3079,7 +3239,8 @@ async function renderTableView(moduleKey, page = 1, skipFetch = false) {
     document.getElementById('topbar-actions-custom').innerHTML = '';
 
     const dropdownFiltersHTML = buildDropdownFiltersHTML(moduleKey);
-    const isSidebarModule = (moduleKey === 'employee' || moduleKey === 'employee_active' || moduleKey === 'payment' || moduleKey === 'expense' || moduleKey === 'request' || moduleKey === 'service' || moduleKey === 'asset' || moduleKey === 'mtr' || moduleKey === 'account' || moduleKey === 'my_company' || moduleKey === 'request_activity_log' || !!(mod && mod.groupBy));
+    const isSidebarModule = (moduleKey === 'employee' || moduleKey === 'employee_active' || moduleKey === 'payment' || moduleKey === 'expense' || moduleKey === 'invoice' || moduleKey === 'request' || moduleKey === 'service' || moduleKey === 'asset' || moduleKey === 'mtr' || moduleKey === 'account' || moduleKey === 'my_company' || moduleKey === 'request_activity_log' || !!(mod && mod.groupBy));
+    const financeListModules = new Set(['payment', 'expense', 'invoice', 'account']);
 
     const actionsHTML = `
       ${await buildActionButtons(moduleKey)}
@@ -3088,19 +3249,16 @@ async function renderTableView(moduleKey, page = 1, skipFetch = false) {
       ` : ''}
       ${isSidebarModule ? `<button class="btn table-filter-sidebar-toggle" id="table-filter-sidebar-toggle-${moduleKey}" type="button" aria-expanded="${!window.tableFilterSidebarHidden[moduleKey]}" onclick="toggleTableFilterSidebar('${moduleKey}')"><span class="material-symbols-rounded">filter_list</span><span class="table-filter-sidebar-toggle-label">${window.tableFilterSidebarHidden[moduleKey] ? 'Hiện filter' : 'Ẩn filter'}</span></button>` : ''}
       ${moduleKey === 'my_request' && dropdownFiltersHTML ? `<button class="btn btn-outline btn-sm table-filter-toggle" id="table-filter-toggle-${moduleKey}" type="button" aria-expanded="${window.tableFilterPanelOpen[moduleKey] ? 'true' : 'false'}" onclick="toggleTableFilterPanel('${moduleKey}')"><span class="material-symbols-rounded" style="font-size:16px;">filter_list</span><span class="filter-toggle-label">${window.tableFilterPanelOpen[moduleKey] ? 'Ẩn filter' : 'Hiện filter'}</span></button>` : ''}
-      ${isActionAllowed(moduleKey, 'add') ? `<button class="btn btn-custom-action" onclick="openAddModal('${moduleKey}')"><span class="material-symbols-rounded">add</span><span>${t('table.add', 'Add')}</span></button>` : ''}
+      ${!financeListModules.has(moduleKey) && isActionAllowed(moduleKey, 'add') ? `<button class="btn btn-custom-action" onclick="openAddModal('${moduleKey}')"><span class="material-symbols-rounded">add</span><span>${t('table.add', 'Add')}</span></button>` : ''}
       <button class="btn btn-outline btn-sm" onclick="exportToCSV('${moduleKey}')"><span class="material-symbols-rounded" style="font-size:14px;">upload</span> ${t('table.export', 'Export')}</button>
     `;
 
     const statusCardsHTML = buildTableStatusCards(moduleKey, data);
-
+    updateGlobalStatusCards(statusCardsHTML);
 
     if (isSidebarModule) {
       content.innerHTML = `
   <div class="view active" id="view-${moduleKey}" style="display:flex; flex-direction:column; height:100%; overflow:hidden; background:#FFFFFF; font-family:'Inter',sans-serif;">
-
-    <!-- KPI Status Cards (full width, at top) -->
-    ${statusCardsHTML ? `<div class="dv-status-cards-outer" style="flex-shrink:0; padding:16px 24px 8px 24px; border-bottom:1px solid #E5E7EB; background:#F8FAFC;">${statusCardsHTML}</div>` : ''}
 
     <!-- User Seat Banner (if employee module) -->
     ${seatWidgetHTML}
@@ -3157,7 +3315,6 @@ async function renderTableView(moduleKey, page = 1, skipFetch = false) {
 
       content.innerHTML = `
   <div class="view active" id="view-${moduleKey}" style="display:flex; flex-direction:column; gap:8px;">
-    ${statusCardsHTML}
     <div class="table-container" style="flex:1;">
       <div class="table-toolbar" style="display:flex; flex-direction:column; gap:12px; padding:10px 16px;">
          <div class="search-box" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; width:100%;">
@@ -3235,7 +3392,7 @@ window.changePage = function(moduleKey, page) {
   if (moduleStates[moduleKey]) moduleStates[moduleKey].scrollTop = 0;
   
   const dropdownFilters = activeDropdownFilters[moduleKey] || {};
-  const serverFilteredModules = ['employee', 'employee_active', 'payment', 'expense', 'request', 'service', 'asset', 'mtr', 'account', 'request_activity_log'];
+  const serverFilteredModules = ['employee', 'employee_active', 'payment', 'expense', 'invoice', 'request', 'service', 'asset', 'mtr', 'account', 'request_activity_log'];
   const isGlobalFetch = !serverFilteredModules.includes(moduleKey) && Object.keys(dropdownFilters).length > 0;
   
   if (isGlobalFetch && currentData && currentData.length > 50) {
@@ -3531,7 +3688,7 @@ function applyAllFilters(moduleKey) {
   const countEl = document.getElementById(`count-${moduleKey}`);
   if (!tbody) return;
 
-  const serverFilteredModules = ['employee', 'employee_active', 'payment', 'expense', 'request', 'service', 'asset', 'mtr', 'account', 'request_activity_log'];
+  const serverFilteredModules = ['employee', 'employee_active', 'payment', 'expense', 'invoice', 'request', 'service', 'asset', 'mtr', 'account', 'request_activity_log'];
   const mod = MODULES[moduleKey];
   const colFilters = activeColumnFilters[moduleKey] || {};
   const dropdownFilters = activeDropdownFilters[moduleKey] || {};
@@ -3599,7 +3756,7 @@ function applyAllFilters(moduleKey) {
                if (key === 'my_company' && !checkFilterMatch(filterVal, resolveCompanyForRecord(row))) { matchesDropdown = false; break; }
                if (key === 'fy' && !checkFilterMatch(filterVal, getFiscalYear(row.created_date))) { matchesDropdown = false; break; }
                if (key === 'expense_type' && !checkFilterMatch(filterVal, row.expense_type)) { matchesDropdown = false; break; }
-             } else if (['my_request', 'my_approval', 'my_task', 'request'].includes(moduleKey)) {
+             } else if (['my_request', 'my_approval', 'my_task', 'my_team', 'request'].includes(moduleKey)) {
                if (key === 'policy_name') {
                  const val = row.policy_name || resolveLookupValue(moduleKey, 'request_type', row.request_type) || 'N/A';
                  if (!checkFilterMatch(filterVal, val)) { matchesDropdown = false; break; }
@@ -3721,13 +3878,14 @@ function applyAllFilters(moduleKey) {
   }
   
   // 3. Faceted Search: Update Status Cards dynamically
+  const tempSummary = currentTableSummary;
+  if (isGlobalFetch) currentTableSummary = null; // force recalculation based on filteredData ONLY for client-side filtering
+  const newCardsHTML = buildTableStatusCards(moduleKey, filteredData);
+  if (isGlobalFetch) currentTableSummary = tempSummary;
+  
+  updateGlobalStatusCards(newCardsHTML);
   const cardsContainer = document.querySelector(`#view-${moduleKey} .dv-status-cards-outer`);
   if (cardsContainer) {
-     const tempSummary = currentTableSummary;
-     if (isGlobalFetch) currentTableSummary = null; // force recalculation based on filteredData ONLY for client-side filtering
-     const newCardsHTML = buildTableStatusCards(moduleKey, filteredData);
-     if (isGlobalFetch) currentTableSummary = tempSummary;
-     
      cardsContainer.innerHTML = newCardsHTML;
   }
 
@@ -3755,7 +3913,7 @@ function applyAllFilters(moduleKey) {
                   counts['my_company_' + resolveCompanyForRecord(row)] = (counts['my_company_' + resolveCompanyForRecord(row)] || 0) + 1;
                   counts['fy_' + getFiscalYear(row.created_date)] = (counts['fy_' + getFiscalYear(row.created_date)] || 0) + 1;
                   counts['expense_type_' + (row.expense_type || 'N/A')] = (counts['expense_type_' + (row.expense_type || 'N/A')] || 0) + 1;
-              } else if (['my_request', 'my_approval', 'my_task', 'request'].includes(moduleKey)) {
+              } else if (['my_request', 'my_approval', 'my_task', 'my_team', 'request'].includes(moduleKey)) {
                   const valPolicy = row.policy_name || resolveLookupValue(moduleKey, 'request_type', row.request_type) || 'N/A';
                   counts['policy_name_' + valPolicy] = (counts['policy_name_' + valPolicy] || 0) + 1;
                   const valStatus = (moduleKey === 'my_task') ? (row.process_status || 'N/A') : (row.sr_status || 'N/A');
@@ -3806,6 +3964,7 @@ async function openDetailView(moduleKey, pkVal) {
 }
 
 async function openDetailInternal(moduleKey, pkVal, force = false, silent = false, skipFetch = false) {
+  updateGlobalStatusCards('');
   const mod = MODULES[moduleKey];
   const content = document.getElementById('content');
   
@@ -3909,6 +4068,12 @@ async function openDetailInternal(moduleKey, pkVal, force = false, silent = fals
 
                const sumSpan = content.querySelector(`#child-sum-${ck}`);
                if (sumSpan) childSumHTMLs[ck] = sumSpan.innerHTML;
+
+               const sInput = content.querySelector(`#child-search-${ck}`);
+               if (sInput) {
+                 window.childSearchValues = window.childSearchValues || {};
+                 window.childSearchValues[ck] = sInput.value;
+               }
             });
           }
 
@@ -3925,6 +4090,11 @@ async function openDetailInternal(moduleKey, pkVal, force = false, silent = fals
                const sumSpan = content.querySelector(`#child-sum-${ck}`);
                if (sumSpan && childSumHTMLs[ck]) {
                   sumSpan.innerHTML = childSumHTMLs[ck];
+               }
+
+               const sInput = content.querySelector(`#child-search-${ck}`);
+               if (sInput && window.childSearchValues && window.childSearchValues[ck] !== undefined) {
+                  sInput.value = window.childSearchValues[ck];
                }
             });
           }
@@ -5587,15 +5757,35 @@ function buildDetailViewHTML(moduleKey, record) {
         // Correctly resolve parent foreign key for nested entities
         let foreignKey = ['my_request', 'my_approval', 'my_task', 'my_team', 'request'].includes(moduleKey) ? 'request' : moduleKey;
         if (childKey === 'ticket_comment') foreignKey = 'ticket';
-        const initialDataStr = encodeURI(JSON.stringify({ [foreignKey]: pkVal }));
+        let foreignVal = pkVal;
+        if (moduleKey === 'my_company' && childMod && childMod.fields) {
+          const compField = childMod.fields.find(f => f.optionsFrom === 'my_company' || f.key === 'my_company' || f.key === 'company_id' || f.key === 'company_entity');
+          if (compField) {
+            foreignKey = compField.key;
+            if (compField.optionValue && record && record[compField.optionValue] !== undefined && record[compField.optionValue] !== null) {
+              foreignVal = record[compField.optionValue];
+            }
+          }
+        }
+        const initialObj = { [foreignKey]: foreignVal };
+        if (moduleKey === 'my_company') {
+          initialObj._lock_company = true;
+        }
+        const initialDataStr = encodeURI(JSON.stringify(initialObj));
         const displayStyle = childKey === allChildren[0] ? 'flex' : 'none';
         
         html += `
           <div class="tab-pane" id="tab-pane-${childKey}" style="display:${displayStyle}; flex-direction:column; height:100%; width:100%; min-height:0;">
             ${!isComment ? `
-            <div style="padding: 0 0 12px 0; display:flex; justify-content:space-between; align-items:center; flex-shrink:0;">
-               <span id="child-sum-${childKey}" style="font-size:13px; color:#64748B; font-weight:400;"></span>
-               <div style="display:flex; gap:6px; align-items:center;">
+            <div style="padding: 0 0 12px 0; display:flex; justify-content:space-between; align-items:center; flex-shrink:0; gap:12px; flex-wrap:wrap;">
+               <div style="display:flex; align-items:center; gap:8px; flex:1; max-width:280px; min-width:180px;">
+                 <div style="position:relative; width:100%;">
+                   <span class="material-symbols-rounded" style="position:absolute; left:10px; top:50%; transform:translateY(-50%); font-size:16px; color:#94A3B8; pointer-events:none;">search</span>
+                   <input type="text" id="child-search-${childKey}" class="form-input" placeholder="${typeof t === 'function' ? t('table.search_placeholder', 'Search...') : 'Search...'}" oninput="filterChildTableSearch('${childKey}', '${moduleKey}', '${pkVal}', this.value)" style="padding: 6px 12px 6px 32px; width:100%; border-radius:6px; border:1px solid #E2E8F0; height:32px; font-size:12px; color:#1E293B; background:#FFF; box-sizing:border-box; outline:none;" />
+                 </div>
+               </div>
+               <div style="display:flex; gap:12px; align-items:center;">
+                 <span id="child-sum-${childKey}" style="font-size:13px; color:#64748B; font-weight:400;"></span>
                  ${isChildTableActionAllowed(childKey, 'add', moduleKey) ? `
                    <button style="background:#F97316; border:none; color:#fff; font-weight:600; font-size:12px; padding:6px 14px; border-radius:6px; cursor:pointer; display:inline-flex; align-items:center; gap:4px; transition:background 0.2s;" onmouseover="this.style.background='#EA580C'" onmouseout="this.style.background='#F97316'" onclick="openAddModal('${childKey}', JSON.parse(decodeURI('${initialDataStr}')))"><span class="material-symbols-rounded" style="font-size:15px;">add</span> Add</button>
                  ` : ''}
@@ -6036,7 +6226,24 @@ function renderChildCardHTML(childKey, row, displayName, pkVal, visibleCols, mod
   }
 }
 
-async function loadChildTable(childKey, parentKey, parentPkVal) {
+window.filterChildTableSearch = function(childKey, parentKey, parentPkVal, query) {
+  const hashModule = window.location.hash.replace('#', '').split('/')[0];
+  if (['my_request', 'my_approval', 'my_task', 'my_team'].includes(hashModule) && parentKey === 'request') {
+    parentKey = hashModule;
+  }
+  const cacheKey = `${parentKey}_${parentPkVal}_${childKey}`;
+  const allData = (window.childTableRawData && window.childTableRawData[cacheKey]) ? window.childTableRawData[cacheKey] : [];
+  const q = (query || '').toLowerCase().trim();
+  let filteredData = allData;
+  if (q) {
+    filteredData = allData.filter(row => {
+      return Object.values(row).some(val => val !== null && val !== undefined && String(val).toLowerCase().includes(q));
+    });
+  }
+  loadChildTable(childKey, parentKey, parentPkVal, filteredData);
+};
+
+async function loadChildTable(childKey, parentKey, parentPkVal, customData) {
   const hashModule = window.location.hash.replace('#', '').split('/')[0];
   if (['my_request', 'my_approval', 'my_task', 'my_team'].includes(hashModule) && parentKey === 'request') {
     parentKey = hashModule;
@@ -6456,68 +6663,79 @@ async function loadChildTable(childKey, parentKey, parentPkVal) {
     let empOpts = [];
     
     let lastRes = null;
-    if (parentKey === 'payment' && childKey === 'mtr' && (!fkVal || fkVal === 'null')) {
-      data = [];
-    } else if (childKey === 'opportunity_list' && parentPkVal === 'VIRTUAL_OPPORTUNITY') {
-      const res = await apiGet('/policies');
-      lastRes = res;
-      const allPol = res.data && Array.isArray(res.data) ? res.data : (Array.isArray(res) ? res : []);
-      data = allPol.filter(r => (r.policy_name || '').toUpperCase().startsWith('OPPORTUNITY') && String(r.policy_id) !== 'VIRTUAL_OPPORTUNITY');
-    } else if (childKey === 'comment' || childKey === 'ticket_comment') {
-      // Fetch comment data; use employee cache if warm (instant), else render immediately
-      // with email fallback and silently re-render names when employee data arrives
-      let queryCol = fkCol;
-      if (childKey === 'ticket_comment') queryCol = 'ticket';
-      const url = (queryCol && fkVal)
-        ? `${mod.endpoint}?${queryCol}=${fkVal}&slice=${normalizedParentKey}&summary=false&limit=1000`
-        : `${mod.endpoint}?slice=${normalizedParentKey}&summary=false&limit=1000`;
-      const res = await apiGet(url);
-      lastRes = res;
-      data = res.data && Array.isArray(res.data) ? res.data : (Array.isArray(res) ? res : []);
-      // Use cached employees immediately if available
+    const cacheKey = `${parentKey}_${parentPkVal}_${childKey}`;
+    if (customData && Array.isArray(customData)) {
+      data = customData;
       empOpts = selectCache['employee'] || [];
-      // Kick off employee fetch in background if not cached
-      if (!selectCache['employee']) {
-        getSelectOptions('employee').then(opts => {
-          empOpts = opts;
-          // Re-render comment names once employees arrive (if container still exists)
-          const cont = contentPane.querySelector(`#child-table-container-${childKey}`);
-          if (cont && opts.length > 0) {
-            loadChildTable(childKey, parentKey, parentPkVal);
-          }
-        }).catch(() => {});
-      }
     } else {
-      const url = (fkCol && fkVal)
-        ? `${mod.endpoint}?${fkCol}=${fkVal}&slice=${normalizedParentKey}&summary=false&limit=1000`
-        : `${mod.endpoint}?slice=${normalizedParentKey}&summary=false&limit=1000`;
-      const res = await apiGet(url);
-      lastRes = res;
-      data = res.data && Array.isArray(res.data) ? res.data : (Array.isArray(res) ? res : []);
+      if (parentKey === 'payment' && childKey === 'mtr' && (!fkVal || fkVal === 'null')) {
+        data = [];
+      } else if (childKey === 'opportunity_list' && parentPkVal === 'VIRTUAL_OPPORTUNITY') {
+        const res = await apiGet('/policies');
+        lastRes = res;
+        const allPol = res.data && Array.isArray(res.data) ? res.data : (Array.isArray(res) ? res : []);
+        data = allPol.filter(r => (r.policy_name || '').toUpperCase().startsWith('OPPORTUNITY') && String(r.policy_id) !== 'VIRTUAL_OPPORTUNITY');
+      } else if (childKey === 'comment' || childKey === 'ticket_comment') {
+        // Fetch comment data; use employee cache if warm (instant), else render immediately
+        // with email fallback and silently re-render names when employee data arrives
+        let queryCol = fkCol;
+        if (childKey === 'ticket_comment') queryCol = 'ticket';
+        const url = (queryCol && fkVal)
+          ? `${mod.endpoint}?${queryCol}=${fkVal}&slice=${normalizedParentKey}&summary=false&limit=1000`
+          : `${mod.endpoint}?slice=${normalizedParentKey}&summary=false&limit=1000`;
+        const res = await apiGet(url);
+        lastRes = res;
+        data = res.data && Array.isArray(res.data) ? res.data : (Array.isArray(res) ? res : []);
+        // Use cached employees immediately if available
+        empOpts = selectCache['employee'] || [];
+        // Kick off employee fetch in background if not cached
+        if (!selectCache['employee']) {
+          getSelectOptions('employee').then(opts => {
+            empOpts = opts;
+            // Re-render comment names once employees arrive (if container still exists)
+            const cont = contentPane.querySelector(`#child-table-container-${childKey}`);
+            if (cont && opts.length > 0) {
+              loadChildTable(childKey, parentKey, parentPkVal);
+            }
+          }).catch(() => {});
+        }
+      } else {
+        const url = (fkCol && fkVal)
+          ? `${mod.endpoint}?${fkCol}=${fkVal}&slice=${normalizedParentKey}&summary=false&limit=1000`
+          : `${mod.endpoint}?slice=${normalizedParentKey}&summary=false&limit=1000`;
+        const res = await apiGet(url);
+        lastRes = res;
+        data = res.data && Array.isArray(res.data) ? res.data : (Array.isArray(res) ? res : []);
+      }
+      window.childTableRawData = window.childTableRawData || {};
+      window.childTableRawData[cacheKey] = data;
     }
 
     // Fire-and-forget: start prefetching lookups but don't block rendering
     // Child tabs render immediately; lookups resolve in background
-    prefetchLookups(childKey, data).catch(e => console.warn('Prefetch warn:', e));
+    if (!customData) {
+      prefetchLookups(childKey, data).catch(e => console.warn('Prefetch warn:', e));
+    }
     
     // Update count in tab header button and sum span
-    const count = (lastRes && lastRes.meta && typeof lastRes.meta.total !== 'undefined') ? lastRes.meta.total : data.length;
-    const tabBtn = contentPane.querySelector(`#tab-btn-${childKey}`);
-    if (tabBtn) {
-      // For Detail View 2: update the dedicated count badge span
-      const countBadge = contentPane.querySelector(`#tab-count-${childKey}`);
-      if (countBadge) {
-        countBadge.textContent = count > 0 ? count : '';
-      } else {
-        const originalLabel = typeof t === 'function' ? t('module.' + childKey + '.title', mod.label) : mod.label;
-        tabBtn.innerHTML = `${originalLabel} <span style="font-size:10px;opacity:0.8;background:rgba(255,255,255,0.15);padding:1px 5px;border-radius:10px;margin-left:4px;">${count}</span>`;
+    const count = (lastRes && lastRes.meta && typeof lastRes.meta.total !== 'undefined' && !customData) ? lastRes.meta.total : data.length;
+    if (!customData) {
+      const tabBtn = contentPane.querySelector(`#tab-btn-${childKey}`);
+      if (tabBtn) {
+        // For Detail View 2: update the dedicated count badge span
+        const countBadge = contentPane.querySelector(`#tab-count-${childKey}`);
+        if (countBadge) {
+          countBadge.textContent = count > 0 ? count : '';
+        } else {
+          const originalLabel = typeof t === 'function' ? t('module.' + childKey + '.title', mod.label) : mod.label;
+          tabBtn.innerHTML = `${originalLabel} <span style="font-size:10px;opacity:0.8;background:rgba(255,255,255,0.15);padding:1px 5px;border-radius:10px;margin-left:4px;">${count}</span>`;
+        }
       }
     }
 
     const sumSpan = contentPane.querySelector(`#child-sum-${childKey}`);
     if (sumSpan) {
-      const modLabel = typeof t === 'function' ? t('module.' + childKey + '.title', mod.label) : mod.label;
-      sumSpan.innerHTML = `<span style="font-size:13px; color:#94A3B8; font-weight:400;">${modLabel} <span style="font-weight:600; color:#64748B;">(${count})</span></span>`;
+      sumSpan.innerHTML = '';
     }
 
     // Calculate sum for financial tables — always use base currency columns
@@ -6531,8 +6749,7 @@ async function loadChildTable(childKey, parentKey, parentPkVal) {
       if (sumCol && data.length > 0) {
         const total = data.reduce((acc, curr) => acc + (parseFloat(curr[sumCol]) || 0), 0);
         if (sumSpan) {
-          const modLabel = typeof t === 'function' ? t('module.' + childKey + '.title', mod.label) : mod.label;
-          sumSpan.innerHTML = `<span style="font-size:13px; color:#94A3B8; font-weight:400;">${modLabel} <span style="font-weight:600; color:#64748B;">(${count})</span> &nbsp;·&nbsp; Total: <span style="color:#111827; font-weight:700;">${formatNumber(total)}</span></span>`;
+          sumSpan.innerHTML = `<span style="font-size:13px; color:#64748B; font-weight:400;">Total: <span style="color:#111827; font-weight:700;">${formatNumber(total)}</span></span>`;
         }
       }
     }
@@ -6959,7 +7176,10 @@ async function loadChildTable(childKey, parentKey, parentPkVal) {
             }
         }
         const activeContainer = contentPane.querySelector(`#child-table-container-${childKey}`) || container;
-        if (activeContainer) activeContainer.innerHTML = html;
+        if (activeContainer) {
+          activeContainer.innerHTML = html;
+          applyChildTablePagination(activeContainer, childKey);
+        }
       }
   } catch (err) {
     const activeContainer = contentPane.querySelector(`#child-table-container-${childKey}`) || container;
@@ -7226,6 +7446,27 @@ async function openAddModal(moduleKey, initialData = null) {
 
   if (!initialData) initialData = {};
 
+  // Auto-inject and lock company field when adding child records under My Company
+  if (initialData._lock_company || (window.location.hash && window.location.hash.startsWith('#my_company/'))) {
+    initialData._lock_company = true;
+    if (mod && mod.fields) {
+      const compField = mod.fields.find(f => f.optionsFrom === 'my_company' || f.key === 'company_id' || f.key === 'my_company' || f.key === 'company_entity');
+      if (compField) {
+        let valToSet = initialData[compField.key] || initialData.my_company || initialData.company_id || initialData.company_entity;
+        if (compField.optionValue === 'company_shortname' && valToSet && !isNaN(valToSet)) {
+          const companies = selectCache['my_company'] || [];
+          const matched = companies.find(c => String(c.my_company_id) === String(valToSet));
+          if (matched && matched.company_shortname) {
+            valToSet = matched.company_shortname;
+          }
+        }
+        if (valToSet) {
+          initialData[compField.key] = valToSet;
+        }
+      }
+    }
+  }
+
   // Auto-inject my_company from the logged-in user's company when adding a child
   // expense under a Request - user should not have to pick this manually.
   if (moduleKey === 'expense') {
@@ -7404,6 +7645,10 @@ async function openEditModal(moduleKey, pkVal) {
     }
   }
 
+  if (window.location.hash && window.location.hash.startsWith('#my_company/')) {
+    if (record) record._lock_company = true;
+  }
+
   const body = await buildFormHTML(moduleKey, record);
   document.getElementById('form-modal-body').innerHTML = body;
   initializeSearchableDropdowns(document.getElementById('form-modal-body'));
@@ -7453,15 +7698,15 @@ async function renderFieldHTML(moduleKey, field, record) {
   const isFull = field.full || ['description', 'payment_description', 'address', 'full_name', 'company_fullname', 'process_type_description', 'bank_info', 'sow', 'comment'].includes(field.key);
   const fullClass = isFull ? ' full' : '';
   let disabledAttr = '';
-  const isProtected = (!record && field.createReadonly) || (record && field.editReadonly);
+  const isProtected = (!record && field.createReadonly) || (record && field.editReadonly) || (record && record._lock_company && (field.key === 'company_id' || field.key === 'my_company' || field.key === 'company_entity' || field.optionsFrom === 'my_company'));
   if (isProtected) {
     if (field.type === 'select' || field.type === 'multiselect' || field.type === 'schema_table') {
-      disabledAttr = 'disabled style="background:var(--bg-hover); opacity:0.8;"';
+      disabledAttr = 'disabled style="background:var(--bg-hover); opacity:0.8; pointer-events:none; cursor:not-allowed; background-image:none !important; padding-right:14px !important;"';
     } else if (field.type === 'segmented' || field.type === 'radio') {
       // segmented/radio handle disabled via data-disabled or disabled attr internally
       disabledAttr = '';
     } else {
-      disabledAttr = 'readonly style="background:var(--bg-hover); opacity:0.8;"';
+      disabledAttr = 'readonly style="background:var(--bg-hover); opacity:0.8; pointer-events:none; cursor:not-allowed;"';
     }
   }
 
@@ -7712,26 +7957,6 @@ async function renderFieldHTML(moduleKey, field, record) {
       }
     } else {
       opts = await getSelectOptions(sourceKey);
-    }
-    if (field.key === 'request_type' && field.optionsFrom === 'policy') {
-      opts = opts.filter(p => {
-        if (typeof authUser === 'object') {
-          const policyComp = p.company_id;
-          const policyDept = p.department_id;
-          if (!policyComp && !policyDept) return true;
-          if (policyComp && String(policyComp).trim()) {
-            if (!authUser.company_id || String(authUser.company_id).trim() !== String(policyComp).trim()) {
-              return false;
-            }
-          }
-          if (policyDept && String(policyDept).trim()) {
-            if (!authUser.department_id || String(authUser.department_id).trim() !== String(policyDept).trim()) {
-              return false;
-            }
-          }
-        }
-        return true;
-      });
     }
     const onChangeStr = field.onchange ? `onchange="${field.onchange}"` : '';
 
@@ -9322,10 +9547,13 @@ window.addEventListener('DOMContentLoaded', async () => {
   // Load i18n locale
   await loadLocale(currentLang);
 
-  // Fetch Setup Status
+  // Fetch Setup Status (with 6s timeout so slow DB doesn't block the whole app)
   if (localStorage.getItem('crc_token')) {
     try {
-      const setupStatus = await apiGet('/system-setup/status');
+      const setupStatus = await Promise.race([
+        apiGet('/system-setup/status'),
+        new Promise((_, reject) => setTimeout(() => reject(new Error('Setup status timeout')), 6000))
+      ]);
       window.setupCompleted = setupStatus.setupCompleted;
       window.setupTableCounts = setupStatus.tableCounts;
       window.isHelpdesk = false;
@@ -9340,8 +9568,11 @@ window.addEventListener('DOMContentLoaded', async () => {
     }
   }
 
-  // Apply menu permissions
-  await applyMenuPermissions();
+  // Apply menu permissions (with 6s timeout — permissions load in background if slow)
+  await Promise.race([
+    applyMenuPermissions(),
+    new Promise(resolve => setTimeout(resolve, 6000))
+  ]);
 
   // Adjust sidebar layout for helpdesk app
   adjustSidebarForHelpdesk();
@@ -9387,7 +9618,7 @@ window.addEventListener('DOMContentLoaded', async () => {
 
   // Background prefetch for instant lookups
   setTimeout(() => {
-    ['employee', 'request', 'my_company', 'department', 'policy', 'company', 'v_finance'].forEach(k => getSelectOptions(k).catch(()=>{}));
+    ['employee', 'request', 'my_company', 'department', 'policy', 'company', 'finance'].forEach(k => getSelectOptions(k).catch(()=>{}));
   }, 1500);
 
   // Start background auto-refresh
@@ -9397,9 +9628,30 @@ window.addEventListener('DOMContentLoaded', async () => {
 // ============================================================
 // IMPORT / EXPORT CSV 
 // ============================================================
-window.exportToCSV = function (moduleKey) {
+
+// Lazy-load SheetJS only when user actually exports/imports
+// (Prevents CDN from blocking initial page load)
+async function ensureXLSX() {
+  if (window.XLSX) return;
+  await new Promise((resolve, reject) => {
+    const script = document.createElement('script');
+    script.src = 'https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js';
+    script.onload = resolve;
+    script.onerror = () => reject(new Error('Failed to load SheetJS. Check your internet connection.'));
+    document.head.appendChild(script);
+  });
+}
+
+window.exportToCSV = async function (moduleKey) {
   if (!currentData || currentData.length === 0) {
     showToast('No data available to export.', 'warning');
+    return;
+  }
+
+  try {
+    await ensureXLSX();
+  } catch (e) {
+    showToast(e.message, 'error');
     return;
   }
 
@@ -9419,6 +9671,14 @@ window.importFromCSV = async function (event, moduleKey) {
 
   const mod = MODULES[moduleKey];
   showToast('Parsing file...', 'info');
+
+  try {
+    await ensureXLSX();
+  } catch (e) {
+    showToast(e.message, 'error');
+    event.target.value = '';
+    return;
+  }
 
   const reader = new FileReader();
   reader.onload = async (e) => {
@@ -10157,15 +10417,13 @@ function renderDashboardView(viewKey, data) {
 
   // Build status cards (no Total card)
   const statusCards = buildStatusCards(viewKey, data);
+  updateGlobalStatusCards(statusCards);
 
   // Build filter sidebar
   const filterSidebar = buildFilterSidebar(viewKey, data);
 
   content.innerHTML = `
     <div class="view active" id="view-${viewKey}" style="display: flex; flex-direction: column; height: 100%; overflow: hidden; background: #FFFFFF; font-family: 'Inter', sans-serif;">
-      <!-- Status Summary Cards (no Total) -->
-      ${statusCards ? `<div class="dv-status-cards-outer" style="flex-shrink:0; padding: 8px 24px; border-bottom: 1px solid #E5E7EB; background: #F8FAFC;">${statusCards}</div>` : ''}
-      
       <!-- Search Header (full width) -->
       <div class="dv-search-header" style="padding: 12px 24px; display: flex; gap: 12px; align-items: center; border-bottom: 1px solid #E5E7EB; background: #ffffff; flex-shrink:0; height: 72px;">
         <div style="position: relative; flex: 1; min-width: 200px; height: 48px;">
@@ -10501,7 +10759,9 @@ function buildRequestCards(viewKey, data) {
       policyName = 'Opportunity';
     }
     const desc = r.description || 'No description';
-    const createdDate = r.sr_submitted_date ? formatDateTime(r.sr_submitted_date) : (r.created_date ? formatDateTime(r.created_date) : 'N/A');
+    const createdDate = (viewKey === 'my_team') 
+      ? (r.created_date ? formatDateTime(r.created_date) : (r.sr_created_date ? formatDateTime(r.sr_created_date) : 'N/A'))
+      : (r.sr_submitted_date ? formatDateTime(r.sr_submitted_date) : (r.created_date ? formatDateTime(r.created_date) : 'N/A'));
     const requesterName = r._cache?.requesterName ? (r._cache.requesterName.length > 0 ? resolveEmployeeName(r.requester) : '') : resolveEmployeeName(r.requester);
     const processStatus = r.process_status || 'N/A';
     const srStatus = r.sr_status || 'Unknown';
@@ -10512,7 +10772,9 @@ function buildRequestCards(viewKey, data) {
     const userApprovalStatus = r._cache?.approvalStatus || getApprovalStatusForUser(r);
 
     if (isDashboard) {
-      const createdDateOnly = r.sr_submitted_date ? formatDateOnly(r.sr_submitted_date) : (r.created_date ? formatDateOnly(r.created_date) : 'N/A');
+      const createdDateOnly = (viewKey === 'my_team')
+        ? (r.created_date ? formatDateOnly(r.created_date) : (r.sr_created_date ? formatDateOnly(r.sr_created_date) : 'N/A'))
+        : (r.sr_submitted_date ? formatDateOnly(r.sr_submitted_date) : (r.created_date ? formatDateOnly(r.created_date) : 'N/A'));
 
       const getBadgeStyles = (status) => {
         const s = String(status || '').toLowerCase().trim();
@@ -10540,6 +10802,8 @@ function buildRequestCards(viewKey, data) {
           ${[1,2,3,4,5].map(i => `<span class="material-symbols-rounded" style="font-size:14px; color:${i <= ratingPt ? '#F59E0B' : '#D1D5DB'}">${i <= ratingPt ? 'star' : 'star_border'}</span>`).join('')}
         </div>
       `;
+      const showRatingCell = !['my_team', 'my_task', 'my_approval'].includes(viewKey);
+      const ratingCellHTML = showRatingCell ? `<td style="padding: 12px 16px; font-size: 13px; font-family: 'Inter', sans-serif; white-space: nowrap;">${ratingHTML}</td>` : '';
 
       const isDeleted = !!r.deleted_at;
       return `
@@ -10560,7 +10824,7 @@ function buildRequestCards(viewKey, data) {
           <td style="padding: 12px 16px; font-size: 13px; font-family: 'Inter', sans-serif; white-space: nowrap;">
             <span style="display:inline-flex; align-items:center; padding:4px 8px; border-radius:6px; font-size:12px; font-weight:500; ${getBadgeStyles(approvalDisplay)}">${escapeHTML(t_val(approvalDisplay))}</span>
           </td>
-          <td style="padding: 12px 16px; font-size: 13px; font-family: 'Inter', sans-serif; white-space: nowrap;">${ratingHTML}</td>
+          ${ratingCellHTML}
           <td style="padding: 12px 16px; font-size: 13px; font-weight: 400; color: #6B7280; font-family: 'Inter', sans-serif; white-space: nowrap;">${escapeHTML(createdDateOnly)}</td>
           <td style="padding: 12px 16px; text-align: center; white-space: nowrap;" onclick="event.stopPropagation();">
             <button class="btn-table-action" onclick="event.stopPropagation(); duplicateRecord('request', '${requestId}')" title="Duplicate" style="margin-right: 4px;">
@@ -10670,8 +10934,13 @@ function applyDashboardFilters(viewKey) {
 
   // Render cards
   if (['my_request', 'my_approval', 'my_task', 'my_team'].includes(viewKey)) {
+    const showRatingHeader = !['my_team', 'my_task', 'my_approval'].includes(viewKey);
+    const colspanVal = showRatingHeader ? 8 : 7;
+    const ratingHeaderHTML = showRatingHeader ? `<th style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: left; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">${typeof t === 'function' ? t('col.rating', 'Rating') : 'Rating'}</th>` : '';
+    const dateHeaderLabel = ['my_task', 'my_approval'].includes(viewKey) ? (typeof t === 'function' ? t('col.submit_date', 'Submit Date') : 'Submit Date') : (typeof t === 'function' ? t('col.created_date', 'Created Date') : 'Created Date');
+
     if (paginatedData.length === 0) {
-      container.innerHTML = `<table class="dv-table-container" style="width: 100%; border-collapse: collapse; background: #ffffff; font-family: 'Inter', sans-serif;"><tbody><tr><td colspan="8" style="padding:40px; text-align:center; color:var(--text-muted);"><div class="empty-state"><div class="empty-icon material-symbols-rounded">inbox</div><div class="empty-title">No requests found</div></div></td></tr></tbody></table>`;
+      container.innerHTML = `<table class="dv-table-container" style="width: 100%; border-collapse: collapse; background: #ffffff; font-family: 'Inter', sans-serif;"><tbody><tr><td colspan="${colspanVal}" style="padding:40px; text-align:center; color:var(--text-muted);"><div class="empty-state"><div class="empty-icon material-symbols-rounded">inbox</div><div class="empty-title">No requests found</div></div></td></tr></tbody></table>`;
     } else {
       container.innerHTML = `
         <table class="dv-table-container" style="width: 100%; border-collapse: collapse; background: #ffffff; font-family: 'Inter', sans-serif;">
@@ -10682,8 +10951,8 @@ function applyDashboardFilters(viewKey) {
               <th style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: left; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">Requester</th>
               <th style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: left; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">Process Status</th>
               <th style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: left; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">SR Status</th>
-              <th style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: left; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">Rating</th>
-              <th style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: left; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">Created Date</th>
+              ${ratingHeaderHTML}
+              <th style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: left; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">${dateHeaderLabel}</th>
               <th style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: center; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">Actions</th>
             </tr>
           </thead>
@@ -10701,6 +10970,7 @@ function applyDashboardFilters(viewKey) {
 
   // Update Status Cards dynamically based on filtered data
   const statusCardsHTML = buildStatusCards(viewKey, filteredData);
+  updateGlobalStatusCards(statusCardsHTML);
   const statusContainer = document.querySelector(`#view-${viewKey} .dv-status-cards-outer`);
   if (statusContainer) {
     statusContainer.innerHTML = statusCardsHTML;
@@ -11078,7 +11348,8 @@ window.loadSetupView = async function() {
   const actionsEl = document.getElementById('topbar-actions-custom');
   if (actionsEl) actionsEl.innerHTML = '';
 
-  // Hide tabs bar
+  // Hide tabs bar & status cards
+  updateGlobalStatusCards('');
   const tabsBar = document.getElementById('tabs-bar');
   if (tabsBar) tabsBar.style.display = 'none';
 
@@ -11631,12 +11902,21 @@ window.initializeSearchableDropdowns = function(container = document) {
       input.className = 'form-input searchable-dropdown-input';
       input.autocomplete = 'off';
       input.placeholder = select.options[0]?.textContent || t('form.search_placeholder', 'Type to search...');
-      if (select.disabled) input.disabled = true;
+      const isSelectDisabled = () => select.disabled || select.readOnly || select.hasAttribute('disabled') || select.hasAttribute('readonly');
+      if (isSelectDisabled()) {
+        input.disabled = true;
+        input.style.cursor = 'not-allowed';
+        input.style.background = 'var(--bg-hover)';
+        input.style.opacity = '0.8';
+      }
 
       // Arrow icon
       const arrow = document.createElement('span');
       arrow.className = 'material-symbols-rounded searchable-dropdown-arrow';
       arrow.textContent = 'arrow_drop_down';
+      if (isSelectDisabled()) {
+        arrow.style.display = 'none';
+      }
 
       // Result list
       const list = document.createElement('div');
@@ -11646,6 +11926,7 @@ window.initializeSearchableDropdowns = function(container = document) {
       // Toggle list on arrow click
       arrow.addEventListener('click', (e) => {
         e.stopPropagation();
+        if (isSelectDisabled() || input.disabled || input.readOnly) return;
         if (list.style.display === 'block') {
           list.style.display = 'none';
         } else {
@@ -11727,15 +12008,18 @@ window.initializeSearchableDropdowns = function(container = document) {
         renderSuggestions('');
       };
       input.addEventListener('focus', () => {
+        if (isSelectDisabled() || input.disabled || input.readOnly) return;
         input.select();
         showAllOptions();
       });
       input.addEventListener('click', () => {
+        if (isSelectDisabled() || input.disabled || input.readOnly) return;
         showAllOptions();
       });
 
       // Filter while typing; show all when cleared
       input.addEventListener('input', () => {
+        if (isSelectDisabled() || input.disabled || input.readOnly) return;
         const val = input.value.trim();
         list.style.display = 'block';
         renderSuggestions(val);
@@ -11743,6 +12027,7 @@ window.initializeSearchableDropdowns = function(container = document) {
 
       // Keyboard navigation: Arrow / Enter / Escape
       input.addEventListener('keydown', (e) => {
+        if (isSelectDisabled() || input.disabled || input.readOnly) return;
         const items = list.querySelectorAll('.searchable-dropdown-item');
         if (list.style.display === 'none') {
           if (e.key === 'ArrowDown') {
@@ -11936,7 +12221,7 @@ window.handleRequestCompanyChange = async function() {
     const compObj = companies.find(c => c.company_shortname === selectedCompany);
     const companyId = compObj ? String(compObj.my_company_id) : null;
     
-    const filteredPolicies = policies.filter(p => !companyId || String(p.company_id) === companyId);
+    const filteredPolicies = policies;
     const currentVal = typeEl.value;
     
     typeEl.innerHTML = '<option value="">-- Select --</option>' + 
@@ -12050,4 +12335,5 @@ window.releaseTenantUserSeat = async function(email) {
     showToast(err.message, 'error');
   }
 };
+
 
