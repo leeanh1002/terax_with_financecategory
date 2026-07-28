@@ -1271,6 +1271,9 @@ function updatePaneMeta(title, hashOverride) {
   if (content) {
     if (title) content.dataset.title = title.replace(/<[^>]*>?/gm, ''); // Strip HTML if any
     content.dataset.hash = hashOverride || window.location.hash.substring(1);
+    if (content.dataset.statusCardsHTML !== undefined) {
+      updateGlobalStatusCards(content.dataset.statusCardsHTML);
+    }
   }
   const topbarTitle = document.getElementById('topbar-title');
   if (topbarTitle && content && content.dataset.title) {
@@ -1686,6 +1689,22 @@ function applyChildTablePagination(container, childKey, tabPane = null) {
 
   renderPage(1);
 }
+
+window.updateGlobalStatusCards = function(html) {
+  const globalContainer = document.getElementById('global-status-cards-container');
+  if (!globalContainer) return;
+  const content = document.getElementById('content');
+  if (content && html !== undefined) {
+    content.dataset.statusCardsHTML = html;
+  }
+  if (html && html.trim()) {
+    globalContainer.innerHTML = `<div class="dv-status-cards-outer" style="flex-shrink:0; padding:12px 24px 8px 24px;">${html}</div>`;
+    globalContainer.style.display = 'block';
+  } else {
+    globalContainer.innerHTML = '';
+    globalContainer.style.display = 'none';
+  }
+};
 
 function buildTableStatusCards(moduleKey, data) {
   // Employee dashboard: show headcount by company. The signed-in user's
@@ -3235,14 +3254,11 @@ async function renderTableView(moduleKey, page = 1, skipFetch = false) {
     `;
 
     const statusCardsHTML = buildTableStatusCards(moduleKey, data);
-
+    updateGlobalStatusCards(statusCardsHTML);
 
     if (isSidebarModule) {
       content.innerHTML = `
   <div class="view active" id="view-${moduleKey}" style="display:flex; flex-direction:column; height:100%; overflow:hidden; background:#FFFFFF; font-family:'Inter',sans-serif;">
-
-    <!-- KPI Status Cards (full width, at top) -->
-    ${statusCardsHTML ? `<div class="dv-status-cards-outer" style="flex-shrink:0; padding:16px 24px 8px 24px; border-bottom:1px solid #E5E7EB; background:#F8FAFC;">${statusCardsHTML}</div>` : ''}
 
     <!-- User Seat Banner (if employee module) -->
     ${seatWidgetHTML}
@@ -3299,7 +3315,6 @@ async function renderTableView(moduleKey, page = 1, skipFetch = false) {
 
       content.innerHTML = `
   <div class="view active" id="view-${moduleKey}" style="display:flex; flex-direction:column; gap:8px;">
-    ${statusCardsHTML}
     <div class="table-container" style="flex:1;">
       <div class="table-toolbar" style="display:flex; flex-direction:column; gap:12px; padding:10px 16px;">
          <div class="search-box" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; width:100%;">
@@ -3863,13 +3878,14 @@ function applyAllFilters(moduleKey) {
   }
   
   // 3. Faceted Search: Update Status Cards dynamically
+  const tempSummary = currentTableSummary;
+  if (isGlobalFetch) currentTableSummary = null; // force recalculation based on filteredData ONLY for client-side filtering
+  const newCardsHTML = buildTableStatusCards(moduleKey, filteredData);
+  if (isGlobalFetch) currentTableSummary = tempSummary;
+  
+  updateGlobalStatusCards(newCardsHTML);
   const cardsContainer = document.querySelector(`#view-${moduleKey} .dv-status-cards-outer`);
   if (cardsContainer) {
-     const tempSummary = currentTableSummary;
-     if (isGlobalFetch) currentTableSummary = null; // force recalculation based on filteredData ONLY for client-side filtering
-     const newCardsHTML = buildTableStatusCards(moduleKey, filteredData);
-     if (isGlobalFetch) currentTableSummary = tempSummary;
-     
      cardsContainer.innerHTML = newCardsHTML;
   }
 
@@ -3948,6 +3964,7 @@ async function openDetailView(moduleKey, pkVal) {
 }
 
 async function openDetailInternal(moduleKey, pkVal, force = false, silent = false, skipFetch = false) {
+  updateGlobalStatusCards('');
   const mod = MODULES[moduleKey];
   const content = document.getElementById('content');
   
@@ -10337,15 +10354,13 @@ function renderDashboardView(viewKey, data) {
 
   // Build status cards (no Total card)
   const statusCards = buildStatusCards(viewKey, data);
+  updateGlobalStatusCards(statusCards);
 
   // Build filter sidebar
   const filterSidebar = buildFilterSidebar(viewKey, data);
 
   content.innerHTML = `
     <div class="view active" id="view-${viewKey}" style="display: flex; flex-direction: column; height: 100%; overflow: hidden; background: #FFFFFF; font-family: 'Inter', sans-serif;">
-      <!-- Status Summary Cards (no Total) -->
-      ${statusCards ? `<div class="dv-status-cards-outer" style="flex-shrink:0; padding: 8px 24px; border-bottom: 1px solid #E5E7EB; background: #F8FAFC;">${statusCards}</div>` : ''}
-      
       <!-- Search Header (full width) -->
       <div class="dv-search-header" style="padding: 12px 24px; display: flex; gap: 12px; align-items: center; border-bottom: 1px solid #E5E7EB; background: #ffffff; flex-shrink:0; height: 72px;">
         <div style="position: relative; flex: 1; min-width: 200px; height: 48px;">
@@ -10881,6 +10896,7 @@ function applyDashboardFilters(viewKey) {
 
   // Update Status Cards dynamically based on filtered data
   const statusCardsHTML = buildStatusCards(viewKey, filteredData);
+  updateGlobalStatusCards(statusCardsHTML);
   const statusContainer = document.querySelector(`#view-${viewKey} .dv-status-cards-outer`);
   if (statusContainer) {
     statusContainer.innerHTML = statusCardsHTML;
@@ -11258,7 +11274,8 @@ window.loadSetupView = async function() {
   const actionsEl = document.getElementById('topbar-actions-custom');
   if (actionsEl) actionsEl.innerHTML = '';
 
-  // Hide tabs bar
+  // Hide tabs bar & status cards
+  updateGlobalStatusCards('');
   const tabsBar = document.getElementById('tabs-bar');
   if (tabsBar) tabsBar.style.display = 'none';
 
