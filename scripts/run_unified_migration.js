@@ -1,4 +1,5 @@
 const fs = require('fs');
+const path = require('path');
 const { Client } = require('/app/node_modules/pg');
 
 const PASSWORD_ENCODED = 'TeraX123!%40%23';
@@ -15,7 +16,9 @@ const TARGETS = [
   })
 ];
 
-const sql = fs.readFileSync('/tmp/migration.sql', 'utf8');
+const sql1 = fs.readFileSync(path.join(__dirname, '../migrations/2026-07-28_migrate_identity_to_employee_id_fixed.sql'), 'utf8');
+const sql2 = fs.readFileSync(path.join(__dirname, '../migrations/2026-07-28_patch_department_manager.sql'), 'utf8');
+const sql = sql1 + '\n' + sql2;
 
 async function run() {
   console.log('🏁 Starting DB migration...');
