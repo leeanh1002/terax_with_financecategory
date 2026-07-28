@@ -205,10 +205,21 @@ router.get('/:viewType', async (req, res) => {
   const user = req.user;
   if (!user || (!user.email && !user.employee_id)) return res.status(401).json({ error: 'Unauthorized' });
 
-  const empId = user.employee_id;
+  let empId = user.employee_id;
   const isSuperAdmin = user.role && user.role.toUpperCase() === 'SUPER ADMIN';
 
   try {
+    if (!empId && user.email) {
+      const resDb = await pool.query('SELECT employee_id FROM employee WHERE email = $1', [user.email]);
+      if (resDb.rows.length > 0) {
+        empId = resDb.rows[0].employee_id;
+      }
+    }
+    
+    if (!empId) {
+      return res.json({ data: [] }); // return empty if still no empId
+    }
+
     let query = '';
     let values = [];
 
@@ -254,7 +265,7 @@ router.get('/:viewType', async (req, res) => {
         LEFT JOIN employee e ON r.requester = e.employee_id
         LEFT JOIN my_company mc ON e.company_id = mc.my_company_id
         LEFT JOIN policy_and_program p ON r.request_type = p.policy_id::text
-        WHERE $1 = ANY(r.sr_owner)
+        WHERE $1 = ANY(r.sr_owner) OR LOWER($1) = ANY(r.sr_owner) OR UPPER($1) = ANY(r.sr_owner)
           ${isSuperAdmin ? '' : 'AND r.deleted_at IS NULL'}
         ORDER BY r.created_date DESC NULLS LAST
         LIMIT 1000
