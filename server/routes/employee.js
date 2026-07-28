@@ -148,7 +148,7 @@ router.get('/', async (req, res) => {
         FROM EMPLOYEE e
         LEFT JOIN DEPARTMENT d ON e.department_id = d.department_id
         LEFT JOIN MY_COMPANY mc ON e.company_id = mc.my_company_id
-        LEFT JOIN EMPLOYEE m ON (e.direct_manager = m.employee_id OR e.direct_manager = m.email)
+        LEFT JOIN EMPLOYEE m ON e.direct_manager = m.employee_id
         ${whereString}
         ORDER BY e.full_name
         LIMIT $${paramIndex} OFFSET $${paramIndex + 1}
