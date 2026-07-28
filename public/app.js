@@ -2173,7 +2173,7 @@ function buildDropdownFiltersHTML(moduleKey) {
     }
     filterGroups.push({ key: 'my_company', label: 'Company', values: companyCounts });
 
-  } else if (['my_request', 'my_approval', 'my_task', 'request'].includes(moduleKey)) {
+  } else if (['my_request', 'my_approval', 'my_task', 'my_team', 'request'].includes(moduleKey)) {
     const statusCounts = {};
     
     if (originalFacetedSummary[moduleKey] && originalFacetedSummary[moduleKey].sr_status) {
@@ -3599,7 +3599,7 @@ function applyAllFilters(moduleKey) {
                if (key === 'my_company' && !checkFilterMatch(filterVal, resolveCompanyForRecord(row))) { matchesDropdown = false; break; }
                if (key === 'fy' && !checkFilterMatch(filterVal, getFiscalYear(row.created_date))) { matchesDropdown = false; break; }
                if (key === 'expense_type' && !checkFilterMatch(filterVal, row.expense_type)) { matchesDropdown = false; break; }
-             } else if (['my_request', 'my_approval', 'my_task', 'request'].includes(moduleKey)) {
+             } else if (['my_request', 'my_approval', 'my_task', 'my_team', 'request'].includes(moduleKey)) {
                if (key === 'policy_name') {
                  const val = row.policy_name || resolveLookupValue(moduleKey, 'request_type', row.request_type) || 'N/A';
                  if (!checkFilterMatch(filterVal, val)) { matchesDropdown = false; break; }
@@ -3755,7 +3755,7 @@ function applyAllFilters(moduleKey) {
                   counts['my_company_' + resolveCompanyForRecord(row)] = (counts['my_company_' + resolveCompanyForRecord(row)] || 0) + 1;
                   counts['fy_' + getFiscalYear(row.created_date)] = (counts['fy_' + getFiscalYear(row.created_date)] || 0) + 1;
                   counts['expense_type_' + (row.expense_type || 'N/A')] = (counts['expense_type_' + (row.expense_type || 'N/A')] || 0) + 1;
-              } else if (['my_request', 'my_approval', 'my_task', 'request'].includes(moduleKey)) {
+              } else if (['my_request', 'my_approval', 'my_task', 'my_team', 'request'].includes(moduleKey)) {
                   const valPolicy = row.policy_name || resolveLookupValue(moduleKey, 'request_type', row.request_type) || 'N/A';
                   counts['policy_name_' + valPolicy] = (counts['policy_name_' + valPolicy] || 0) + 1;
                   const valStatus = (moduleKey === 'my_task') ? (row.process_status || 'N/A') : (row.sr_status || 'N/A');
@@ -3909,6 +3909,12 @@ async function openDetailInternal(moduleKey, pkVal, force = false, silent = fals
 
                const sumSpan = content.querySelector(`#child-sum-${ck}`);
                if (sumSpan) childSumHTMLs[ck] = sumSpan.innerHTML;
+
+               const sInput = content.querySelector(`#child-search-${ck}`);
+               if (sInput) {
+                 window.childSearchValues = window.childSearchValues || {};
+                 window.childSearchValues[ck] = sInput.value;
+               }
             });
           }
 
@@ -3925,6 +3931,11 @@ async function openDetailInternal(moduleKey, pkVal, force = false, silent = fals
                const sumSpan = content.querySelector(`#child-sum-${ck}`);
                if (sumSpan && childSumHTMLs[ck]) {
                   sumSpan.innerHTML = childSumHTMLs[ck];
+               }
+
+               const sInput = content.querySelector(`#child-search-${ck}`);
+               if (sInput && window.childSearchValues && window.childSearchValues[ck] !== undefined) {
+                  sInput.value = window.childSearchValues[ck];
                }
             });
           }
@@ -5587,15 +5598,35 @@ function buildDetailViewHTML(moduleKey, record) {
         // Correctly resolve parent foreign key for nested entities
         let foreignKey = ['my_request', 'my_approval', 'my_task', 'my_team', 'request'].includes(moduleKey) ? 'request' : moduleKey;
         if (childKey === 'ticket_comment') foreignKey = 'ticket';
-        const initialDataStr = encodeURI(JSON.stringify({ [foreignKey]: pkVal }));
+        let foreignVal = pkVal;
+        if (moduleKey === 'my_company' && childMod && childMod.fields) {
+          const compField = childMod.fields.find(f => f.optionsFrom === 'my_company' || f.key === 'my_company' || f.key === 'company_id' || f.key === 'company_entity');
+          if (compField) {
+            foreignKey = compField.key;
+            if (compField.optionValue && record && record[compField.optionValue] !== undefined && record[compField.optionValue] !== null) {
+              foreignVal = record[compField.optionValue];
+            }
+          }
+        }
+        const initialObj = { [foreignKey]: foreignVal };
+        if (moduleKey === 'my_company') {
+          initialObj._lock_company = true;
+        }
+        const initialDataStr = encodeURI(JSON.stringify(initialObj));
         const displayStyle = childKey === allChildren[0] ? 'flex' : 'none';
         
         html += `
           <div class="tab-pane" id="tab-pane-${childKey}" style="display:${displayStyle}; flex-direction:column; height:100%; width:100%; min-height:0;">
             ${!isComment ? `
-            <div style="padding: 0 0 12px 0; display:flex; justify-content:space-between; align-items:center; flex-shrink:0;">
-               <span id="child-sum-${childKey}" style="font-size:13px; color:#64748B; font-weight:400;"></span>
-               <div style="display:flex; gap:6px; align-items:center;">
+            <div style="padding: 0 0 12px 0; display:flex; justify-content:space-between; align-items:center; flex-shrink:0; gap:12px; flex-wrap:wrap;">
+               <div style="display:flex; align-items:center; gap:8px; flex:1; max-width:280px; min-width:180px;">
+                 <div style="position:relative; width:100%;">
+                   <span class="material-symbols-rounded" style="position:absolute; left:10px; top:50%; transform:translateY(-50%); font-size:16px; color:#94A3B8; pointer-events:none;">search</span>
+                   <input type="text" id="child-search-${childKey}" class="form-input" placeholder="${typeof t === 'function' ? t('table.search_placeholder', 'Search...') : 'Search...'}" oninput="filterChildTableSearch('${childKey}', '${moduleKey}', '${pkVal}', this.value)" style="padding: 6px 12px 6px 32px; width:100%; border-radius:6px; border:1px solid #E2E8F0; height:32px; font-size:12px; color:#1E293B; background:#FFF; box-sizing:border-box; outline:none;" />
+                 </div>
+               </div>
+               <div style="display:flex; gap:12px; align-items:center;">
+                 <span id="child-sum-${childKey}" style="font-size:13px; color:#64748B; font-weight:400;"></span>
                  ${isChildTableActionAllowed(childKey, 'add', moduleKey) ? `
                    <button style="background:#F97316; border:none; color:#fff; font-weight:600; font-size:12px; padding:6px 14px; border-radius:6px; cursor:pointer; display:inline-flex; align-items:center; gap:4px; transition:background 0.2s;" onmouseover="this.style.background='#EA580C'" onmouseout="this.style.background='#F97316'" onclick="openAddModal('${childKey}', JSON.parse(decodeURI('${initialDataStr}')))"><span class="material-symbols-rounded" style="font-size:15px;">add</span> Add</button>
                  ` : ''}
@@ -6036,7 +6067,24 @@ function renderChildCardHTML(childKey, row, displayName, pkVal, visibleCols, mod
   }
 }
 
-async function loadChildTable(childKey, parentKey, parentPkVal) {
+window.filterChildTableSearch = function(childKey, parentKey, parentPkVal, query) {
+  const hashModule = window.location.hash.replace('#', '').split('/')[0];
+  if (['my_request', 'my_approval', 'my_task', 'my_team'].includes(hashModule) && parentKey === 'request') {
+    parentKey = hashModule;
+  }
+  const cacheKey = `${parentKey}_${parentPkVal}_${childKey}`;
+  const allData = (window.childTableRawData && window.childTableRawData[cacheKey]) ? window.childTableRawData[cacheKey] : [];
+  const q = (query || '').toLowerCase().trim();
+  let filteredData = allData;
+  if (q) {
+    filteredData = allData.filter(row => {
+      return Object.values(row).some(val => val !== null && val !== undefined && String(val).toLowerCase().includes(q));
+    });
+  }
+  loadChildTable(childKey, parentKey, parentPkVal, filteredData);
+};
+
+async function loadChildTable(childKey, parentKey, parentPkVal, customData) {
   const hashModule = window.location.hash.replace('#', '').split('/')[0];
   if (['my_request', 'my_approval', 'my_task', 'my_team'].includes(hashModule) && parentKey === 'request') {
     parentKey = hashModule;
@@ -6456,68 +6504,79 @@ async function loadChildTable(childKey, parentKey, parentPkVal) {
     let empOpts = [];
     
     let lastRes = null;
-    if (parentKey === 'payment' && childKey === 'mtr' && (!fkVal || fkVal === 'null')) {
-      data = [];
-    } else if (childKey === 'opportunity_list' && parentPkVal === 'VIRTUAL_OPPORTUNITY') {
-      const res = await apiGet('/policies');
-      lastRes = res;
-      const allPol = res.data && Array.isArray(res.data) ? res.data : (Array.isArray(res) ? res : []);
-      data = allPol.filter(r => (r.policy_name || '').toUpperCase().startsWith('OPPORTUNITY') && String(r.policy_id) !== 'VIRTUAL_OPPORTUNITY');
-    } else if (childKey === 'comment' || childKey === 'ticket_comment') {
-      // Fetch comment data; use employee cache if warm (instant), else render immediately
-      // with email fallback and silently re-render names when employee data arrives
-      let queryCol = fkCol;
-      if (childKey === 'ticket_comment') queryCol = 'ticket';
-      const url = (queryCol && fkVal)
-        ? `${mod.endpoint}?${queryCol}=${fkVal}&slice=${normalizedParentKey}&summary=false&limit=1000`
-        : `${mod.endpoint}?slice=${normalizedParentKey}&summary=false&limit=1000`;
-      const res = await apiGet(url);
-      lastRes = res;
-      data = res.data && Array.isArray(res.data) ? res.data : (Array.isArray(res) ? res : []);
-      // Use cached employees immediately if available
+    const cacheKey = `${parentKey}_${parentPkVal}_${childKey}`;
+    if (customData && Array.isArray(customData)) {
+      data = customData;
       empOpts = selectCache['employee'] || [];
-      // Kick off employee fetch in background if not cached
-      if (!selectCache['employee']) {
-        getSelectOptions('employee').then(opts => {
-          empOpts = opts;
-          // Re-render comment names once employees arrive (if container still exists)
-          const cont = contentPane.querySelector(`#child-table-container-${childKey}`);
-          if (cont && opts.length > 0) {
-            loadChildTable(childKey, parentKey, parentPkVal);
-          }
-        }).catch(() => {});
-      }
     } else {
-      const url = (fkCol && fkVal)
-        ? `${mod.endpoint}?${fkCol}=${fkVal}&slice=${normalizedParentKey}&summary=false&limit=1000`
-        : `${mod.endpoint}?slice=${normalizedParentKey}&summary=false&limit=1000`;
-      const res = await apiGet(url);
-      lastRes = res;
-      data = res.data && Array.isArray(res.data) ? res.data : (Array.isArray(res) ? res : []);
+      if (parentKey === 'payment' && childKey === 'mtr' && (!fkVal || fkVal === 'null')) {
+        data = [];
+      } else if (childKey === 'opportunity_list' && parentPkVal === 'VIRTUAL_OPPORTUNITY') {
+        const res = await apiGet('/policies');
+        lastRes = res;
+        const allPol = res.data && Array.isArray(res.data) ? res.data : (Array.isArray(res) ? res : []);
+        data = allPol.filter(r => (r.policy_name || '').toUpperCase().startsWith('OPPORTUNITY') && String(r.policy_id) !== 'VIRTUAL_OPPORTUNITY');
+      } else if (childKey === 'comment' || childKey === 'ticket_comment') {
+        // Fetch comment data; use employee cache if warm (instant), else render immediately
+        // with email fallback and silently re-render names when employee data arrives
+        let queryCol = fkCol;
+        if (childKey === 'ticket_comment') queryCol = 'ticket';
+        const url = (queryCol && fkVal)
+          ? `${mod.endpoint}?${queryCol}=${fkVal}&slice=${normalizedParentKey}&summary=false&limit=1000`
+          : `${mod.endpoint}?slice=${normalizedParentKey}&summary=false&limit=1000`;
+        const res = await apiGet(url);
+        lastRes = res;
+        data = res.data && Array.isArray(res.data) ? res.data : (Array.isArray(res) ? res : []);
+        // Use cached employees immediately if available
+        empOpts = selectCache['employee'] || [];
+        // Kick off employee fetch in background if not cached
+        if (!selectCache['employee']) {
+          getSelectOptions('employee').then(opts => {
+            empOpts = opts;
+            // Re-render comment names once employees arrive (if container still exists)
+            const cont = contentPane.querySelector(`#child-table-container-${childKey}`);
+            if (cont && opts.length > 0) {
+              loadChildTable(childKey, parentKey, parentPkVal);
+            }
+          }).catch(() => {});
+        }
+      } else {
+        const url = (fkCol && fkVal)
+          ? `${mod.endpoint}?${fkCol}=${fkVal}&slice=${normalizedParentKey}&summary=false&limit=1000`
+          : `${mod.endpoint}?slice=${normalizedParentKey}&summary=false&limit=1000`;
+        const res = await apiGet(url);
+        lastRes = res;
+        data = res.data && Array.isArray(res.data) ? res.data : (Array.isArray(res) ? res : []);
+      }
+      window.childTableRawData = window.childTableRawData || {};
+      window.childTableRawData[cacheKey] = data;
     }
 
     // Fire-and-forget: start prefetching lookups but don't block rendering
     // Child tabs render immediately; lookups resolve in background
-    prefetchLookups(childKey, data).catch(e => console.warn('Prefetch warn:', e));
+    if (!customData) {
+      prefetchLookups(childKey, data).catch(e => console.warn('Prefetch warn:', e));
+    }
     
     // Update count in tab header button and sum span
-    const count = (lastRes && lastRes.meta && typeof lastRes.meta.total !== 'undefined') ? lastRes.meta.total : data.length;
-    const tabBtn = contentPane.querySelector(`#tab-btn-${childKey}`);
-    if (tabBtn) {
-      // For Detail View 2: update the dedicated count badge span
-      const countBadge = contentPane.querySelector(`#tab-count-${childKey}`);
-      if (countBadge) {
-        countBadge.textContent = count > 0 ? count : '';
-      } else {
-        const originalLabel = typeof t === 'function' ? t('module.' + childKey + '.title', mod.label) : mod.label;
-        tabBtn.innerHTML = `${originalLabel} <span style="font-size:10px;opacity:0.8;background:rgba(255,255,255,0.15);padding:1px 5px;border-radius:10px;margin-left:4px;">${count}</span>`;
+    const count = (lastRes && lastRes.meta && typeof lastRes.meta.total !== 'undefined' && !customData) ? lastRes.meta.total : data.length;
+    if (!customData) {
+      const tabBtn = contentPane.querySelector(`#tab-btn-${childKey}`);
+      if (tabBtn) {
+        // For Detail View 2: update the dedicated count badge span
+        const countBadge = contentPane.querySelector(`#tab-count-${childKey}`);
+        if (countBadge) {
+          countBadge.textContent = count > 0 ? count : '';
+        } else {
+          const originalLabel = typeof t === 'function' ? t('module.' + childKey + '.title', mod.label) : mod.label;
+          tabBtn.innerHTML = `${originalLabel} <span style="font-size:10px;opacity:0.8;background:rgba(255,255,255,0.15);padding:1px 5px;border-radius:10px;margin-left:4px;">${count}</span>`;
+        }
       }
     }
 
     const sumSpan = contentPane.querySelector(`#child-sum-${childKey}`);
     if (sumSpan) {
-      const modLabel = typeof t === 'function' ? t('module.' + childKey + '.title', mod.label) : mod.label;
-      sumSpan.innerHTML = `<span style="font-size:13px; color:#94A3B8; font-weight:400;">${modLabel} <span style="font-weight:600; color:#64748B;">(${count})</span></span>`;
+      sumSpan.innerHTML = '';
     }
 
     // Calculate sum for financial tables — always use base currency columns
@@ -6531,8 +6590,7 @@ async function loadChildTable(childKey, parentKey, parentPkVal) {
       if (sumCol && data.length > 0) {
         const total = data.reduce((acc, curr) => acc + (parseFloat(curr[sumCol]) || 0), 0);
         if (sumSpan) {
-          const modLabel = typeof t === 'function' ? t('module.' + childKey + '.title', mod.label) : mod.label;
-          sumSpan.innerHTML = `<span style="font-size:13px; color:#94A3B8; font-weight:400;">${modLabel} <span style="font-weight:600; color:#64748B;">(${count})</span> &nbsp;·&nbsp; Total: <span style="color:#111827; font-weight:700;">${formatNumber(total)}</span></span>`;
+          sumSpan.innerHTML = `<span style="font-size:13px; color:#64748B; font-weight:400;">Total: <span style="color:#111827; font-weight:700;">${formatNumber(total)}</span></span>`;
         }
       }
     }
@@ -7226,6 +7284,27 @@ async function openAddModal(moduleKey, initialData = null) {
 
   if (!initialData) initialData = {};
 
+  // Auto-inject and lock company field when adding child records under My Company
+  if (initialData._lock_company || (window.location.hash && window.location.hash.startsWith('#my_company/'))) {
+    initialData._lock_company = true;
+    if (mod && mod.fields) {
+      const compField = mod.fields.find(f => f.optionsFrom === 'my_company' || f.key === 'company_id' || f.key === 'my_company' || f.key === 'company_entity');
+      if (compField) {
+        let valToSet = initialData[compField.key] || initialData.my_company || initialData.company_id || initialData.company_entity;
+        if (compField.optionValue === 'company_shortname' && valToSet && !isNaN(valToSet)) {
+          const companies = selectCache['my_company'] || [];
+          const matched = companies.find(c => String(c.my_company_id) === String(valToSet));
+          if (matched && matched.company_shortname) {
+            valToSet = matched.company_shortname;
+          }
+        }
+        if (valToSet) {
+          initialData[compField.key] = valToSet;
+        }
+      }
+    }
+  }
+
   // Auto-inject my_company from the logged-in user's company when adding a child
   // expense under a Request - user should not have to pick this manually.
   if (moduleKey === 'expense') {
@@ -7404,6 +7483,10 @@ async function openEditModal(moduleKey, pkVal) {
     }
   }
 
+  if (window.location.hash && window.location.hash.startsWith('#my_company/')) {
+    if (record) record._lock_company = true;
+  }
+
   const body = await buildFormHTML(moduleKey, record);
   document.getElementById('form-modal-body').innerHTML = body;
   initializeSearchableDropdowns(document.getElementById('form-modal-body'));
@@ -7453,15 +7536,15 @@ async function renderFieldHTML(moduleKey, field, record) {
   const isFull = field.full || ['description', 'payment_description', 'address', 'full_name', 'company_fullname', 'process_type_description', 'bank_info', 'sow', 'comment'].includes(field.key);
   const fullClass = isFull ? ' full' : '';
   let disabledAttr = '';
-  const isProtected = (!record && field.createReadonly) || (record && field.editReadonly);
+  const isProtected = (!record && field.createReadonly) || (record && field.editReadonly) || (record && record._lock_company && (field.key === 'company_id' || field.key === 'my_company' || field.key === 'company_entity' || field.optionsFrom === 'my_company'));
   if (isProtected) {
     if (field.type === 'select' || field.type === 'multiselect' || field.type === 'schema_table') {
-      disabledAttr = 'disabled style="background:var(--bg-hover); opacity:0.8;"';
+      disabledAttr = 'disabled style="background:var(--bg-hover); opacity:0.8; pointer-events:none; cursor:not-allowed; background-image:none !important; padding-right:14px !important;"';
     } else if (field.type === 'segmented' || field.type === 'radio') {
       // segmented/radio handle disabled via data-disabled or disabled attr internally
       disabledAttr = '';
     } else {
-      disabledAttr = 'readonly style="background:var(--bg-hover); opacity:0.8;"';
+      disabledAttr = 'readonly style="background:var(--bg-hover); opacity:0.8; pointer-events:none; cursor:not-allowed;"';
     }
   }
 
@@ -7712,26 +7795,6 @@ async function renderFieldHTML(moduleKey, field, record) {
       }
     } else {
       opts = await getSelectOptions(sourceKey);
-    }
-    if (field.key === 'request_type' && field.optionsFrom === 'policy') {
-      opts = opts.filter(p => {
-        if (typeof authUser === 'object') {
-          const policyComp = p.company_id;
-          const policyDept = p.department_id;
-          if (!policyComp && !policyDept) return true;
-          if (policyComp && String(policyComp).trim()) {
-            if (!authUser.company_id || String(authUser.company_id).trim() !== String(policyComp).trim()) {
-              return false;
-            }
-          }
-          if (policyDept && String(policyDept).trim()) {
-            if (!authUser.department_id || String(authUser.department_id).trim() !== String(policyDept).trim()) {
-              return false;
-            }
-          }
-        }
-        return true;
-      });
     }
     const onChangeStr = field.onchange ? `onchange="${field.onchange}"` : '';
 
@@ -10490,7 +10553,7 @@ function buildRequestCards(viewKey, data) {
 
   if (data.length === 0) {
     if (isDashboard) {
-      return `<tr><td colspan="7" style="padding:40px; text-align:center; color:var(--text-muted);"><div class="empty-state"><div class="empty-icon material-symbols-rounded">inbox</div><div class="empty-title">No requests found</div></div></td></tr>`;
+      return `<tr><td colspan="8" style="padding:40px; text-align:center; color:var(--text-muted);"><div class="empty-state"><div class="empty-icon material-symbols-rounded">inbox</div><div class="empty-title">No requests found</div></div></td></tr>`;
     }
     return `<div class="empty-state" style="padding:40px;"><div class="empty-icon material-symbols-rounded">inbox</div><div class="empty-title">No requests found</div></div>`;
   }
@@ -10501,7 +10564,9 @@ function buildRequestCards(viewKey, data) {
       policyName = 'Opportunity';
     }
     const desc = r.description || 'No description';
-    const createdDate = r.sr_submitted_date ? formatDateTime(r.sr_submitted_date) : (r.created_date ? formatDateTime(r.created_date) : 'N/A');
+    const createdDate = (viewKey === 'my_team') 
+      ? (r.created_date ? formatDateTime(r.created_date) : (r.sr_created_date ? formatDateTime(r.sr_created_date) : 'N/A'))
+      : (r.sr_submitted_date ? formatDateTime(r.sr_submitted_date) : (r.created_date ? formatDateTime(r.created_date) : 'N/A'));
     const requesterName = r._cache?.requesterName ? (r._cache.requesterName.length > 0 ? resolveEmployeeName(r.requester) : '') : resolveEmployeeName(r.requester);
     const processStatus = r.process_status || 'N/A';
     const srStatus = r.sr_status || 'Unknown';
@@ -10512,8 +10577,8 @@ function buildRequestCards(viewKey, data) {
     const userApprovalStatus = r._cache?.approvalStatus || getApprovalStatusForUser(r);
 
     if (isDashboard) {
-      const createdDateOnly = viewKey === 'my_request'
-        ? (r.created_date ? formatDateOnly(r.created_date) : (r.sr_submitted_date ? formatDateOnly(r.sr_submitted_date) : 'N/A'))
+      const createdDateOnly = (viewKey === 'my_team')
+        ? (r.created_date ? formatDateOnly(r.created_date) : (r.sr_created_date ? formatDateOnly(r.sr_created_date) : 'N/A'))
         : (r.sr_submitted_date ? formatDateOnly(r.sr_submitted_date) : (r.created_date ? formatDateOnly(r.created_date) : 'N/A'));
 
       const getBadgeStyles = (status) => {
@@ -10542,6 +10607,8 @@ function buildRequestCards(viewKey, data) {
           ${[1,2,3,4,5].map(i => `<span class="material-symbols-rounded" style="font-size:14px; color:${i <= ratingPt ? '#F59E0B' : '#D1D5DB'}">${i <= ratingPt ? 'star' : 'star_border'}</span>`).join('')}
         </div>
       `;
+      const showRatingCell = !['my_team', 'my_task', 'my_approval'].includes(viewKey);
+      const ratingCellHTML = showRatingCell ? `<td style="padding: 12px 16px; font-size: 13px; font-family: 'Inter', sans-serif; white-space: nowrap;">${ratingHTML}</td>` : '';
 
       const isDeleted = !!r.deleted_at;
       return `
@@ -10555,14 +10622,14 @@ function buildRequestCards(viewKey, data) {
               <span>${escapeHTML(policyName)}</span>
             </div>
           </td>
-          ${viewKey === 'my_request' ? '' : `<td style="padding: 12px 16px; font-size: 13px; font-weight: 400; color: #6B7280; font-family: 'Inter', sans-serif; white-space: nowrap;">${escapeHTML(requesterName || '-')}</td>`}
+          <td style="padding: 12px 16px; font-size: 13px; font-weight: 400; color: #6B7280; font-family: 'Inter', sans-serif; white-space: nowrap;">${escapeHTML(requesterName || '-')}</td>
           <td style="padding: 12px 16px; font-size: 13px; font-family: 'Inter', sans-serif; white-space: nowrap;">
             <span style="display:inline-flex; align-items:center; padding:4px 8px; border-radius:6px; font-size:12px; font-weight:500; ${getBadgeStyles(processStatus)}">${escapeHTML(t_val(processStatus))}</span>
           </td>
           <td style="padding: 12px 16px; font-size: 13px; font-family: 'Inter', sans-serif; white-space: nowrap;">
             <span style="display:inline-flex; align-items:center; padding:4px 8px; border-radius:6px; font-size:12px; font-weight:500; ${getBadgeStyles(approvalDisplay)}">${escapeHTML(t_val(approvalDisplay))}</span>
           </td>
-          ${viewKey === 'my_request' ? `<td style="padding: 12px 16px; font-size: 13px; font-family: 'Inter', sans-serif; white-space: nowrap;">${ratingHTML}</td>` : ''}
+          ${ratingCellHTML}
           <td style="padding: 12px 16px; font-size: 13px; font-weight: 400; color: #6B7280; font-family: 'Inter', sans-serif; white-space: nowrap;">${escapeHTML(createdDateOnly)}</td>
           <td style="padding: 12px 16px; text-align: center; white-space: nowrap;" onclick="event.stopPropagation();">
             <button class="btn-table-action" onclick="event.stopPropagation(); duplicateRecord('request', '${requestId}')" title="Duplicate" style="margin-right: 4px;">
@@ -10672,8 +10739,13 @@ function applyDashboardFilters(viewKey) {
 
   // Render cards
   if (['my_request', 'my_approval', 'my_task', 'my_team'].includes(viewKey)) {
+    const showRatingHeader = !['my_team', 'my_task', 'my_approval'].includes(viewKey);
+    const colspanVal = showRatingHeader ? 8 : 7;
+    const ratingHeaderHTML = showRatingHeader ? `<th style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: left; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">${typeof t === 'function' ? t('col.rating', 'Rating') : 'Rating'}</th>` : '';
+    const dateHeaderLabel = ['my_task', 'my_approval'].includes(viewKey) ? (typeof t === 'function' ? t('col.submit_date', 'Submit Date') : 'Submit Date') : (typeof t === 'function' ? t('col.created_date', 'Created Date') : 'Created Date');
+
     if (paginatedData.length === 0) {
-      container.innerHTML = `<table class="dv-table-container" style="width: 100%; border-collapse: collapse; background: #ffffff; font-family: 'Inter', sans-serif;"><tbody><tr><td colspan="7" style="padding:40px; text-align:center; color:var(--text-muted);"><div class="empty-state"><div class="empty-icon material-symbols-rounded">inbox</div><div class="empty-title">No requests found</div></div></td></tr></tbody></table>`;
+      container.innerHTML = `<table class="dv-table-container" style="width: 100%; border-collapse: collapse; background: #ffffff; font-family: 'Inter', sans-serif;"><tbody><tr><td colspan="${colspanVal}" style="padding:40px; text-align:center; color:var(--text-muted);"><div class="empty-state"><div class="empty-icon material-symbols-rounded">inbox</div><div class="empty-title">No requests found</div></div></td></tr></tbody></table>`;
     } else {
       container.innerHTML = `
         <table class="dv-table-container" style="width: 100%; border-collapse: collapse; background: #ffffff; font-family: 'Inter', sans-serif;">
@@ -10681,11 +10753,11 @@ function applyDashboardFilters(viewKey) {
             <tr style="height: 48px; border-bottom: 1px solid #E5E7EB; background: #F8FAFC;">
               <th style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: left; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">Description</th>
               <th style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: left; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">Type</th>
-              ${viewKey === 'my_request' ? '' : `<th style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: left; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">Requester</th>`}
+              <th style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: left; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">Requester</th>
               <th style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: left; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">Process Status</th>
               <th style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: left; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">SR Status</th>
-              ${viewKey === 'my_request' ? `<th style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: left; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">Rating</th>` : ''}
-              <th style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: left; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">${viewKey === 'my_request' ? 'Created Date' : 'Submit Date'}</th>
+              ${ratingHeaderHTML}
+              <th style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: left; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">${dateHeaderLabel}</th>
               <th style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: center; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">Actions</th>
             </tr>
           </thead>
@@ -11633,12 +11705,21 @@ window.initializeSearchableDropdowns = function(container = document) {
       input.className = 'form-input searchable-dropdown-input';
       input.autocomplete = 'off';
       input.placeholder = select.options[0]?.textContent || t('form.search_placeholder', 'Type to search...');
-      if (select.disabled) input.disabled = true;
+      const isSelectDisabled = () => select.disabled || select.readOnly || select.hasAttribute('disabled') || select.hasAttribute('readonly');
+      if (isSelectDisabled()) {
+        input.disabled = true;
+        input.style.cursor = 'not-allowed';
+        input.style.background = 'var(--bg-hover)';
+        input.style.opacity = '0.8';
+      }
 
       // Arrow icon
       const arrow = document.createElement('span');
       arrow.className = 'material-symbols-rounded searchable-dropdown-arrow';
       arrow.textContent = 'arrow_drop_down';
+      if (isSelectDisabled()) {
+        arrow.style.display = 'none';
+      }
 
       // Result list
       const list = document.createElement('div');
@@ -11648,6 +11729,7 @@ window.initializeSearchableDropdowns = function(container = document) {
       // Toggle list on arrow click
       arrow.addEventListener('click', (e) => {
         e.stopPropagation();
+        if (isSelectDisabled() || input.disabled || input.readOnly) return;
         if (list.style.display === 'block') {
           list.style.display = 'none';
         } else {
@@ -11729,15 +11811,18 @@ window.initializeSearchableDropdowns = function(container = document) {
         renderSuggestions('');
       };
       input.addEventListener('focus', () => {
+        if (isSelectDisabled() || input.disabled || input.readOnly) return;
         input.select();
         showAllOptions();
       });
       input.addEventListener('click', () => {
+        if (isSelectDisabled() || input.disabled || input.readOnly) return;
         showAllOptions();
       });
 
       // Filter while typing; show all when cleared
       input.addEventListener('input', () => {
+        if (isSelectDisabled() || input.disabled || input.readOnly) return;
         const val = input.value.trim();
         list.style.display = 'block';
         renderSuggestions(val);
@@ -11745,6 +11830,7 @@ window.initializeSearchableDropdowns = function(container = document) {
 
       // Keyboard navigation: Arrow / Enter / Escape
       input.addEventListener('keydown', (e) => {
+        if (isSelectDisabled() || input.disabled || input.readOnly) return;
         const items = list.querySelectorAll('.searchable-dropdown-item');
         if (list.style.display === 'none') {
           if (e.key === 'ArrowDown') {
@@ -11938,7 +12024,7 @@ window.handleRequestCompanyChange = async function() {
     const compObj = companies.find(c => c.company_shortname === selectedCompany);
     const companyId = compObj ? String(compObj.my_company_id) : null;
     
-    const filteredPolicies = policies.filter(p => !companyId || String(p.company_id) === companyId);
+    const filteredPolicies = policies;
     const currentVal = typeEl.value;
     
     typeEl.innerHTML = '<option value="">-- Select --</option>' + 
