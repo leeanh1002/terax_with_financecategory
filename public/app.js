@@ -8136,7 +8136,14 @@ async function renderFieldHTML(moduleKey, field, record) {
   } else {
     const onChangeStr = field.onchange ? `onchange="${field.onchange}"` : '';
     const onInputStr = field.oninput ? `oninput="${field.oninput}"` : '';
-    html += `<input class="form-input" type="${field.type || 'text'}" id="f-${field.key}" name="${field.key}" value="${val}" ${onChangeStr} ${onInputStr} ${disabledAttr} />`;
+    let extraAttrs = '';
+    if (field.type === 'date' && field.minDate === 'today') {
+      const d = new Date();
+      const offset = d.getTimezoneOffset();
+      const local = new Date(d.getTime() - (offset * 60 * 1000));
+      extraAttrs += ` min="${local.toISOString().split('T')[0]}"`;
+    }
+    html += `<input class="form-input" type="${field.type || 'text'}" id="f-${field.key}" name="${field.key}" value="${val}" ${onChangeStr} ${onInputStr} ${disabledAttr}${extraAttrs} />`;
   }
   html += `</div>`;
   return html;
@@ -10817,7 +10824,7 @@ function buildRequestCards(viewKey, data) {
               <span>${escapeHTML(policyName)}</span>
             </div>
           </td>
-          <td style="padding: 12px 16px; font-size: 13px; font-weight: 400; color: #6B7280; font-family: 'Inter', sans-serif; white-space: nowrap;">${escapeHTML(requesterName || '-')}</td>
+          <!-- <td style="padding: 12px 16px; font-size: 13px; font-weight: 400; color: #6B7280; font-family: 'Inter', sans-serif; white-space: nowrap;">${escapeHTML(requesterName || '-')}</td> -->
           <td style="padding: 12px 16px; font-size: 13px; font-family: 'Inter', sans-serif; white-space: nowrap;">
             <span style="display:inline-flex; align-items:center; padding:4px 8px; border-radius:6px; font-size:12px; font-weight:500; ${getBadgeStyles(processStatus)}">${escapeHTML(t_val(processStatus))}</span>
           </td>
@@ -10935,7 +10942,7 @@ function applyDashboardFilters(viewKey) {
   // Render cards
   if (['my_request', 'my_approval', 'my_task', 'my_team'].includes(viewKey)) {
     const showRatingHeader = !['my_team', 'my_task', 'my_approval'].includes(viewKey);
-    const colspanVal = showRatingHeader ? 8 : 7;
+    const colspanVal = showRatingHeader ? 7 : 6;
     const ratingHeaderHTML = showRatingHeader ? `<th style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: left; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">${typeof t === 'function' ? t('col.rating', 'Rating') : 'Rating'}</th>` : '';
     const dateHeaderLabel = ['my_task', 'my_approval'].includes(viewKey) ? (typeof t === 'function' ? t('col.submit_date', 'Submit Date') : 'Submit Date') : (typeof t === 'function' ? t('col.created_date', 'Created Date') : 'Created Date');
 
@@ -10948,7 +10955,7 @@ function applyDashboardFilters(viewKey) {
             <tr style="height: 48px; border-bottom: 1px solid #E5E7EB; background: #F8FAFC;">
               <th style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: left; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">Description</th>
               <th style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: left; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">Type</th>
-              <th style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: left; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">Requester</th>
+              <!-- <th style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: left; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">Requester</th> -->
               <th style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: left; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">Process Status</th>
               <th style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: left; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">SR Status</th>
               ${ratingHeaderHTML}
