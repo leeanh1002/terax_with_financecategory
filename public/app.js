@@ -1080,7 +1080,7 @@ function resolveLookupValue(moduleKey, fieldKey, val) {
     if (
       ['direct_manager', 'tier_1_approval', 'tier_2_approval', 'tier_3_approval', 
        'sr_owner', 'sr_coordinator', 'policy_lead', 'requester', 'sr_creater', 'created_by', 
-       'updated_by', 'comment_by', 'employee', 'manager_email'].includes(fieldKey) ||
+       'updated_by', 'comment_by', 'employee', 'manager_email', 'transaction_managed_by', 'finance_control'].includes(fieldKey) ||
       (typeof val === 'string' && (val.includes('@') || val.startsWith('EMP-')))
     ) {
       fallbackOptionsFrom = 'employee';
