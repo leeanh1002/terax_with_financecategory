@@ -323,7 +323,7 @@ const MODULES = {
       { key: 'policy_name', label: 'Policy Name' },
       { key: 'policy_type', label: 'Policy Type' },
       { key: 'description', label: 'Description' },
-      { key: 'request_count', label: 'Request', type: 'child_count' },
+      { key: 'request_count', label: 'Number of request', type: 'child_count', display: 'number' },
       { key: 'policy_lead', label: 'Policy Lead', optionsFrom: 'employee', optionValue: 'email', optionLabel: 'full_name' },
       { key: 'sr_owner', label: 'SR Owner', optionsFrom: 'employee', optionValue: 'email', optionLabel: 'full_name' },
       { key: 'tier1_approval', label: 'Tier 1', optionsFrom: 'employee', optionValue: 'email', optionLabel: 'full_name' },
@@ -349,7 +349,7 @@ const MODULES = {
       { key: 'department_id', label: 'Restrict to Department', type: 'select', optionsFrom: 'department', optionValue: 'department_id', optionLabel: 'department_name' },
       { key: 'procedure_link', label: 'Procedure Link', type: 'text', full: true },
       { key: 'procedure_file', label: 'Procedure File', type: 'text', full: true },
-      { key: 'elements', label: 'Elements', type: 'multiselect', options: ['CONTRACT', 'EXPENSE', 'PAYMENT', 'SERVICE', 'ASSET'], full: true },
+      { key: 'elements', label: 'Elements', type: 'multiselect', options: ['CONTRACT', 'EXPENSE', 'PAYMENT', 'SERVICE', 'ASSET'], full: true, createHidden: true },
       
       // Hidden logic fields
       { key: 'tier1_name', label: 'T1 Name', hidden: true },
@@ -429,7 +429,7 @@ const MODULES = {
     columns: [
       { key: 'request_id', label: 'ID', hidden: true },
       { key: 'request_type', label: 'Process Type', labelKey: 'col.process_type', optionsFrom: 'policy', optionValue: 'policy_id', optionLabel: 'policy_name' },
-      { key: 'requester', label: 'Requester', optionsFrom: 'employee', optionValue: 'email', optionLabel: 'full_name' },
+      { key: 'requester', label: 'Requester', optionsFrom: 'employee', optionValue: 'email', optionLabel: 'full_name', hidden: true },
       { key: 'description', label: 'Description' },
       { key: 'policy_lead', label: 'Policy Lead', optionsFrom: 'employee', optionValue: 'email', optionLabel: 'full_name' },
       { key: 'sr_owner', label: 'SR Owner', optionsFrom: 'employee', optionValue: 'email', optionLabel: 'full_name' },
@@ -459,7 +459,7 @@ const MODULES = {
       { section: 'request detail' },
       { key: 'comment', label: 'COMMENT', type: 'textarea', full: true },
       { key: 'file', label: 'FILE', type: 'file', full: true },
-      { key: 'elements', label: 'Elements', type: 'multiselect', options: ['CONTRACT', 'EXPENSE', 'PAYMENT', 'SERVICE', 'ASSET'], full: true },
+      { key: 'elements', label: 'Elements', type: 'multiselect', options: ['CONTRACT', 'EXPENSE', 'PAYMENT', 'SERVICE', 'ASSET'], full: true, createHidden: true },
     ],
     detailFields: [
       { section: 'request information' },
@@ -719,7 +719,7 @@ const MODULES = {
       { key: 'exchange_rate', label: 'EXCHANGE RATE', type: 'text', onchange: 'handlePaymentValueChange()', required: true },
       { key: 'value_in_vnd', label: 'VALUE IN VND', type: 'text', createReadonly: true, editReadonly: true },
       { key: 'payment_method', label: 'PAYMENT METHOD', type: 'segmented', options: ['Bank TT', 'Cash', 'Other'], defaultValue: 'Bank TT', required: true },
-      { key: 'due_date', label: 'DUE DATE', type: 'date', required: true },
+      { key: 'due_date', label: 'DUE DATE', type: 'date', required: true, minDate: 'today' },
       { section: 'payment information' },
       { key: 'payment_type', label: 'PAYMENT TYPE', type: 'segmented', options: ['Outgoing', 'Incoming'], defaultValue: 'Outgoing', onchange: 'handlePaymentTypeChange()', required: true },
       { key: 'payment_description', label: 'PAYMENT DESCRIPTION', type: 'textarea', full: true, required: true },
@@ -1209,7 +1209,7 @@ MODULES.my_approval = {
   columns: [
     { key: 'request_id', label: 'ID', hidden: true },
     { key: 'request_type', label: 'Process Type', labelKey: 'col.process_type', optionsFrom: 'policy', optionValue: 'policy_id', optionLabel: 'policy_name' },
-    { key: 'requester', label: 'Requester', optionsFrom: 'employee', optionValue: 'email', optionLabel: 'full_name' },
+    { key: 'requester', label: 'Requester', optionsFrom: 'employee', optionValue: 'email', optionLabel: 'full_name', hidden: true },
     { key: 'description', label: 'Description' },
     { key: 'policy_lead', label: 'Policy Lead', optionsFrom: 'employee', optionValue: 'email', optionLabel: 'full_name' },
     { key: 'sr_owner', label: 'SR Owner', optionsFrom: 'employee', optionValue: 'email', optionLabel: 'full_name' },
@@ -1229,7 +1229,7 @@ MODULES.my_task = {
   columns: [
     { key: 'request_id', label: 'ID', hidden: true },
     { key: 'request_type', label: 'Process Type', labelKey: 'col.process_type', optionsFrom: 'policy', optionValue: 'policy_id', optionLabel: 'policy_name' },
-    { key: 'requester', label: 'Requester', optionsFrom: 'employee', optionValue: 'email', optionLabel: 'full_name' },
+    { key: 'requester', label: 'Requester', optionsFrom: 'employee', optionValue: 'email', optionLabel: 'full_name', hidden: true },
     { key: 'description', label: 'Description' },
     { key: 'policy_lead', label: 'Policy Lead', optionsFrom: 'employee', optionValue: 'email', optionLabel: 'full_name' },
     { key: 'sr_owner', label: 'SR Owner', optionsFrom: 'employee', optionValue: 'email', optionLabel: 'full_name' },
@@ -1249,7 +1249,7 @@ MODULES.my_team = {
   columns: [
     { key: 'request_id', label: 'ID', hidden: true },
     { key: 'request_type', label: 'Process Type', labelKey: 'col.process_type', optionsFrom: 'policy', optionValue: 'policy_id', optionLabel: 'policy_name' },
-    { key: 'requester', label: 'Requester', optionsFrom: 'employee', optionValue: 'email', optionLabel: 'full_name' },
+    { key: 'requester', label: 'Requester', optionsFrom: 'employee', optionValue: 'email', optionLabel: 'full_name', hidden: true },
     { key: 'description', label: 'Description' },
     { key: 'policy_lead', label: 'Policy Lead', optionsFrom: 'employee', optionValue: 'email', optionLabel: 'full_name' },
     { key: 'sr_owner', label: 'SR Owner', optionsFrom: 'employee', optionValue: 'email', optionLabel: 'full_name' },

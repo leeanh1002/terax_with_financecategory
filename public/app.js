@@ -1803,6 +1803,48 @@ function buildTableStatusCards(moduleKey, data) {
         <div style="display:flex; flex-direction:column; gap:2px; min-width:0;"><div style="font-size:15px; font-weight:700; color:#111827; line-height:1; font-family:Inter,sans-serif;">${card.countStr}</div><div style="font-size:11px; font-weight:500; color:#6B7280; font-family:Inter,sans-serif; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;" title="${escapeHTML(String(card.label))}">${escapeHTML(String(card.label))}</div></div>
       </div>`).join('')}</div>`;
   }
+  if (moduleKey === 'invoice') {
+    const currencyOrder = ['VND', 'MMK', 'USD', 'THB', 'SGD', 'EUR'];
+    const sourceCounts = currentFacetedSummary?.currency || originalFacetedSummary[moduleKey]?.currency || {};
+    const currencyCounts = Object.fromEntries(currencyOrder.map(curr => [curr, 0]));
+
+    if (Object.keys(sourceCounts).length > 0) {
+      Object.entries(sourceCounts).forEach(([currency, count]) => {
+        const curr = (currency || 'VND').trim().toUpperCase();
+        currencyCounts[curr] = count || 0;
+      });
+    } else {
+      (data || []).forEach(r => {
+        const curr = (r.currency || 'VND').trim().toUpperCase();
+        currencyCounts[curr] = (currencyCounts[curr] || 0) + 1;
+      });
+    }
+
+    Object.keys(currencyCounts).forEach(curr => {
+      if (!currencyOrder.includes(curr)) currencyOrder.push(curr);
+    });
+
+    const palette = [
+      { color: '#10b981', bg: '#ecfdf5', icon: 'payments' },
+      { color: '#3b82f6', bg: '#eff6ff', icon: 'payments' },
+      { color: '#7c3aed', bg: '#f5f3ff', icon: 'currency_exchange' },
+      { color: '#f97316', bg: '#fff1e8', icon: 'account_balance' },
+      { color: '#64748b', bg: '#f3f4f6', icon: 'savings' },
+      { color: '#10b981', bg: '#ecfdf5', icon: 'payments' }
+    ];
+
+    const cards = currencyOrder.map((curr, index) => ({
+      label: `Invoices (${curr})`,
+      countStr: `${curr} ${formatNumber(currencyCounts[curr] || 0)}`,
+      ...palette[index % palette.length]
+    }));
+
+    return `<div class="dv-status-cards" style="display:flex; gap:12px; width:100%; overflow-x:auto; padding-bottom:2px;">${cards.map(card => `
+      <div class="dv-status-card" style="flex:1; min-width:160px; height:64px; background:#ffffff; border:1px solid #E5E7EB; border-radius:12px; padding:10px 12px; display:flex; align-items:center; gap:12px; box-shadow:0 1px 2px rgba(16,24,40,0.04); border-bottom:3px solid ${card.color};">
+        <div style="width:28px; height:28px; border-radius:50%; display:flex; align-items:center; justify-content:center; background:${card.bg}; color:${card.color}; flex-shrink:0;"><span class="material-symbols-rounded" style="font-size:14px;">${card.icon}</span></div>
+        <div style="display:flex; flex-direction:column; gap:2px; min-width:0;"><div style="font-size:15px; font-weight:700; color:#111827; line-height:1; font-family:Inter,sans-serif;">${card.countStr}</div><div style="font-size:11px; font-weight:500; color:#6B7280; font-family:Inter,sans-serif; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;" title="${escapeHTML(String(card.label))}">${escapeHTML(String(card.label))}</div></div>
+      </div>`).join('')}</div>`;
+  }
   if (moduleKey === 'policy') {
     const typeCounts = {};
     (data || []).forEach(r => {
@@ -3240,7 +3282,7 @@ async function renderTableView(moduleKey, page = 1, skipFetch = false) {
 
     const dropdownFiltersHTML = buildDropdownFiltersHTML(moduleKey);
     const isSidebarModule = (moduleKey === 'employee' || moduleKey === 'employee_active' || moduleKey === 'payment' || moduleKey === 'expense' || moduleKey === 'invoice' || moduleKey === 'request' || moduleKey === 'service' || moduleKey === 'asset' || moduleKey === 'mtr' || moduleKey === 'account' || moduleKey === 'my_company' || moduleKey === 'request_activity_log' || !!(mod && mod.groupBy));
-    const financeListModules = new Set(['payment', 'expense', 'invoice', 'account']);
+    const noAddButtonModules = new Set(['my_company', 'employee', 'employee_active', 'payment', 'expense', 'invoice', 'account', 'service', 'asset', 'policy']);
 
     const actionsHTML = `
       ${await buildActionButtons(moduleKey)}
@@ -3249,7 +3291,7 @@ async function renderTableView(moduleKey, page = 1, skipFetch = false) {
       ` : ''}
       ${isSidebarModule ? `<button class="btn table-filter-sidebar-toggle" id="table-filter-sidebar-toggle-${moduleKey}" type="button" aria-expanded="${!window.tableFilterSidebarHidden[moduleKey]}" onclick="toggleTableFilterSidebar('${moduleKey}')"><span class="material-symbols-rounded">filter_list</span><span class="table-filter-sidebar-toggle-label">${window.tableFilterSidebarHidden[moduleKey] ? 'Hiện filter' : 'Ẩn filter'}</span></button>` : ''}
       ${moduleKey === 'my_request' && dropdownFiltersHTML ? `<button class="btn btn-outline btn-sm table-filter-toggle" id="table-filter-toggle-${moduleKey}" type="button" aria-expanded="${window.tableFilterPanelOpen[moduleKey] ? 'true' : 'false'}" onclick="toggleTableFilterPanel('${moduleKey}')"><span class="material-symbols-rounded" style="font-size:16px;">filter_list</span><span class="filter-toggle-label">${window.tableFilterPanelOpen[moduleKey] ? 'Ẩn filter' : 'Hiện filter'}</span></button>` : ''}
-      ${!financeListModules.has(moduleKey) && isActionAllowed(moduleKey, 'add') ? `<button class="btn btn-custom-action" onclick="openAddModal('${moduleKey}')"><span class="material-symbols-rounded">add</span><span>${t('table.add', 'Add')}</span></button>` : ''}
+      ${!noAddButtonModules.has(moduleKey) && isActionAllowed(moduleKey, 'add') ? `<button class="btn btn-custom-action" onclick="openAddModal('${moduleKey}')"><span class="material-symbols-rounded">add</span><span>${t('table.add', 'Add')}</span></button>` : ''}
       <button class="btn btn-outline btn-sm" onclick="exportToCSV('${moduleKey}')"><span class="material-symbols-rounded" style="font-size:14px;">upload</span> ${t('table.export', 'Export')}</button>
     `;
 
@@ -3573,6 +3615,9 @@ function buildSingleRowHTML(moduleKey, row, parentGroupId = '', visibleCols = nu
     if (col.type === 'child_count') {
       const v = Number(val) || 0;
       const colLabel = col.label || '';
+      if (col.display === 'number') {
+        return `<td class="col-${col.key} child-count-cell" data-label="${escapeHTML(colLabel)}" style="white-space:nowrap; text-align:left; padding-left:12px;">${v}</td>`;
+      }
       return `<td class="col-${col.key} child-count-cell" data-label="${escapeHTML(colLabel)}" style="white-space:nowrap;"><span style="font-size:13px; font-weight:500; color:var(--text-primary);">${escapeHTML(colLabel)} (${v})</span></td>`;
     }
 
@@ -7712,6 +7757,8 @@ async function renderFieldHTML(moduleKey, field, record) {
 
   if (!isColumnAllowed(moduleKey, field.key)) return '';
 
+  if (!isEdit && field.createHidden) return '';
+
   if (field.hidden) {
     return `<input type="hidden" id="f-${field.key}" name="${field.key}" value="${escapeHTML(val || '')}" />`;
   }
@@ -8136,7 +8183,14 @@ async function renderFieldHTML(moduleKey, field, record) {
   } else {
     const onChangeStr = field.onchange ? `onchange="${field.onchange}"` : '';
     const onInputStr = field.oninput ? `oninput="${field.oninput}"` : '';
-    html += `<input class="form-input" type="${field.type || 'text'}" id="f-${field.key}" name="${field.key}" value="${val}" ${onChangeStr} ${onInputStr} ${disabledAttr} />`;
+    let extraAttrs = '';
+    if (field.type === 'date' && field.minDate === 'today') {
+      const d = new Date();
+      const offset = d.getTimezoneOffset();
+      const local = new Date(d.getTime() - (offset * 60 * 1000));
+      extraAttrs += ` min="${local.toISOString().split('T')[0]}"`;
+    }
+    html += `<input class="form-input" type="${field.type || 'text'}" id="f-${field.key}" name="${field.key}" value="${val}" ${onChangeStr} ${onInputStr} ${disabledAttr}${extraAttrs} />`;
   }
   html += `</div>`;
   return html;
@@ -10817,7 +10871,7 @@ function buildRequestCards(viewKey, data) {
               <span>${escapeHTML(policyName)}</span>
             </div>
           </td>
-          <td style="padding: 12px 16px; font-size: 13px; font-weight: 400; color: #6B7280; font-family: 'Inter', sans-serif; white-space: nowrap;">${escapeHTML(requesterName || '-')}</td>
+          <!-- <td style="padding: 12px 16px; font-size: 13px; font-weight: 400; color: #6B7280; font-family: 'Inter', sans-serif; white-space: nowrap;">${escapeHTML(requesterName || '-')}</td> -->
           <td style="padding: 12px 16px; font-size: 13px; font-family: 'Inter', sans-serif; white-space: nowrap;">
             <span style="display:inline-flex; align-items:center; padding:4px 8px; border-radius:6px; font-size:12px; font-weight:500; ${getBadgeStyles(processStatus)}">${escapeHTML(t_val(processStatus))}</span>
           </td>
@@ -10935,7 +10989,7 @@ function applyDashboardFilters(viewKey) {
   // Render cards
   if (['my_request', 'my_approval', 'my_task', 'my_team'].includes(viewKey)) {
     const showRatingHeader = !['my_team', 'my_task', 'my_approval'].includes(viewKey);
-    const colspanVal = showRatingHeader ? 8 : 7;
+    const colspanVal = showRatingHeader ? 7 : 6;
     const ratingHeaderHTML = showRatingHeader ? `<th style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: left; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">${typeof t === 'function' ? t('col.rating', 'Rating') : 'Rating'}</th>` : '';
     const dateHeaderLabel = ['my_task', 'my_approval'].includes(viewKey) ? (typeof t === 'function' ? t('col.submit_date', 'Submit Date') : 'Submit Date') : (typeof t === 'function' ? t('col.created_date', 'Created Date') : 'Created Date');
 
@@ -10948,7 +11002,7 @@ function applyDashboardFilters(viewKey) {
             <tr style="height: 48px; border-bottom: 1px solid #E5E7EB; background: #F8FAFC;">
               <th style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: left; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">Description</th>
               <th style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: left; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">Type</th>
-              <th style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: left; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">Requester</th>
+              <!-- <th style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: left; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">Requester</th> -->
               <th style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: left; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">Process Status</th>
               <th style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: left; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">SR Status</th>
               ${ratingHeaderHTML}
