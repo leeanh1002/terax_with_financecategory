@@ -10336,7 +10336,7 @@ function buildStatusCards(viewKey, data) {
   const neutralColor = '#6B7280';
   let cardConfigs = [];
 
-  if (['my_request', 'my_approval', 'my_task', 'my_team'].includes(viewKey)) {
+  if (viewKey === 'my_request') {
     let counts = {
       'Pending Approval': 0,
       'Approved': 0,
