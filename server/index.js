@@ -63,8 +63,16 @@ if (!JWT_SECRET) {
   process.exit(1);
 }
 
-// Serve static frontend files
-app.use(express.static(path.join(__dirname, '../public')));
+// Serve static frontend files with no-cache header to prevent client side cache issues
+app.use(express.static(path.join(__dirname, '../public'), {
+  setHeaders: (res, filepath) => {
+    if (filepath.endsWith('.html') || filepath.endsWith('.js') || filepath.endsWith('.css')) {
+      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+      res.setHeader('Pragma', 'no-cache');
+      res.setHeader('Expires', '0');
+    }
+  }
+}));
 
 // Public API Routes — apply rate limiters to prevent brute-force
 app.use('/api/auth/login', authLimiter);
