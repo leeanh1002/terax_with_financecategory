@@ -608,7 +608,8 @@ function formatLogEntry(val) {
     return [...logsArray].reverse().map(item => {
       if (!item || typeof item !== 'object') return String(item || '');
       const ts = (item.timestamp || item.at) ? formatDateTime(item.timestamp || item.at) : '';
-      const user = item.user || item.by || 'system';
+      const userRaw = item.user || item.by || 'system';
+      const user = resolveEmployeeName(userRaw) || userRaw;
       const action = typeof t_val === 'function' ? t_val(item.action) : (item.action || 'updated');
       
       let changesHtml = '';
@@ -694,7 +695,7 @@ function formatLogEntry(val) {
                         inJson = false;
                         try {
                             const item = JSON.parse(currentJson);
-                            if (item.timestamp && item.user && item.action) {
+                            if (item.timestamp && (item.user || item.by) && item.action) {
                                 parsedLogs.push(item);
                                 tempVal += `__JSON_LOG_${parsedLogs.length - 1}__\n`;
                             } else {
@@ -718,6 +719,8 @@ function formatLogEntry(val) {
       if (jsonMatch) {
          const item = parsedLogs[parseInt(jsonMatch[1])];
          const ts = item.timestamp ? formatDateTime(item.timestamp) : '';
+         const userRaw = item.user || item.by || 'system';
+         const user = resolveEmployeeName(userRaw) || userRaw;
          const action = typeof t_val === 'function' ? t_val(item.action) : (item.action || 'updated');
          
          // Format JSON changes elegantly if present
@@ -746,29 +749,33 @@ function formatLogEntry(val) {
              }
          }
          
-         return `<div style="margin-bottom: 8px; font-size:12px;"><span style="color:var(--accent);font-weight:600;">[${ts}]</span> <span style="font-weight:500;">${item.user || 'system'}</span>: ${action}${changesHtml}</div>`;
+         return `<div style="margin-bottom: 8px; font-size:12px;"><span style="color:var(--accent);font-weight:600;">[${ts}]</span> <span style="font-weight:500;">${user}</span>: ${action}${changesHtml}</div>`;
       }
       
       const bracketMatch = line.match(/^\[(.*?)\]\s*(.+)$/);
       if (bracketMatch) {
          const ts = formatDateTime(bracketMatch[1].trim());
          let content = bracketMatch[2];
-         const userMatch = content.match(/^([^\s]+@[^\s:]+):\s*(.+)$/);
+         const userMatch = content.match(/^([^\s:]+@[^\s:]+|EMP-\d+):\s*(.+)$/i);
          if (userMatch) {
-             return `<div style="margin-bottom: 8px; font-size:12px;"><span style="color:var(--accent);font-weight:600;">[${ts}]</span> <span style="font-weight:500;">${userMatch[1]}</span>: ${userMatch[2]}</div>`;
+             const userStr = resolveEmployeeName(userMatch[1]) || userMatch[1];
+             return `<div style="margin-bottom: 8px; font-size:12px;"><span style="color:var(--accent);font-weight:600;">[${ts}]</span> <span style="font-weight:500;">${userStr}</span>: ${userMatch[2]}</div>`;
          }
          return `<div style="margin-bottom: 8px; font-size:12px;"><span style="color:var(--accent);font-weight:600;">[${ts}]</span> ${content}</div>`;
       }
 
-      const dashMatch = line.match(/^([\d/:\sAMPM-]+?)\s*-\s*([^\s]+@[^\s]+)\s+(.+)$/i);
+      const dashMatch = line.match(/^([\d/:\sAMPM-]+?)\s*-\s*([^\s:]+@[^\s:]+|EMP-\d+)\s+(.+)$/i);
       if (dashMatch) {
          const ts = formatDateTime(dashMatch[1].trim());
-         const user = dashMatch[2];
+         const userStr = resolveEmployeeName(dashMatch[2]) || dashMatch[2];
          const action = dashMatch[3];
-         return `<div style="margin-bottom: 8px; font-size:12px;"><span style="color:var(--accent);font-weight:600;">[${ts}]</span> <span style="font-weight:500;">${user}</span>: ${action}</div>`;
+         return `<div style="margin-bottom: 8px; font-size:12px;"><span style="color:var(--accent);font-weight:600;">[${ts}]</span> <span style="font-weight:500;">${userStr}</span>: ${action}</div>`;
       }
 
-      return `<div style="margin-bottom: 8px; font-size:12px;">${line}</div>`;
+      let resolvedLine = line.replace(/([a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}|EMP-\d+)/gi, (match) => {
+        return resolveEmployeeName(match) || match;
+      });
+      return `<div style="margin-bottom: 8px; font-size:12px;">${resolvedLine}</div>`;
     }).join('');
   }
 
@@ -934,6 +941,10 @@ async function prefetchLookups(moduleKey, dataArr = typeof currentData !== 'unde
   const promises = [];
   const smallTables = ['employee', 'department', 'my_company', 'policy', 'company', 'operation_program', 'account', 'v_finance', 'finance'];
   
+  if (!selectCache['employee'] || !selectCache['employee'].isFullList) {
+    promises.push(getSelectOptions('employee').catch(() => []));
+  }
+
   const allFields = [
     ...(mod.fields || []),
     ...(mod.columns || []),
@@ -1080,12 +1091,11 @@ function resolveLookupValue(moduleKey, fieldKey, val) {
     if (
       ['direct_manager', 'tier_1_approval', 'tier_2_approval', 'tier_3_approval', 
        'sr_owner', 'sr_coordinator', 'policy_lead', 'requester', 'sr_creater', 'created_by', 
-       'updated_by', 'comment_by', 'employee', 'manager_email', 'transaction_managed_by', 'finance_control'].includes(fieldKey) ||
+       'updated_by', 'comment_by', 'action_by', 'action_user', 'username', 'user', 'user_email', 'changed_by', 'deleted_by',
+       'employee', 'manager_email', 'transaction_managed_by', 'finance_control', 'responsible_employee'].includes(fieldKey) ||
       (typeof val === 'string' && (val.includes('@') || val.startsWith('EMP-')))
     ) {
-      fallbackOptionsFrom = 'employee';
-      fallbackValueKey = (typeof val === 'string' && val.includes('@')) ? 'email' : 'employee_id';
-      fallbackLabelKey = 'full_name';
+      return resolveEmployeeName(val);
     }
     // 2. Company / Customer Lookups
     else if (['company_id', 'vendor', 'customer', 'partner', 'my_company', 'company', 'company_entity', 'counter_party', 'company_shortname'].includes(fieldKey)) {
@@ -1146,14 +1156,17 @@ function resolveLookupValue(moduleKey, fieldKey, val) {
   }
 
   // 2. Solve dynamic optionsFrom (either via config or fallback)
-  const optionsFrom = fieldDef ? fieldDef.optionsFrom : fallbackOptionsFrom;
+  const optionsFrom = (fieldDef && fieldDef.optionsFrom) ? fieldDef.optionsFrom : fallbackOptionsFrom;
+  if (optionsFrom === 'employee' || optionsFrom === 'employee_active') {
+    return resolveEmployeeName(val);
+  }
   if (optionsFrom && selectCache[optionsFrom]) {
     const refModKey = optionsFrom;
     const refMod = MODULES[refModKey];
     const optionArr = selectCache[refModKey];
 
-    const valKey = fieldDef ? (fieldDef.optionValue || 'id') : fallbackValueKey;
-    const labelKey = fieldDef ? fieldDef.optionLabel : fallbackLabelKey;
+    const valKey = (fieldDef && fieldDef.optionValue) ? fieldDef.optionValue : fallbackValueKey;
+    const labelKey = (fieldDef && fieldDef.optionLabel) ? fieldDef.optionLabel : fallbackLabelKey;
     
     // Create an O(1) Index Map for hyper-fast lookup if not exists
     if (!selectCache[`${refModKey}_index_${valKey}`] || selectCache[`${refModKey}_index_${valKey}`].size !== optionArr.length) {
@@ -3024,6 +3037,7 @@ async function renderTableView(moduleKey, page = 1, skipFetch = false) {
         fireAndForgetPromises.push(getSelectOptions('employee').catch(() => []));
       } else if (['account', 'mtr', 'asset', 'service'].includes(moduleKey)) {
         fireAndForgetPromises.push(getSelectOptions('my_company').catch(() => []));
+        fireAndForgetPromises.push(getSelectOptions('employee').catch(() => []));
       }
 
       Promise.all(fireAndForgetPromises).then(() => {
@@ -7638,7 +7652,7 @@ async function renderFieldHTML(moduleKey, field, record) {
     }, 50);
   } else if (field.key === 'sr_owner' || (field.type === 'multiselect' && field.optionsFrom)) {
     let opts = [];
-    const optValKey = field.optionValue || (field.key === 'sr_owner' ? 'email' : 'id');
+    const optValKey = field.optionValue || (field.key === 'sr_owner' ? 'employee_id' : 'id');
     const optLabelKey = field.optionLabel || (field.key === 'sr_owner' ? 'full_name' : 'name');
     const optionsFrom = field.optionsFrom || (field.key === 'sr_owner' ? 'employee' : null);
 
@@ -10107,19 +10121,28 @@ function getFiscalYear(dateStr) {
 }
 
 function getApprovalStatusForUser(record) {
-  const email = (authUser && authUser.email) ? authUser.email.toLowerCase() : '';
-  if (!email) return 'N/A';
-  // Determine which tier the user is
-  if (record.tier_1_approval && record.tier_1_approval.toLowerCase() === email) {
-    return record.tier_1_status || 'Not started yet';
+  if (!record) return 'N/A';
+  const empId = (authUser && authUser.employee_id) ? String(authUser.employee_id).toLowerCase() : '';
+  const email = (authUser && authUser.email) ? String(authUser.email).toLowerCase() : '';
+  const username = (authUser && authUser.username) ? String(authUser.username).toLowerCase() : '';
+  
+  const matchesUser = (val) => {
+    if (!val) return false;
+    const v = String(val).toLowerCase().trim();
+    return (empId && v === empId) || (email && v === email) || (username && v === username);
+  };
+
+  if (matchesUser(record.tier_1_approval)) {
+    return record.tier_1_status || 'Pending Approval';
   }
-  if (record.tier_2_approval && record.tier_2_approval.toLowerCase() === email) {
-    return record.tier_2_status || 'Not started yet';
+  if (matchesUser(record.tier_2_approval)) {
+    return record.tier_2_status || 'Pending Approval';
   }
-  if (record.tier_3_approval && record.tier_3_approval.toLowerCase() === email) {
-    return record.tier_3_status || 'Not started yet';
+  if (matchesUser(record.tier_3_approval)) {
+    return record.tier_3_status || 'Pending Approval';
   }
-  return 'N/A';
+
+  return record.sr_status || 'Pending Approval';
 }
 
 function getHighestTierApprovalStatus(record) {
@@ -10313,7 +10336,7 @@ function buildStatusCards(viewKey, data) {
   const neutralColor = '#6B7280';
   let cardConfigs = [];
 
-  if (viewKey === 'my_request') {
+  if (['my_request', 'my_approval', 'my_task', 'my_team'].includes(viewKey)) {
     let counts = {
       'Pending Approval': 0,
       'Approved': 0,
@@ -10708,7 +10731,7 @@ function applyDashboardFilters(viewKey) {
     const sr_status = r.sr_status || 'Unknown';
     const process_status = r.process_status || 'Unknown';
     const approval_status = r._cache?.approvalStatus || getApprovalStatusForUser(r);
-    const sr_owner = r._cache?.srOwnerName || resolveEmployeeName(r.sr_owner) || 'Unknown';
+    const sr_owner = r._cache?.srOwnerName || (Array.isArray(r.sr_owner_name) ? r.sr_owner_name.filter(Boolean).join(', ') : null) || resolveEmployeeName(r.sr_owner) || 'Unknown';
     const isRated = (r.rating && typeof r.rating === 'object' && r.rating.point !== undefined && r.rating.point !== null);
     const rating_status = isRated ? 'Rated' : 'Pending Rating';
 
@@ -10844,7 +10867,7 @@ function applyDashboardFilters(viewKey) {
          const rating_status = r._cache?.ratingStatus || ((r.rating !== null && r.rating !== undefined) ? 'Rated' : 'Pending Rating');
          
          counts['fy_' + fy] = (counts['fy_' + fy] || 0) + 1;
-         if (viewKey === 'my_request') {
+         if (['my_request', 'my_approval', 'my_task', 'my_team'].includes(viewKey)) {
              counts['sr_status_' + sr_status] = (counts['sr_status_' + sr_status] || 0) + 1;
              counts['process_status_' + process_status] = (counts['process_status_' + process_status] || 0) + 1;
              counts['rating_status_' + rating_status] = (counts['rating_status_' + rating_status] || 0) + 1;

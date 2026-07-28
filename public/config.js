@@ -870,7 +870,7 @@ const MODULES = {
       { key: 'bank_name', label: 'Bank Name' },
       { key: 'account_number', label: 'Account No.' },
       { key: 'company_entity', label: 'My Company', labelKey: 'col.my_company', optionsFrom: 'my_company', optionValue: 'my_company_id', optionLabel: 'company_shortname' },
-      { key: 'transaction_managed_by', label: 'Transaction Managed By' },
+      { key: 'transaction_managed_by', label: 'Transaction Managed By', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name' },
       { key: 'finance_control', label: 'Finance Control', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name' },
       { key: 'account_infor', label: 'Account Info' }
     ],
@@ -886,7 +886,7 @@ const MODULES = {
       { key: 'currency', label: 'CURRENCY', type: 'select', options: ['VND', 'USD', 'EUR', 'MMK', 'SGD', 'THB'] },
       { key: 'exchange_rate', label: 'EXCHANGE RATE', type: 'text' },
       { section: 'management & control' },
-      { key: 'transaction_managed_by', label: 'TRANSACTION MANAGED BY', type: 'text', full: true },
+      { key: 'transaction_managed_by', label: 'TRANSACTION MANAGED BY', type: 'multi-select', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name', full: true },
       { key: 'finance_control', label: 'FINANCE CONTROL', type: 'select', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name' },
       { section: 'additional information' },
       { key: 'account_infor', label: 'ACCOUNT INFOR', type: 'textarea', full: true }
@@ -905,8 +905,8 @@ const MODULES = {
       { key: 'balance', label: 'BALANCE' },
       { key: 'balance_in_vnd', label: 'BALANCE IN VN' },
       { section: 'management & control' },
-      { key: 'transaction_managed_by', label: 'TRANSACTION MANAGED BY' },
-      { key: 'finance_control', label: 'FINANCE CONTROL' },
+      { key: 'transaction_managed_by', label: 'TRANSACTION MANAGED BY', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name' },
+      { key: 'finance_control', label: 'FINANCE CONTROL', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name' },
       { section: 'additional information' },
       { key: 'request', label: 'REQUEST' },
       { key: 'account_infor', label: 'ACCOUNT INFOR' }
@@ -1131,7 +1131,7 @@ const MODULES = {
       { key: 'table_name', label: 'Table' },
       { key: 'request_id', label: 'Record ID' },
       { key: 'description', label: 'Description' },
-      { key: 'username', label: 'User Email' },
+      { key: 'username', label: 'User', optionsFrom: 'employee', optionValue: 'email', optionLabel: 'full_name' },
       { key: 'changes', label: 'Changes' },
     ],
     fields: [
@@ -1139,7 +1139,7 @@ const MODULES = {
       { key: 'table_name', label: 'Table', type: 'text', readOnly: true },
       { key: 'request_id', label: 'Record ID', type: 'text', readOnly: true },
       { key: 'description', label: 'Description', type: 'text', readOnly: true },
-      { key: 'username', label: 'User Email', type: 'text', readOnly: true },
+      { key: 'username', label: 'User', type: 'text', readOnly: true, optionsFrom: 'employee', optionValue: 'email', optionLabel: 'full_name' },
       { key: 'changes', label: 'Changes', type: 'textarea', readOnly: true, full: true },
     ],
     readOnly: true,

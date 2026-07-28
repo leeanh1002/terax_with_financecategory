@@ -590,19 +590,19 @@ router.get('/:tableName', async (req, res) => {
     } else if (tableName === 'request') {
       baseTableOrCTE = `(
         SELECT r.*, mc.company_shortname as company_id, p.policy_name, p.approval_level as policy_approval_level, p.elements as policy_elements,
-          e.full_name as requester, e2.full_name as sr_creater, e3.full_name as tier_1_approval, e4.full_name as tier_2_approval, e5.full_name as tier_3_approval, e6.full_name as policy_lead,
+          e.full_name as requester_name, e2.full_name as sr_creater_name, e3.full_name as tier_1_approval_name, e4.full_name as tier_2_approval_name, e5.full_name as tier_3_approval_name, e6.full_name as policy_lead_name,
           (
-            SELECT array_agg(e7.full_name) 
+            SELECT array_agg(COALESCE(e7.full_name, owner_id)) 
             FROM unnest(r.sr_owner) AS owner_id 
-            LEFT JOIN employee e7 ON e7.employee_id = owner_id
-          ) as sr_owner
+            LEFT JOIN employee e7 ON e7.employee_id = owner_id OR LOWER(e7.email) = LOWER(owner_id)
+          ) as sr_owner_name
         FROM "request" r
-        LEFT JOIN "employee" e ON r.requester = e.employee_id
-        LEFT JOIN "employee" e2 ON r.sr_creater = e2.employee_id
-        LEFT JOIN "employee" e3 ON r.tier_1_approval = e3.employee_id
-        LEFT JOIN "employee" e4 ON r.tier_2_approval = e4.employee_id
-        LEFT JOIN "employee" e5 ON r.tier_3_approval = e5.employee_id
-        LEFT JOIN "employee" e6 ON r.policy_lead = e6.employee_id
+        LEFT JOIN "employee" e ON r.requester = e.employee_id OR LOWER(r.requester) = LOWER(e.email)
+        LEFT JOIN "employee" e2 ON r.sr_creater = e2.employee_id OR LOWER(r.sr_creater) = LOWER(e2.email)
+        LEFT JOIN "employee" e3 ON r.tier_1_approval = e3.employee_id OR LOWER(r.tier_1_approval) = LOWER(e3.email)
+        LEFT JOIN "employee" e4 ON r.tier_2_approval = e4.employee_id OR LOWER(r.tier_2_approval) = LOWER(e4.email)
+        LEFT JOIN "employee" e5 ON r.tier_3_approval = e5.employee_id OR LOWER(r.tier_3_approval) = LOWER(e5.email)
+        LEFT JOIN "employee" e6 ON r.policy_lead = e6.employee_id OR LOWER(r.policy_lead) = LOWER(e6.email)
         LEFT JOIN "my_company" mc ON e.company_id = mc.my_company_id
         LEFT JOIN "policy_and_program" p ON r.request_type = p.policy_id::text
       ) as "${tableName}"`;
@@ -1828,9 +1828,11 @@ async function validateRequestTypeRestrictions(requesterEmail, requestType, clie
   const policyDept = policy.department_id;
   if (!policyComp && !policyDept) return;
   const empRes = await client.query(
-    `SELECT company_id, department_id 
+    `SELECT company_id, department_id, employee_id 
      FROM employee 
-     WHERE email = $1 OR employee_id = $1`, 
+     WHERE LOWER(TRIM(email)) = LOWER(TRIM($1)) 
+        OR LOWER(TRIM(employee_id)) = LOWER(TRIM($1)) 
+        OR LOWER(TRIM(username)) = LOWER(TRIM($1))`, 
     [requesterEmail]
   );
   if (empRes.rows.length === 0) {

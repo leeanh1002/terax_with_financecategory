@@ -38,10 +38,10 @@ router.get('/', async (req, res) => {
         d.department_name,
         (SELECT COUNT(*)::int FROM request r WHERE r.request_type = p.policy_id AND r.deleted_at IS NULL) AS request_count
       FROM POLICY_AND_PROGRAM p
-      LEFT JOIN EMPLOYEE t1 ON p.tier1_approval = t1.email
-      LEFT JOIN EMPLOYEE t2 ON p.tier2_approval = t2.email
-      LEFT JOIN EMPLOYEE t3 ON p.tier3_approval = t3.email
-      LEFT JOIN EMPLOYEE sr ON p.sr_owner = sr.email
+      LEFT JOIN EMPLOYEE t1 ON (p.tier1_approval = t1.employee_id OR p.tier1_approval = t1.email)
+      LEFT JOIN EMPLOYEE t2 ON (p.tier2_approval = t2.employee_id OR p.tier2_approval = t2.email)
+      LEFT JOIN EMPLOYEE t3 ON (p.tier3_approval = t3.employee_id OR p.tier3_approval = t3.email)
+      LEFT JOIN EMPLOYEE sr ON (p.sr_owner = sr.employee_id OR p.sr_owner = sr.email)
       LEFT JOIN MY_COMPANY mc ON CAST(p.company_id AS text) = CAST(mc.my_company_id AS text)
       LEFT JOIN DEPARTMENT d ON CAST(p.department_id AS text) = CAST(d.department_id AS text)
       ${whereStr}
@@ -68,10 +68,10 @@ router.get('/:id', async (req, res) => {
         d.department_name,
         (SELECT COUNT(*)::int FROM request r WHERE r.request_type = p.policy_id AND r.deleted_at IS NULL) AS request_count
       FROM POLICY_AND_PROGRAM p
-      LEFT JOIN EMPLOYEE t1 ON p.tier1_approval = t1.email
-      LEFT JOIN EMPLOYEE t2 ON p.tier2_approval = t2.email
-      LEFT JOIN EMPLOYEE t3 ON p.tier3_approval = t3.email
-      LEFT JOIN EMPLOYEE sr ON p.sr_owner = sr.email
+      LEFT JOIN EMPLOYEE t1 ON (p.tier1_approval = t1.employee_id OR p.tier1_approval = t1.email)
+      LEFT JOIN EMPLOYEE t2 ON (p.tier2_approval = t2.employee_id OR p.tier2_approval = t2.email)
+      LEFT JOIN EMPLOYEE t3 ON (p.tier3_approval = t3.employee_id OR p.tier3_approval = t3.email)
+      LEFT JOIN EMPLOYEE sr ON (p.sr_owner = sr.employee_id OR p.sr_owner = sr.email)
       LEFT JOIN MY_COMPANY mc ON CAST(p.company_id AS text) = CAST(mc.my_company_id AS text)
       LEFT JOIN DEPARTMENT d ON CAST(p.department_id AS text) = CAST(d.department_id AS text)
       WHERE p.policy_id = $1
