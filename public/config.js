@@ -323,6 +323,7 @@ const MODULES = {
       { key: 'policy_name', label: 'Policy Name' },
       { key: 'policy_type', label: 'Policy Type' },
       { key: 'description', label: 'Description' },
+      { key: 'request_count', label: 'Request', type: 'child_count' },
       { key: 'policy_lead', label: 'Policy Lead', optionsFrom: 'employee', optionValue: 'email', optionLabel: 'full_name' },
       { key: 'sr_owner', label: 'SR Owner', optionsFrom: 'employee', optionValue: 'email', optionLabel: 'full_name' },
       { key: 'tier1_approval', label: 'Tier 1', optionsFrom: 'employee', optionValue: 'email', optionLabel: 'full_name' },
@@ -617,7 +618,7 @@ const MODULES = {
     columns: [
       { key: 'expense_id', label: 'ID', hidden: true },
       { key: 'description', label: 'Description' },
-      { key: 'expense', label: 'Expense name', optionsFrom: 'v_finance', optionValue: 'id', optionLabel: 'finance_label' },
+      { key: 'expense', label: 'Expense name', optionsFrom: 'finance', optionValue: 'id', optionLabel: 'finance_label' },
       { key: 'request', label: 'Request', optionsFrom: 'request', optionValue: 'request_id', optionLabel: 'description' },
       { key: 'employee', label: 'Employee', optionsFrom: 'employee', optionValue: 'email', optionLabel: 'full_name' },
       { key: 'value_before_vat', label: 'Value' },
@@ -625,7 +626,7 @@ const MODULES = {
     ],
     fields: [
       { section: 'expense summary' },
-      { key: 'expense', label: 'EXPENSE', type: 'select', optionsFrom: 'v_finance', optionValue: 'id', optionLabel: 'finance_label', required: true },
+      { key: 'expense', label: 'EXPENSE', type: 'select', optionsFrom: 'finance', optionValue: 'id', optionLabel: 'finance_label', required: true },
       { key: 'expense_type', label: 'EXPENSE TYPE', type: 'segmented', options: ['CAPEX', 'OPEX'], required: true },
       { key: 'my_company', label: 'MY COMPANY', labelKey: 'col.my_company', type: 'select', optionsFrom: 'my_company', optionValue: 'company_shortname', optionLabel: 'company_shortname', required: true },
       { key: 'cost_type', label: 'COST TYPE', type: 'text', required: true },
@@ -760,6 +761,7 @@ const MODULES = {
     endpoint: '/table/invoice',
     pk: 'invoice_id',
     icon: '📁',
+    groupBy: ['invoice_status', 'invoice_type', 'currency'],
     columns: [
       { key: 'invoice_id', label: 'ID', hidden: true },
       { key: 'request', label: 'Request', optionsFrom: 'request', optionValue: 'request_id', optionLabel: 'description' },
@@ -834,14 +836,17 @@ const MODULES = {
     children: ['expense']
   },
 
-  v_finance: {
+  finance: {
     label: 'Finance',
     subtitle: 'Manage finance list',
-    endpoint: '/table/v_finance',
+    endpoint: '/table/finance',
     pk: 'id',
     columns: [
       { key: 'id', label: 'ID', hidden: true },
-      { key: 'finance_label', label: 'Finance Label' }
+      { key: 'account_code', label: 'Account Code' },
+      { key: 'account_type', label: 'Account Type' },
+      { key: 'account_name', label: 'Account Name' },
+      { key: 'example', label: 'Example' }
     ],
     displayName: (r) => r.finance_label || r.id
   },
@@ -1120,14 +1125,13 @@ const MODULES = {
     endpoint: '/my-views/request-activity-log',
     pk: 'id',
     icon: 'history',
-    hasRowActions: true,
+    hasRowActions: false,
     columns: [
       { key: 'log_time', label: 'Time' },
       { key: 'table_name', label: 'Table' },
       { key: 'request_id', label: 'Record ID' },
       { key: 'description', label: 'Description' },
       { key: 'username', label: 'User Email' },
-      { key: 'action', label: 'Action' },
       { key: 'changes', label: 'Changes' },
     ],
     fields: [
@@ -1136,7 +1140,6 @@ const MODULES = {
       { key: 'request_id', label: 'Record ID', type: 'text', readOnly: true },
       { key: 'description', label: 'Description', type: 'text', readOnly: true },
       { key: 'username', label: 'User Email', type: 'text', readOnly: true },
-      { key: 'action', label: 'Action', type: 'text', readOnly: true },
       { key: 'changes', label: 'Changes', type: 'textarea', readOnly: true, full: true },
     ],
     readOnly: true,
@@ -1192,7 +1195,8 @@ MODULES.my_request = {
   subtitle: 'Track your requests',
   endpoint: '/my-views/my-request',
   writeTable: 'request',
-  icon: 'check_box'
+  icon: 'check_box',
+  fields: MODULES.request.fields.map(f => f.key === 'elements' ? { ...f, hidden: true } : f)
 };
 
 MODULES.my_approval = {
