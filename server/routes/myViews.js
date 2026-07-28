@@ -206,6 +206,7 @@ router.get('/:viewType', async (req, res) => {
   if (!user || !user.email) return res.status(401).json({ error: 'Unauthorized' });
 
   const email = user.email.toLowerCase();
+  const empId = (user.employee_id || '').toLowerCase();
   const isSuperAdmin = user.role && user.role.toUpperCase() === 'SUPER ADMIN';
 
   try {
@@ -217,60 +218,60 @@ router.get('/:viewType', async (req, res) => {
       query = `
         SELECT r.*, mc.company_shortname as company_id, p.policy_name 
         FROM request r
-        LEFT JOIN employee e ON r.requester = e.email
+        LEFT JOIN employee e ON (r.requester = e.employee_id OR r.requester = e.email)
         LEFT JOIN my_company mc ON e.company_id = mc.my_company_id
         LEFT JOIN policy_and_program p ON r.request_type = p.policy_id::text
-        WHERE (r.sr_creater = $1 OR r.requester = $1)
+        WHERE (LOWER(r.sr_creater) IN ($1, $2) OR LOWER(r.requester) IN ($1, $2))
           ${isSuperAdmin ? '' : 'AND r.deleted_at IS NULL'}
         ORDER BY r.created_date DESC NULLS LAST
         LIMIT 1000
       `;
-      values = [email];
+      values = [empId, email];
     } else if (viewType === 'my-approval') {
       // Requests where user is one of the tier approvers
       // Exclude requests where a preceding tier has already rejected
       query = `
         SELECT r.*, mc.company_shortname as company_id, p.policy_name 
         FROM request r
-        LEFT JOIN employee e ON r.requester = e.email
+        LEFT JOIN employee e ON (r.requester = e.employee_id OR r.requester = e.email)
         LEFT JOIN my_company mc ON e.company_id = mc.my_company_id
         LEFT JOIN policy_and_program p ON r.request_type = p.policy_id::text
         WHERE r.sr_status != 'Draft'
           ${isSuperAdmin ? '' : 'AND r.deleted_at IS NULL'}
           AND (
-            r.tier_1_approval = $1
-            OR (r.tier_2_approval = $1 AND COALESCE(LOWER(r.tier_1_status), '') != 'rejected')
-            OR (r.tier_3_approval = $1 AND COALESCE(LOWER(r.tier_1_status), '') != 'rejected' AND COALESCE(LOWER(r.tier_2_status), '') != 'rejected')
+            LOWER(r.tier_1_approval) IN ($1, $2)
+            OR (LOWER(r.tier_2_approval) IN ($1, $2) AND COALESCE(LOWER(r.tier_1_status), '') != 'rejected')
+            OR (LOWER(r.tier_3_approval) IN ($1, $2) AND COALESCE(LOWER(r.tier_1_status), '') != 'rejected' AND COALESCE(LOWER(r.tier_2_status), '') != 'rejected')
           )
         ORDER BY r.created_date DESC NULLS LAST
         LIMIT 1000
       `;
-      values = [email];
+      values = [empId, email];
     } else if (viewType === 'my-task') {
       // Requests where user is sr_owner
       query = `
         SELECT r.*, mc.company_shortname as company_id, p.policy_name 
         FROM request r
-        LEFT JOIN employee e ON r.requester = e.email
+        LEFT JOIN employee e ON (r.requester = e.employee_id OR r.requester = e.email)
         LEFT JOIN my_company mc ON e.company_id = mc.my_company_id
         LEFT JOIN policy_and_program p ON r.request_type = p.policy_id::text
-        WHERE $1 = ANY(r.sr_owner)
+        WHERE EXISTS (SELECT 1 FROM UNNEST(r.sr_owner) x WHERE LOWER(x) IN ($1, $2))
           ${isSuperAdmin ? '' : 'AND r.deleted_at IS NULL'}
         ORDER BY r.created_date DESC NULLS LAST
         LIMIT 1000
       `;
-      values = [email];
+      values = [empId, email];
     } else if (viewType === 'my-team') {
       // Requests where user is policy_lead OR the manager of the sr_owner
       // AND sr_status = 'Approved'
       query = `
         SELECT DISTINCT ON (r.created_date, r.request_id) r.*, mc.company_shortname as company_id, p.policy_name, emp.full_name as sr_owner_fullname, emp.direct_manager
         FROM request r
-        LEFT JOIN employee e ON r.requester = e.email
+        LEFT JOIN employee e ON (r.requester = e.employee_id OR r.requester = e.email)
         LEFT JOIN my_company mc ON e.company_id = mc.my_company_id
         LEFT JOIN policy_and_program p ON r.request_type = p.policy_id::text
-        LEFT JOIN employee emp ON emp.email = ANY(r.sr_owner)
-        WHERE (r.policy_lead = $1 OR emp.direct_manager = $1)
+        LEFT JOIN employee emp ON (emp.employee_id = ANY(r.sr_owner) OR emp.email = ANY(r.sr_owner))
+        WHERE (LOWER(r.policy_lead) IN ($1, $2) OR LOWER(emp.direct_manager) IN ($1, $2))
           AND (r.tier_1_approval IS NULL OR r.tier_1_approval = '' OR r.tier_1_status IN ('Approved', 'approved'))
           AND (r.tier_2_approval IS NULL OR r.tier_2_approval = '' OR r.tier_2_status IN ('Approved', 'approved'))
           AND (r.tier_3_approval IS NULL OR r.tier_3_approval = '' OR r.tier_3_status IN ('Approved', 'approved'))
@@ -279,7 +280,7 @@ router.get('/:viewType', async (req, res) => {
         ORDER BY r.created_date DESC NULLS LAST, r.request_id
         LIMIT 1000
       `;
-      values = [email];
+      values = [empId, email];
     } else {
       return res.status(400).json({ error: 'Invalid view type' });
     }
@@ -291,11 +292,11 @@ router.get('/:viewType', async (req, res) => {
           ${query}
         ) as search_wrapper
         WHERE (
-          request_id ILIKE $2 OR
-          description ILIKE $2 OR
-          policy_name ILIKE $2 OR
-          requester ILIKE $2 OR
-          EXISTS (SELECT 1 FROM UNNEST(COALESCE(sr_owner, ARRAY[]::text[])) x WHERE x ILIKE $2)
+          request_id ILIKE $3 OR
+          description ILIKE $3 OR
+          policy_name ILIKE $3 OR
+          requester ILIKE $3 OR
+          EXISTS (SELECT 1 FROM UNNEST(COALESCE(sr_owner, ARRAY[]::text[])) x WHERE x ILIKE $3)
         )
       `;
       values.push(`%${search}%`);
