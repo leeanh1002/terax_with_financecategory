@@ -227,9 +227,15 @@ router.get('/:viewType', async (req, res) => {
     if (viewType === 'my-request') {
       // Requests where user is sr_creater or requester
       query = `
-        SELECT r.*, mc.company_shortname as company_id, p.policy_name 
+        SELECT r.*, mc.company_shortname as company_id, p.policy_name,
+          e.full_name as requester, e2.full_name as sr_creater, e3.full_name as tier_1_approval, e4.full_name as tier_2_approval, e5.full_name as tier_3_approval, e6.full_name as policy_lead
         FROM request r
         LEFT JOIN employee e ON r.requester = e.employee_id
+        LEFT JOIN employee e2 ON r.sr_creater = e2.employee_id
+        LEFT JOIN employee e3 ON r.tier_1_approval = e3.employee_id
+        LEFT JOIN employee e4 ON r.tier_2_approval = e4.employee_id
+        LEFT JOIN employee e5 ON r.tier_3_approval = e5.employee_id
+        LEFT JOIN employee e6 ON r.policy_lead = e6.employee_id
         LEFT JOIN my_company mc ON e.company_id = mc.my_company_id
         LEFT JOIN policy_and_program p ON r.request_type = p.policy_id::text
         WHERE (LOWER(r.sr_creater) = LOWER($1) OR LOWER(r.requester) = LOWER($1))
@@ -242,9 +248,15 @@ router.get('/:viewType', async (req, res) => {
       // Requests where user is one of the tier approvers
       // Exclude requests where a preceding tier has already rejected
       query = `
-        SELECT r.*, mc.company_shortname as company_id, p.policy_name 
+        SELECT r.*, mc.company_shortname as company_id, p.policy_name,
+          e.full_name as requester, e2.full_name as sr_creater, e3.full_name as tier_1_approval, e4.full_name as tier_2_approval, e5.full_name as tier_3_approval, e6.full_name as policy_lead
         FROM request r
         LEFT JOIN employee e ON r.requester = e.employee_id
+        LEFT JOIN employee e2 ON r.sr_creater = e2.employee_id
+        LEFT JOIN employee e3 ON r.tier_1_approval = e3.employee_id
+        LEFT JOIN employee e4 ON r.tier_2_approval = e4.employee_id
+        LEFT JOIN employee e5 ON r.tier_3_approval = e5.employee_id
+        LEFT JOIN employee e6 ON r.policy_lead = e6.employee_id
         LEFT JOIN my_company mc ON e.company_id = mc.my_company_id
         LEFT JOIN policy_and_program p ON r.request_type = p.policy_id::text
         WHERE r.sr_status = 'Processing'
@@ -261,9 +273,15 @@ router.get('/:viewType', async (req, res) => {
     } else if (viewType === 'my-task') {
       // Requests where user is sr_owner
       query = `
-        SELECT r.*, mc.company_shortname as company_id, p.policy_name 
+        SELECT r.*, mc.company_shortname as company_id, p.policy_name,
+          e.full_name as requester, e2.full_name as sr_creater, e3.full_name as tier_1_approval, e4.full_name as tier_2_approval, e5.full_name as tier_3_approval, e6.full_name as policy_lead
         FROM request r
         LEFT JOIN employee e ON r.requester = e.employee_id
+        LEFT JOIN employee e2 ON r.sr_creater = e2.employee_id
+        LEFT JOIN employee e3 ON r.tier_1_approval = e3.employee_id
+        LEFT JOIN employee e4 ON r.tier_2_approval = e4.employee_id
+        LEFT JOIN employee e5 ON r.tier_3_approval = e5.employee_id
+        LEFT JOIN employee e6 ON r.policy_lead = e6.employee_id
         LEFT JOIN my_company mc ON e.company_id = mc.my_company_id
         LEFT JOIN policy_and_program p ON r.request_type = p.policy_id::text
         WHERE LOWER($1) = ANY(SELECT LOWER(unnest) FROM unnest(r.sr_owner))
@@ -276,9 +294,15 @@ router.get('/:viewType', async (req, res) => {
       // Requests where user is policy_lead OR the manager of the sr_owner
       // AND sr_status = 'Approved'
       query = `
-        SELECT DISTINCT ON (r.created_date, r.request_id) r.*, mc.company_shortname as company_id, p.policy_name, emp.full_name as sr_owner_fullname, emp.direct_manager
+        SELECT DISTINCT ON (r.created_date, r.request_id) r.*, mc.company_shortname as company_id, p.policy_name,
+          e.full_name as requester, e2.full_name as sr_creater, e3.full_name as tier_1_approval, e4.full_name as tier_2_approval, e5.full_name as tier_3_approval, e6.full_name as policy_lead
         FROM request r
         LEFT JOIN employee e ON r.requester = e.employee_id
+        LEFT JOIN employee e2 ON r.sr_creater = e2.employee_id
+        LEFT JOIN employee e3 ON r.tier_1_approval = e3.employee_id
+        LEFT JOIN employee e4 ON r.tier_2_approval = e4.employee_id
+        LEFT JOIN employee e5 ON r.tier_3_approval = e5.employee_id
+        LEFT JOIN employee e6 ON r.policy_lead = e6.employee_id
         LEFT JOIN my_company mc ON e.company_id = mc.my_company_id
         LEFT JOIN policy_and_program p ON r.request_type = p.policy_id::text
         LEFT JOIN employee emp ON emp.employee_id = ANY(r.sr_owner)
