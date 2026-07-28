@@ -590,7 +590,12 @@ router.get('/:tableName', async (req, res) => {
     } else if (tableName === 'request') {
       baseTableOrCTE = `(
         SELECT r.*, mc.company_shortname as company_id, p.policy_name, p.approval_level as policy_approval_level, p.elements as policy_elements,
-          e.full_name as requester, e2.full_name as sr_creater, e3.full_name as tier_1_approval, e4.full_name as tier_2_approval, e5.full_name as tier_3_approval, e6.full_name as policy_lead
+          e.full_name as requester, e2.full_name as sr_creater, e3.full_name as tier_1_approval, e4.full_name as tier_2_approval, e5.full_name as tier_3_approval, e6.full_name as policy_lead,
+          (
+            SELECT array_agg(e7.full_name) 
+            FROM unnest(r.sr_owner) AS owner_id 
+            LEFT JOIN employee e7 ON e7.employee_id = owner_id
+          ) as sr_owner
         FROM "request" r
         LEFT JOIN "employee" e ON r.requester = e.employee_id
         LEFT JOIN "employee" e2 ON r.sr_creater = e2.employee_id
