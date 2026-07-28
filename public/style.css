@@ -1189,6 +1189,13 @@ body .data-table tbody tr.hidden-by-group {
   padding: 10px 14px;
 }
 
+.form-select:disabled,
+.form-select[disabled] {
+  background-image: none !important;
+  padding-right: 14px !important;
+  cursor: not-allowed !important;
+}
+
 .form-textarea {
   resize: vertical;
   min-height: 80px;
@@ -3182,6 +3189,15 @@ body.setup-active .sidebar-nav .nav-item:not(#nav-setup)::after {
   padding-right: 36px !important;
 }
 
+.modal.slide-over .form-select:disabled,
+.modal.slide-over .form-select[disabled],
+#form-modal.request-form-modal .form-select:disabled,
+#form-modal.request-form-modal .form-select[disabled] {
+  background-image: none !important;
+  padding-right: 14px !important;
+  cursor: not-allowed !important;
+}
+
 .modal.slide-over .form-select option {
   background: #FFFFFF !important;
   color: #111827 !important;
@@ -3413,6 +3429,15 @@ body .modal.slide-over .form-multiselect-pill.active:hover {
   cursor: pointer;
 }
 
+.searchable-dropdown-input:disabled,
+.searchable-dropdown-input[disabled],
+.searchable-dropdown-input[readonly] {
+  background: var(--bg-hover) !important;
+  opacity: 0.8 !important;
+  cursor: not-allowed !important;
+  padding-right: 14px !important;
+}
+
 .searchable-dropdown-arrow {
   position: absolute;
   right: 14px;
@@ -3421,6 +3446,15 @@ body .modal.slide-over .form-multiselect-pill.active:hover {
   color: var(--text-secondary);
   pointer-events: none;
   font-size: 20px;
+}
+
+.searchable-dropdown-input:disabled ~ .searchable-dropdown-arrow,
+.searchable-dropdown-input[disabled] ~ .searchable-dropdown-arrow,
+.searchable-dropdown-input[readonly] ~ .searchable-dropdown-arrow,
+.searchable-dropdown-container:has(.searchable-dropdown-input:disabled) .searchable-dropdown-arrow,
+.searchable-dropdown-container:has(.searchable-dropdown-input[disabled]) .searchable-dropdown-arrow,
+.searchable-dropdown-container:has(.searchable-dropdown-input[readonly]) .searchable-dropdown-arrow {
+  display: none !important;
 }
 
 .searchable-dropdown-list {

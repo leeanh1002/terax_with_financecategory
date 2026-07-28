@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict k6qUX8KjKUWIZRzIUcYskMz7TjO9JeLh6vWPdZ8M3h3JKQGL0nFOggLe4wjSFtV
+\restrict vXvN0OHSRZ0ZPFWT3ybNjk5CWgdlaucHIhW3eaZggdCCCP8OcGJsWeDOdDUvd8b
 
 -- Dumped from database version 18.4 (Debian 18.4-1.pgdg13+1)
 -- Dumped by pg_dump version 18.4 (Debian 18.4-1.pgdg13+1)
@@ -27,6 +27,20 @@ COMMENT ON SCHEMA public IS '';
 
 
 --
+-- Name: postgres_fdw; Type: EXTENSION; Schema: -; Owner: -
+--
+
+CREATE EXTENSION IF NOT EXISTS postgres_fdw WITH SCHEMA public;
+
+
+--
+-- Name: EXTENSION postgres_fdw; Type: COMMENT; Schema: -; Owner: 
+--
+
+COMMENT ON EXTENSION postgres_fdw IS 'foreign-data wrapper for remote PostgreSQL servers';
+
+
+--
 -- Name: audit_log_trigger(); Type: FUNCTION; Schema: public; Owner: teraxadmin
 --
 
@@ -34,28 +48,64 @@ CREATE FUNCTION public.audit_log_trigger() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
   DECLARE
-      changed_fields jsonb;
-      log_entry jsonb;
-      new_json jsonb;
-      user_val text;
+      v_pk_col TEXT;
+      v_record_id TEXT;
+      v_action TEXT;
+      user_val TEXT;
+      changed_fields JSONB;
   BEGIN
-      IF TG_OP = 'INSERT' THEN
-          new_json = to_jsonb(NEW);
-          user_val = COALESCE(new_json->>'created_by', new_json->>'updated_by', 'system');
+      -- Query the primary key column name dynamically from postgres catalogs
+      SELECT a.attname INTO v_pk_col
+      FROM pg_index i
+      JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = ANY(i.indkey)
+      WHERE i.indrelid = TG_RELID AND i.indisprimary
+      LIMIT 1;
+
+      IF v_pk_col IS NULL THEN
+          v_pk_col := 'id'; -- Fallback
+      END IF;
+
+      -- Resolve the record_id based on operation
+      IF (TG_OP = 'DELETE') THEN
+          v_record_id := COALESCE(to_jsonb(OLD) ->> v_pk_col, 'unknown');
+      ELSE
+          v_record_id := COALESCE(to_jsonb(NEW) ->> v_pk_col, 'unknown');
+      END IF;
+
+      -- Resolve the user executing the change
+      BEGIN
+          user_val := current_setting('app.current_user', true);
+      EXCEPTION WHEN OTHERS THEN
+          user_val := NULL;
+      END;
+
+      IF user_val IS NULL OR user_val = '' THEN
+          IF (TG_OP = 'DELETE') THEN
+              user_val := COALESCE(OLD.updated_by, OLD.created_by, 'system');
+          ELSE
+              user_val := COALESCE(NEW.updated_by, NEW.created_by, 'system');
+          END IF;
+      END IF;
+
+      IF (TG_OP = 'INSERT') THEN
+          v_action := 'created record';
           
           SELECT jsonb_object_agg(key, jsonb_build_object('old', null, 'new', value)) INTO changed_fields
-          FROM jsonb_each(new_json)
-          WHERE key NOT IN ('updated_date', 'log', 'updated_by', 'created_date', 'created_by', 'notification_logs') AND value IS NOT NULL;
+          FROM jsonb_each(to_jsonb(NEW))
+          WHERE key NOT IN ('log', 'updated_date', 'updated_by', 'created_date', 'created_by') AND value IS NOT NULL;
 
-          log_entry = jsonb_build_object(
-              'timestamp', to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
-              'user', user_val,
-              'action', 'created record',
-              'changes', COALESCE(changed_fields, '{}'::jsonb)
-          );
-          NEW.log = jsonb_build_array(log_entry);
-      ELSIF TG_OP = 'UPDATE' THEN
-          NEW.updated_date = CURRENT_TIMESTAMP;
+          INSERT INTO audit_logs (table_name, record_id, action, changes, changed_by)
+          VALUES (TG_TABLE_NAME, v_record_id, v_action, COALESCE(changed_fields, '{}'::jsonb), user_val);
+
+      ELSIF (TG_OP = 'UPDATE') THEN
+          v_action := 'updated record';
+          
+          -- Set updated_date automatically in NEW record if columns exist
+          BEGIN
+              NEW.updated_date := CURRENT_TIMESTAMP;
+          EXCEPTION WHEN OTHERS THEN
+              -- Ignore if column doesn't exist
+          END;
 
           SELECT jsonb_object_agg(key, jsonb_build_object('old', old_val, 'new', new_val)) INTO changed_fields
           FROM (
@@ -63,45 +113,22 @@ CREATE FUNCTION public.audit_log_trigger() RETURNS trigger
               FROM jsonb_each(to_jsonb(OLD)) o
               JOIN jsonb_each(to_jsonb(NEW)) n ON o.key = n.key
               WHERE o.value IS DISTINCT FROM n.value
-                AND o.key NOT IN ('updated_date', 'log', 'updated_by', 'created_date', 'created_by', 'notification_logs')
+                AND o.key NOT IN ('log', 'updated_date', 'updated_by', 'created_date', 'created_by')
           ) t;
 
           IF changed_fields IS NOT NULL AND changed_fields != '{}'::jsonb THEN
-              DECLARE
-                  old_len int = 0;
-                  new_len int = 0;
-              BEGIN
-                  IF OLD.log IS NOT NULL AND jsonb_typeof(OLD.log) = 'array' THEN
-                      old_len = jsonb_array_length(OLD.log);
-                  END IF;
-                  IF NEW.log IS NOT NULL AND jsonb_typeof(NEW.log) = 'array' THEN
-                      new_len = jsonb_array_length(NEW.log);
-                  END IF;
-
-                  IF new_len > old_len THEN
-                      -- A manual log was appended. Let's merge the changed_fields into the last element of NEW.log
-                      DECLARE
-                          last_idx int = new_len - 1;
-                          last_entry jsonb = NEW.log -> last_idx;
-                      BEGIN
-                          IF last_entry ? 'changes' THEN
-                              NEW.log = jsonb_set(NEW.log, array[last_idx::text], last_entry || jsonb_build_object('changes', (last_entry->'changes') || changed_fields));
-                          ELSE
-                              NEW.log = jsonb_set(NEW.log, array[last_idx::text], last_entry || jsonb_build_object('changes', changed_fields));
-                          END IF;
-                      END;
-                  ELSE
-                      -- No manual log was appended. Create a generic "updated record" log entry.
-                      log_entry = jsonb_build_object(
-                          'timestamp', to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
-                          'user', COALESCE(NEW.updated_by, OLD.updated_by, 'system'),
-                          'action', 'updated record',
-                          'changes', changed_fields
-                      );
-                      NEW.log = COALESCE(NEW.log, OLD.log, '[]'::jsonb) || jsonb_build_array(log_entry);
-                  END IF;
-              END;
+              INSERT INTO audit_logs (table_name, record_id, action, changes, changed_by)
+              VALUES (TG_TABLE_NAME, v_record_id, v_action, changed_fields, user_val);
           END IF;
+
+      ELSIF (TG_OP = 'DELETE') THEN
+          v_action := 'deleted record';
+          
+          -- Storing the entire old record state as the changes payload during delete
+          INSERT INTO audit_logs (table_name, record_id, action, changes, changed_by)
+          VALUES (TG_TABLE_NAME, v_record_id, v_action, to_jsonb(OLD), user_val);
+          
+          RETURN OLD;
       END IF;
 
       RETURN NEW;
@@ -376,6 +403,46 @@ CREATE TABLE public.asset (
 ALTER TABLE public.asset OWNER TO teraxadmin;
 
 --
+-- Name: audit_logs; Type: TABLE; Schema: public; Owner: teraxadmin
+--
+
+CREATE TABLE public.audit_logs (
+    id bigint NOT NULL,
+    table_name character varying(100) NOT NULL,
+    record_id character varying(100) NOT NULL,
+    action character varying(50) NOT NULL,
+    changes jsonb,
+    changed_by character varying(100),
+    tx_id bigint DEFAULT txid_current(),
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP,
+    deleted_at timestamp without time zone
+);
+
+
+ALTER TABLE public.audit_logs OWNER TO teraxadmin;
+
+--
+-- Name: audit_logs_id_seq; Type: SEQUENCE; Schema: public; Owner: teraxadmin
+--
+
+CREATE SEQUENCE public.audit_logs_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+ALTER SEQUENCE public.audit_logs_id_seq OWNER TO teraxadmin;
+
+--
+-- Name: audit_logs_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: teraxadmin
+--
+
+ALTER SEQUENCE public.audit_logs_id_seq OWNED BY public.audit_logs.id;
+
+
+--
 -- Name: cms_tenant_info; Type: TABLE; Schema: public; Owner: teraxadmin
 --
 
@@ -395,7 +462,8 @@ CREATE TABLE public.cms_tenant_info (
     last_sync_signature text,
     last_sync_timestamp bigint,
     updated_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP,
-    deleted_at timestamp without time zone
+    deleted_at timestamp without time zone,
+    user_limit integer
 );
 
 
@@ -655,11 +723,19 @@ CREATE TABLE public.employee (
     log jsonb DEFAULT '[]'::jsonb,
     deleted_at timestamp without time zone,
     employee_id character varying(50) NOT NULL,
-    username character varying(100)
+    username character varying(100),
+    app_user_enabled boolean DEFAULT true NOT NULL
 );
 
 
 ALTER TABLE public.employee OWNER TO teraxadmin;
+
+--
+-- Name: COLUMN employee.app_user_enabled; Type: COMMENT; Schema: public; Owner: teraxadmin
+--
+
+COMMENT ON COLUMN public.employee.app_user_enabled IS 'Controls whether employee can use the app. TRUE = enabled (default). FALSE = disabled by Super Admin. Independent of the status column (Active/Inactive) which tracks employment status.';
+
 
 --
 -- Name: exception_rules; Type: TABLE; Schema: public; Owner: teraxadmin
@@ -727,6 +803,37 @@ CREATE TABLE public.expense (
 
 
 ALTER TABLE public.expense OWNER TO teraxadmin;
+
+--
+-- Name: finance; Type: TABLE; Schema: public; Owner: teraxadmin
+--
+
+CREATE TABLE public.finance (
+    id bigint NOT NULL,
+    account_code character varying(50) NOT NULL,
+    account_type character varying(100),
+    account_name character varying(255) NOT NULL,
+    description text,
+    example text,
+    deleted_at timestamp without time zone
+);
+
+
+ALTER TABLE public.finance OWNER TO teraxadmin;
+
+--
+-- Name: finance_id_seq; Type: SEQUENCE; Schema: public; Owner: teraxadmin
+--
+
+ALTER TABLE public.finance ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.finance_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
 
 --
 -- Name: invoice; Type: TABLE; Schema: public; Owner: teraxadmin
@@ -889,13 +996,16 @@ ALTER SEQUENCE public.my_product_and_service_id_seq OWNED BY public.my_product_a
 
 CREATE TABLE public.notification (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
-    user_email character varying(255) NOT NULL,
     title character varying(255),
     body text,
     link character varying(512),
     is_read boolean DEFAULT false,
     created_date timestamp without time zone DEFAULT CURRENT_TIMESTAMP,
-    deleted_at timestamp without time zone
+    deleted_at timestamp without time zone,
+    is_pinned boolean DEFAULT false,
+    is_flagged boolean DEFAULT false,
+    flagged_note text,
+    user_employee_id character varying(100)
 );
 
 
@@ -1175,7 +1285,11 @@ CREATE TABLE public.policy_and_program (
     company_id text DEFAULT '1'::text,
     department_id text,
     log jsonb DEFAULT '[]'::jsonb,
-    deleted_at timestamp without time zone
+    deleted_at timestamp without time zone,
+    coordinator text,
+    priority character varying(50),
+    subscription text,
+    server text
 );
 
 
@@ -1206,11 +1320,11 @@ ALTER TABLE public.project OWNER TO teraxadmin;
 
 CREATE TABLE public.push_subscriptions (
     id integer NOT NULL,
-    user_email text NOT NULL,
     endpoint text NOT NULL,
     p256dh text NOT NULL,
     auth text NOT NULL,
-    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP,
+    user_employee_id character varying(100)
 );
 
 
@@ -1285,6 +1399,23 @@ CREATE TABLE public.request (
 ALTER TABLE public.request OWNER TO teraxadmin;
 
 --
+-- Name: request_watches; Type: TABLE; Schema: public; Owner: teraxadmin
+--
+
+CREATE TABLE public.request_watches (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    request_id character varying(255) NOT NULL,
+    is_watching boolean DEFAULT true,
+    created_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP,
+    updated_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP,
+    deleted_at timestamp without time zone,
+    user_employee_id character varying(100)
+);
+
+
+ALTER TABLE public.request_watches OWNER TO teraxadmin;
+
+--
 -- Name: service; Type: TABLE; Schema: public; Owner: teraxadmin
 --
 
@@ -1345,7 +1476,7 @@ CREATE TABLE public.ticket (
     tier_3_update_date timestamp without time zone,
     sr_start_date timestamp without time zone,
     policy_lead text,
-    sr_owner text[],
+    sr_coordinator text[],
     sr_status character varying(100) DEFAULT 'Draft'::character varying,
     sr_created_date timestamp without time zone DEFAULT CURRENT_TIMESTAMP,
     sr_close_date timestamp without time zone,
@@ -1359,7 +1490,7 @@ CREATE TABLE public.ticket (
     updated_date timestamp without time zone,
     log jsonb DEFAULT '[]'::jsonb,
     rating jsonb,
-    approval_flow jsonb,
+    processing_flow jsonb,
     subdomain text,
     deleted_at timestamp without time zone
 );
@@ -1390,6 +1521,84 @@ CREATE TABLE public.ticket_comment (
 
 
 ALTER TABLE public.ticket_comment OWNER TO teraxadmin;
+
+--
+-- Name: ticket_type; Type: TABLE; Schema: public; Owner: teraxadmin
+--
+
+CREATE TABLE public.ticket_type (
+    ticket_type_id character varying NOT NULL,
+    ticket_name character varying NOT NULL,
+    ticket_type character varying,
+    ticket_lead character varying,
+    sr_owner character varying,
+    coordinator character varying,
+    tier_1_engineer character varying,
+    tier_2_engineer character varying,
+    tier_3_engineer character varying,
+    processing_tier character varying(50) DEFAULT 'Tier 3'::character varying,
+    priority character varying(50) DEFAULT 'Medium'::character varying,
+    subscription character varying,
+    server character varying,
+    ticket_link character varying,
+    ticket_file character varying,
+    description text,
+    created_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP,
+    updated_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP,
+    deleted_at timestamp without time zone
+);
+
+
+ALTER TABLE public.ticket_type OWNER TO teraxadmin;
+
+--
+-- Name: uploaded_files; Type: TABLE; Schema: public; Owner: teraxadmin
+--
+
+CREATE TABLE public.uploaded_files (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    table_name character varying(100) NOT NULL,
+    record_id character varying(100) NOT NULL,
+    column_name character varying(100) NOT NULL,
+    file_name character varying(255) NOT NULL,
+    mime_type character varying(100) NOT NULL,
+    file_path character varying(512) NOT NULL,
+    uploaded_by character varying(100) NOT NULL,
+    uploaded_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP,
+    deleted_at timestamp without time zone
+);
+
+
+ALTER TABLE public.uploaded_files OWNER TO teraxadmin;
+
+--
+-- Name: v_finance; Type: VIEW; Schema: public; Owner: teraxadmin
+--
+
+CREATE VIEW public.v_finance AS
+ SELECT f.id,
+    f.account_code,
+    f.account_type,
+    f.account_name,
+    f.description,
+    f.example,
+    concat(
+        CASE
+            WHEN ((NULLIF(TRIM(BOTH FROM COALESCE(a.account_name, ''::text)), ''::text) IS NOT NULL) OR (NULLIF(TRIM(BOTH FROM COALESCE(a.currency, ''::text)), ''::text) IS NOT NULL)) THEN concat('(', COALESCE(a.account_name, ''::text), ' | ', COALESCE(a.currency, ''::text), ') | ')
+            ELSE ''::text
+        END, COALESCE(f.account_type, ''::character varying), ' | ', COALESCE(f.account_name, ''::character varying), ' | ', COALESCE(f.example, ''::text)) AS finance_label
+   FROM (public.finance f
+     LEFT JOIN public.account a ON (((a.account_id)::text = (f.account_code)::text)));
+
+
+ALTER VIEW public.v_finance OWNER TO teraxadmin;
+
+--
+-- Name: audit_logs id; Type: DEFAULT; Schema: public; Owner: teraxadmin
+--
+
+ALTER TABLE ONLY public.audit_logs ALTER COLUMN id SET DEFAULT nextval('public.audit_logs_id_seq'::regclass);
+
 
 --
 -- Name: cms_tenant_info id; Type: DEFAULT; Schema: public; Owner: teraxadmin
@@ -1476,6 +1685,14 @@ ALTER TABLE ONLY public.action_rules
 
 ALTER TABLE ONLY public.asset
     ADD CONSTRAINT asset_pkey PRIMARY KEY (office_asset_id);
+
+
+--
+-- Name: audit_logs audit_logs_pkey; Type: CONSTRAINT; Schema: public; Owner: teraxadmin
+--
+
+ALTER TABLE ONLY public.audit_logs
+    ADD CONSTRAINT audit_logs_pkey PRIMARY KEY (id);
 
 
 --
@@ -1604,6 +1821,14 @@ ALTER TABLE ONLY public.exception_rules
 
 ALTER TABLE ONLY public.expense
     ADD CONSTRAINT expense_pkey PRIMARY KEY (expense_id);
+
+
+--
+-- Name: finance finance_pkey; Type: CONSTRAINT; Schema: public; Owner: teraxadmin
+--
+
+ALTER TABLE ONLY public.finance
+    ADD CONSTRAINT finance_pkey PRIMARY KEY (id);
 
 
 --
@@ -1759,6 +1984,22 @@ ALTER TABLE ONLY public.request
 
 
 --
+-- Name: request_watches request_watches_pkey; Type: CONSTRAINT; Schema: public; Owner: teraxadmin
+--
+
+ALTER TABLE ONLY public.request_watches
+    ADD CONSTRAINT request_watches_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: request_watches request_watches_user_email_request_id_key; Type: CONSTRAINT; Schema: public; Owner: teraxadmin
+--
+
+ALTER TABLE ONLY public.request_watches
+    ADD CONSTRAINT request_watches_user_email_request_id_key UNIQUE (user_employee_id, request_id);
+
+
+--
 -- Name: service service_pkey; Type: CONSTRAINT; Schema: public; Owner: teraxadmin
 --
 
@@ -1791,10 +2032,40 @@ ALTER TABLE ONLY public.ticket
 
 
 --
+-- Name: ticket_type ticket_type_pkey; Type: CONSTRAINT; Schema: public; Owner: teraxadmin
+--
+
+ALTER TABLE ONLY public.ticket_type
+    ADD CONSTRAINT ticket_type_pkey PRIMARY KEY (ticket_type_id);
+
+
+--
+-- Name: uploaded_files uploaded_files_pkey; Type: CONSTRAINT; Schema: public; Owner: teraxadmin
+--
+
+ALTER TABLE ONLY public.uploaded_files
+    ADD CONSTRAINT uploaded_files_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: idx_asset_purchase_date; Type: INDEX; Schema: public; Owner: teraxadmin
 --
 
 CREATE INDEX idx_asset_purchase_date ON public.asset USING btree (purchase_date DESC NULLS LAST);
+
+
+--
+-- Name: idx_audit_logs_created_at; Type: INDEX; Schema: public; Owner: teraxadmin
+--
+
+CREATE INDEX idx_audit_logs_created_at ON public.audit_logs USING btree (created_at DESC);
+
+
+--
+-- Name: idx_audit_logs_table_record; Type: INDEX; Schema: public; Owner: teraxadmin
+--
+
+CREATE INDEX idx_audit_logs_table_record ON public.audit_logs USING btree (table_name, record_id);
 
 
 --
@@ -1823,6 +2094,13 @@ CREATE INDEX idx_contract_request ON public.contract USING btree (request);
 --
 
 CREATE INDEX idx_department_company ON public.department USING btree (company_id);
+
+
+--
+-- Name: idx_employee_app_user_enabled; Type: INDEX; Schema: public; Owner: teraxadmin
+--
+
+CREATE INDEX idx_employee_app_user_enabled ON public.employee USING btree (app_user_enabled) WHERE (app_user_enabled = true);
 
 
 --
@@ -2029,6 +2307,13 @@ CREATE INDEX idx_request_type ON public.request USING btree (request_type);
 
 
 --
+-- Name: idx_request_watches_request_id; Type: INDEX; Schema: public; Owner: teraxadmin
+--
+
+CREATE INDEX idx_request_watches_request_id ON public.request_watches USING btree (request_id);
+
+
+--
 -- Name: idx_service_end_date; Type: INDEX; Schema: public; Owner: teraxadmin
 --
 
@@ -2036,192 +2321,206 @@ CREATE INDEX idx_service_end_date ON public.service USING btree (end_date DESC N
 
 
 --
+-- Name: idx_uploaded_files_record; Type: INDEX; Schema: public; Owner: teraxadmin
+--
+
+CREATE INDEX idx_uploaded_files_record ON public.uploaded_files USING btree (table_name, record_id);
+
+
+--
+-- Name: idx_uploaded_files_uploader; Type: INDEX; Schema: public; Owner: teraxadmin
+--
+
+CREATE INDEX idx_uploaded_files_uploader ON public.uploaded_files USING btree (uploaded_by, uploaded_at DESC);
+
+
+--
 -- Name: account trg_audit_log; Type: TRIGGER; Schema: public; Owner: teraxadmin
 --
 
-CREATE TRIGGER trg_audit_log BEFORE INSERT OR UPDATE ON public.account FOR EACH ROW EXECUTE FUNCTION public.audit_log_trigger();
+CREATE TRIGGER trg_audit_log BEFORE INSERT OR DELETE OR UPDATE ON public.account FOR EACH ROW EXECUTE FUNCTION public.audit_log_trigger();
 
 
 --
 -- Name: asset trg_audit_log; Type: TRIGGER; Schema: public; Owner: teraxadmin
 --
 
-CREATE TRIGGER trg_audit_log BEFORE INSERT OR UPDATE ON public.asset FOR EACH ROW EXECUTE FUNCTION public.audit_log_trigger();
+CREATE TRIGGER trg_audit_log BEFORE INSERT OR DELETE OR UPDATE ON public.asset FOR EACH ROW EXECUTE FUNCTION public.audit_log_trigger();
 
 
 --
 -- Name: column_permissions trg_audit_log; Type: TRIGGER; Schema: public; Owner: teraxadmin
 --
 
-CREATE TRIGGER trg_audit_log BEFORE INSERT OR UPDATE ON public.column_permissions FOR EACH ROW EXECUTE FUNCTION public.audit_log_trigger();
+CREATE TRIGGER trg_audit_log BEFORE INSERT OR DELETE OR UPDATE ON public.column_permissions FOR EACH ROW EXECUTE FUNCTION public.audit_log_trigger();
 
 
 --
 -- Name: company trg_audit_log; Type: TRIGGER; Schema: public; Owner: teraxadmin
 --
 
-CREATE TRIGGER trg_audit_log BEFORE INSERT OR UPDATE ON public.company FOR EACH ROW EXECUTE FUNCTION public.audit_log_trigger();
+CREATE TRIGGER trg_audit_log BEFORE INSERT OR DELETE OR UPDATE ON public.company FOR EACH ROW EXECUTE FUNCTION public.audit_log_trigger();
 
 
 --
 -- Name: contact trg_audit_log; Type: TRIGGER; Schema: public; Owner: teraxadmin
 --
 
-CREATE TRIGGER trg_audit_log BEFORE INSERT OR UPDATE ON public.contact FOR EACH ROW EXECUTE FUNCTION public.audit_log_trigger();
+CREATE TRIGGER trg_audit_log BEFORE INSERT OR DELETE OR UPDATE ON public.contact FOR EACH ROW EXECUTE FUNCTION public.audit_log_trigger();
 
 
 --
 -- Name: contract trg_audit_log; Type: TRIGGER; Schema: public; Owner: teraxadmin
 --
 
-CREATE TRIGGER trg_audit_log BEFORE INSERT OR UPDATE ON public.contract FOR EACH ROW EXECUTE FUNCTION public.audit_log_trigger();
+CREATE TRIGGER trg_audit_log BEFORE INSERT OR DELETE OR UPDATE ON public.contract FOR EACH ROW EXECUTE FUNCTION public.audit_log_trigger();
 
 
 --
 -- Name: customize trg_audit_log; Type: TRIGGER; Schema: public; Owner: teraxadmin
 --
 
-CREATE TRIGGER trg_audit_log BEFORE INSERT OR UPDATE ON public.customize FOR EACH ROW EXECUTE FUNCTION public.audit_log_trigger();
+CREATE TRIGGER trg_audit_log BEFORE INSERT OR DELETE OR UPDATE ON public.customize FOR EACH ROW EXECUTE FUNCTION public.audit_log_trigger();
 
 
 --
 -- Name: department trg_audit_log; Type: TRIGGER; Schema: public; Owner: teraxadmin
 --
 
-CREATE TRIGGER trg_audit_log BEFORE INSERT OR UPDATE ON public.department FOR EACH ROW EXECUTE FUNCTION public.audit_log_trigger();
+CREATE TRIGGER trg_audit_log BEFORE INSERT OR DELETE OR UPDATE ON public.department FOR EACH ROW EXECUTE FUNCTION public.audit_log_trigger();
 
 
 --
 -- Name: employee trg_audit_log; Type: TRIGGER; Schema: public; Owner: teraxadmin
 --
 
-CREATE TRIGGER trg_audit_log BEFORE INSERT OR UPDATE ON public.employee FOR EACH ROW EXECUTE FUNCTION public.audit_log_trigger();
+CREATE TRIGGER trg_audit_log BEFORE INSERT OR DELETE OR UPDATE ON public.employee FOR EACH ROW EXECUTE FUNCTION public.audit_log_trigger();
 
 
 --
 -- Name: expense trg_audit_log; Type: TRIGGER; Schema: public; Owner: teraxadmin
 --
 
-CREATE TRIGGER trg_audit_log BEFORE INSERT OR UPDATE ON public.expense FOR EACH ROW EXECUTE FUNCTION public.audit_log_trigger();
+CREATE TRIGGER trg_audit_log BEFORE INSERT OR DELETE OR UPDATE ON public.expense FOR EACH ROW EXECUTE FUNCTION public.audit_log_trigger();
 
 
 --
 -- Name: invoice trg_audit_log; Type: TRIGGER; Schema: public; Owner: teraxadmin
 --
 
-CREATE TRIGGER trg_audit_log BEFORE INSERT OR UPDATE ON public.invoice FOR EACH ROW EXECUTE FUNCTION public.audit_log_trigger();
+CREATE TRIGGER trg_audit_log BEFORE INSERT OR DELETE OR UPDATE ON public.invoice FOR EACH ROW EXECUTE FUNCTION public.audit_log_trigger();
 
 
 --
 -- Name: mtr trg_audit_log; Type: TRIGGER; Schema: public; Owner: teraxadmin
 --
 
-CREATE TRIGGER trg_audit_log BEFORE INSERT OR UPDATE ON public.mtr FOR EACH ROW EXECUTE FUNCTION public.audit_log_trigger();
+CREATE TRIGGER trg_audit_log BEFORE INSERT OR DELETE OR UPDATE ON public.mtr FOR EACH ROW EXECUTE FUNCTION public.audit_log_trigger();
 
 
 --
 -- Name: my_company trg_audit_log; Type: TRIGGER; Schema: public; Owner: teraxadmin
 --
 
-CREATE TRIGGER trg_audit_log BEFORE INSERT OR UPDATE ON public.my_company FOR EACH ROW EXECUTE FUNCTION public.audit_log_trigger();
+CREATE TRIGGER trg_audit_log BEFORE INSERT OR DELETE OR UPDATE ON public.my_company FOR EACH ROW EXECUTE FUNCTION public.audit_log_trigger();
 
 
 --
 -- Name: my_location trg_audit_log; Type: TRIGGER; Schema: public; Owner: teraxadmin
 --
 
-CREATE TRIGGER trg_audit_log BEFORE INSERT OR UPDATE ON public.my_location FOR EACH ROW EXECUTE FUNCTION public.audit_log_trigger();
+CREATE TRIGGER trg_audit_log BEFORE INSERT OR DELETE OR UPDATE ON public.my_location FOR EACH ROW EXECUTE FUNCTION public.audit_log_trigger();
 
 
 --
 -- Name: my_product_and_service trg_audit_log; Type: TRIGGER; Schema: public; Owner: teraxadmin
 --
 
-CREATE TRIGGER trg_audit_log BEFORE INSERT OR UPDATE ON public.my_product_and_service FOR EACH ROW EXECUTE FUNCTION public.audit_log_trigger();
+CREATE TRIGGER trg_audit_log BEFORE INSERT OR DELETE OR UPDATE ON public.my_product_and_service FOR EACH ROW EXECUTE FUNCTION public.audit_log_trigger();
 
 
 --
 -- Name: operation_program trg_audit_log; Type: TRIGGER; Schema: public; Owner: teraxadmin
 --
 
-CREATE TRIGGER trg_audit_log BEFORE INSERT OR UPDATE ON public.operation_program FOR EACH ROW EXECUTE FUNCTION public.audit_log_trigger();
+CREATE TRIGGER trg_audit_log BEFORE INSERT OR DELETE OR UPDATE ON public.operation_program FOR EACH ROW EXECUTE FUNCTION public.audit_log_trigger();
 
 
 --
 -- Name: oppotunity trg_audit_log; Type: TRIGGER; Schema: public; Owner: teraxadmin
 --
 
-CREATE TRIGGER trg_audit_log BEFORE INSERT OR UPDATE ON public.oppotunity FOR EACH ROW EXECUTE FUNCTION public.audit_log_trigger();
+CREATE TRIGGER trg_audit_log BEFORE INSERT OR DELETE OR UPDATE ON public.oppotunity FOR EACH ROW EXECUTE FUNCTION public.audit_log_trigger();
 
 
 --
 -- Name: payment trg_audit_log; Type: TRIGGER; Schema: public; Owner: teraxadmin
 --
 
-CREATE TRIGGER trg_audit_log BEFORE INSERT OR UPDATE ON public.payment FOR EACH ROW EXECUTE FUNCTION public.audit_log_trigger();
+CREATE TRIGGER trg_audit_log BEFORE INSERT OR DELETE OR UPDATE ON public.payment FOR EACH ROW EXECUTE FUNCTION public.audit_log_trigger();
 
 
 --
 -- Name: permission_exceptions trg_audit_log; Type: TRIGGER; Schema: public; Owner: teraxadmin
 --
 
-CREATE TRIGGER trg_audit_log BEFORE INSERT OR UPDATE ON public.permission_exceptions FOR EACH ROW EXECUTE FUNCTION public.audit_log_trigger();
+CREATE TRIGGER trg_audit_log BEFORE INSERT OR DELETE OR UPDATE ON public.permission_exceptions FOR EACH ROW EXECUTE FUNCTION public.audit_log_trigger();
 
 
 --
 -- Name: permission_levels trg_audit_log; Type: TRIGGER; Schema: public; Owner: teraxadmin
 --
 
-CREATE TRIGGER trg_audit_log BEFORE INSERT OR UPDATE ON public.permission_levels FOR EACH ROW EXECUTE FUNCTION public.audit_log_trigger();
+CREATE TRIGGER trg_audit_log BEFORE INSERT OR DELETE OR UPDATE ON public.permission_levels FOR EACH ROW EXECUTE FUNCTION public.audit_log_trigger();
 
 
 --
 -- Name: permission_positions trg_audit_log; Type: TRIGGER; Schema: public; Owner: teraxadmin
 --
 
-CREATE TRIGGER trg_audit_log BEFORE INSERT OR UPDATE ON public.permission_positions FOR EACH ROW EXECUTE FUNCTION public.audit_log_trigger();
+CREATE TRIGGER trg_audit_log BEFORE INSERT OR DELETE OR UPDATE ON public.permission_positions FOR EACH ROW EXECUTE FUNCTION public.audit_log_trigger();
 
 
 --
 -- Name: permission_roles trg_audit_log; Type: TRIGGER; Schema: public; Owner: teraxadmin
 --
 
-CREATE TRIGGER trg_audit_log BEFORE INSERT OR UPDATE ON public.permission_roles FOR EACH ROW EXECUTE FUNCTION public.audit_log_trigger();
+CREATE TRIGGER trg_audit_log BEFORE INSERT OR DELETE OR UPDATE ON public.permission_roles FOR EACH ROW EXECUTE FUNCTION public.audit_log_trigger();
 
 
 --
 -- Name: policy_and_program trg_audit_log; Type: TRIGGER; Schema: public; Owner: teraxadmin
 --
 
-CREATE TRIGGER trg_audit_log BEFORE INSERT OR UPDATE ON public.policy_and_program FOR EACH ROW EXECUTE FUNCTION public.audit_log_trigger();
+CREATE TRIGGER trg_audit_log BEFORE INSERT OR DELETE OR UPDATE ON public.policy_and_program FOR EACH ROW EXECUTE FUNCTION public.audit_log_trigger();
 
 
 --
 -- Name: project trg_audit_log; Type: TRIGGER; Schema: public; Owner: teraxadmin
 --
 
-CREATE TRIGGER trg_audit_log BEFORE INSERT OR UPDATE ON public.project FOR EACH ROW EXECUTE FUNCTION public.audit_log_trigger();
+CREATE TRIGGER trg_audit_log BEFORE INSERT OR DELETE OR UPDATE ON public.project FOR EACH ROW EXECUTE FUNCTION public.audit_log_trigger();
 
 
 --
 -- Name: request trg_audit_log; Type: TRIGGER; Schema: public; Owner: teraxadmin
 --
 
-CREATE TRIGGER trg_audit_log BEFORE INSERT OR UPDATE ON public.request FOR EACH ROW EXECUTE FUNCTION public.audit_log_trigger();
+CREATE TRIGGER trg_audit_log BEFORE INSERT OR DELETE OR UPDATE ON public.request FOR EACH ROW EXECUTE FUNCTION public.audit_log_trigger();
 
 
 --
 -- Name: service trg_audit_log; Type: TRIGGER; Schema: public; Owner: teraxadmin
 --
 
-CREATE TRIGGER trg_audit_log BEFORE INSERT OR UPDATE ON public.service FOR EACH ROW EXECUTE FUNCTION public.audit_log_trigger();
+CREATE TRIGGER trg_audit_log BEFORE INSERT OR DELETE OR UPDATE ON public.service FOR EACH ROW EXECUTE FUNCTION public.audit_log_trigger();
 
 
 --
 -- Name: ticket trg_audit_log; Type: TRIGGER; Schema: public; Owner: teraxadmin
 --
 
-CREATE TRIGGER trg_audit_log BEFORE INSERT OR UPDATE ON public.ticket FOR EACH ROW EXECUTE FUNCTION public.audit_log_trigger();
+CREATE TRIGGER trg_audit_log BEFORE INSERT OR DELETE OR UPDATE ON public.ticket FOR EACH ROW EXECUTE FUNCTION public.audit_log_trigger();
 
 
 --
@@ -2243,6 +2542,13 @@ CREATE TRIGGER trg_cascade_soft_delete AFTER UPDATE ON public.action_rules FOR E
 --
 
 CREATE TRIGGER trg_cascade_soft_delete AFTER UPDATE ON public.asset FOR EACH ROW EXECUTE FUNCTION public.cascade_soft_delete_trigger();
+
+
+--
+-- Name: audit_logs trg_cascade_soft_delete; Type: TRIGGER; Schema: public; Owner: teraxadmin
+--
+
+CREATE TRIGGER trg_cascade_soft_delete AFTER UPDATE ON public.audit_logs FOR EACH ROW EXECUTE FUNCTION public.cascade_soft_delete_trigger();
 
 
 --
@@ -2320,6 +2626,13 @@ CREATE TRIGGER trg_cascade_soft_delete AFTER UPDATE ON public.exception_rules FO
 --
 
 CREATE TRIGGER trg_cascade_soft_delete AFTER UPDATE ON public.expense FOR EACH ROW EXECUTE FUNCTION public.cascade_soft_delete_trigger();
+
+
+--
+-- Name: finance trg_cascade_soft_delete; Type: TRIGGER; Schema: public; Owner: teraxadmin
+--
+
+CREATE TRIGGER trg_cascade_soft_delete AFTER UPDATE ON public.finance FOR EACH ROW EXECUTE FUNCTION public.cascade_soft_delete_trigger();
 
 
 --
@@ -2435,6 +2748,13 @@ CREATE TRIGGER trg_cascade_soft_delete AFTER UPDATE ON public.request FOR EACH R
 
 
 --
+-- Name: request_watches trg_cascade_soft_delete; Type: TRIGGER; Schema: public; Owner: teraxadmin
+--
+
+CREATE TRIGGER trg_cascade_soft_delete AFTER UPDATE ON public.request_watches FOR EACH ROW EXECUTE FUNCTION public.cascade_soft_delete_trigger();
+
+
+--
 -- Name: service trg_cascade_soft_delete; Type: TRIGGER; Schema: public; Owner: teraxadmin
 --
 
@@ -2460,6 +2780,20 @@ CREATE TRIGGER trg_cascade_soft_delete AFTER UPDATE ON public.ticket FOR EACH RO
 --
 
 CREATE TRIGGER trg_cascade_soft_delete AFTER UPDATE ON public.ticket_comment FOR EACH ROW EXECUTE FUNCTION public.cascade_soft_delete_trigger();
+
+
+--
+-- Name: ticket_type trg_cascade_soft_delete; Type: TRIGGER; Schema: public; Owner: teraxadmin
+--
+
+CREATE TRIGGER trg_cascade_soft_delete AFTER UPDATE ON public.ticket_type FOR EACH ROW EXECUTE FUNCTION public.cascade_soft_delete_trigger();
+
+
+--
+-- Name: uploaded_files trg_cascade_soft_delete; Type: TRIGGER; Schema: public; Owner: teraxadmin
+--
+
+CREATE TRIGGER trg_cascade_soft_delete AFTER UPDATE ON public.uploaded_files FOR EACH ROW EXECUTE FUNCTION public.cascade_soft_delete_trigger();
 
 
 --
@@ -2499,7 +2833,7 @@ ALTER TABLE ONLY public.employee
 --
 
 ALTER TABLE ONLY public.employee
-    ADD CONSTRAINT employee_direct_manager_fkey FOREIGN KEY (direct_manager) REFERENCES public.employee(email) ON DELETE SET NULL;
+    ADD CONSTRAINT employee_direct_manager_fkey FOREIGN KEY (direct_manager) REFERENCES public.employee(employee_id) ON DELETE SET NULL;
 
 
 --
@@ -2538,5 +2872,5 @@ ALTER TABLE ONLY public.permission_roles
 -- PostgreSQL database dump complete
 --
 
-\unrestrict k6qUX8KjKUWIZRzIUcYskMz7TjO9JeLh6vWPdZ8M3h3JKQGL0nFOggLe4wjSFtV
+\unrestrict vXvN0OHSRZ0ZPFWT3ybNjk5CWgdlaucHIhW3eaZggdCCCP8OcGJsWeDOdDUvd8b
 

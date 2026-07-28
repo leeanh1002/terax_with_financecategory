@@ -428,7 +428,7 @@ const MODULES = {
     children: ['comment', 'expense', 'payment', 'invoice', 'mtr', 'service', 'asset', 'logs'],
     columns: [
       { key: 'request_id', label: 'ID', hidden: true },
-      { key: 'request_type', label: 'Type', optionsFrom: 'policy', optionValue: 'policy_id', optionLabel: 'policy_name' },
+      { key: 'request_type', label: 'Process Type', labelKey: 'col.process_type', optionsFrom: 'policy', optionValue: 'policy_id', optionLabel: 'policy_name' },
       { key: 'requester', label: 'Requester', optionsFrom: 'employee', optionValue: 'email', optionLabel: 'full_name' },
       { key: 'description', label: 'Description' },
       { key: 'policy_lead', label: 'Policy Lead', optionsFrom: 'employee', optionValue: 'email', optionLabel: 'full_name' },
@@ -452,7 +452,7 @@ const MODULES = {
         onchange: 'handleRequestCompanyChange()',
         required: true
       },
-      { key: 'request_type', label: 'REQUEST TYPE', type: 'select', optionsFrom: 'policy', optionValue: 'policy_id', optionLabel: 'policy_name', onchange: 'handleRequestTypeChange(\'request_type\')', required: true },
+      { key: 'request_type', label: 'PROCESS TYPE', labelKey: 'col.process_type', type: 'select', optionsFrom: 'policy', optionValue: 'policy_id', optionLabel: 'policy_name', onchange: 'handleRequestTypeChange(\'request_type\')', required: true },
       { key: 'approval_level', labelKey: 'col.non_standard', label: 'Non Standard', type: 'select', options: ['Standard', 'Non-Standard'], defaultValue: 'Standard' },
       { key: 'process_type_description', label: 'PROCESS TYPE DESCRIPTION', type: 'textarea', createReadonly: true, editReadonly: true, full: true },
       { key: 'description', label: 'DESCRIPTION', type: 'textarea', full: true, required: true },
@@ -464,7 +464,7 @@ const MODULES = {
     detailFields: [
       { section: 'request information' },
       { key: 'non_standard', label: 'Non Standard' },
-      { key: 'request_type', label: 'Process type' },
+      { key: 'request_type', label: 'Process Type', labelKey: 'col.process_type' },
       { key: 'requester', label: 'Requester' },
       { key: 'request_id', label: 'Request id' },
       { key: 'sr_creater', label: 'SR Creater' },
@@ -729,7 +729,7 @@ const MODULES = {
       { key: 'bank_info', label: 'BANK INFO', type: 'textarea', full: true },
       { key: 'request', label: 'REQUEST', type: 'select', optionsFrom: 'request', optionValue: 'request_id', optionLabel: 'description', hidden: true },
       { key: 'payment_request', label: 'PAYMENT REQUEST', type: 'select', optionsFrom: 'request', optionValue: 'request_id', optionLabel: 'description', hidden: true },
-      { key: 'transaction_id', label: 'MONEY TRANSACTION', type: 'select', optionsFrom: 'mtr', optionValue: 'transaction_id', optionLabel: 'description', hidden: true }
+      { key: 'transaction_id', label: 'TRANSACTION ID', labelKey: 'col.transaction_id', type: 'select', optionsFrom: 'mtr', optionValue: 'transaction_id', optionLabel: 'description', hidden: true }
     ],
     detailFields: [
       { section: 'payment summary' },
@@ -747,9 +747,9 @@ const MODULES = {
       { key: 'value_in_vnd', label: 'VALUE IN VND' },
       { key: 'exchange_rate', label: 'EXCHANGE RATE' },
       { section: 'request information' },
-      { key: 'request', label: 'REQUEST', optionsFrom: 'request' },
-      { key: 'payment_request', label: 'PAYMENT REQUEST', optionsFrom: 'request' },
-      { key: 'transaction_id', label: 'MONEY TRANSACTION', optionsFrom: 'mtr' }
+      { key: 'request', label: 'REQUEST', optionsFrom: 'request', full: true },
+      { key: 'payment_request', label: 'PAYMENT REQUEST', optionsFrom: 'request', full: true },
+      { key: 'transaction_id', label: 'TRANSACTION ID', labelKey: 'col.transaction_id', optionsFrom: 'mtr', full: true }
     ],
     displayName: (r) => r.payment_description || r.payment_id,
     children: ['mtr'],
@@ -1205,7 +1205,18 @@ MODULES.my_approval = {
   subtitle: 'Approve pending requests',
   endpoint: '/my-views/my-approval',
   writeTable: 'request',
-  icon: 'person'
+  icon: 'person',
+  columns: [
+    { key: 'request_id', label: 'ID', hidden: true },
+    { key: 'request_type', label: 'Process Type', labelKey: 'col.process_type', optionsFrom: 'policy', optionValue: 'policy_id', optionLabel: 'policy_name' },
+    { key: 'requester', label: 'Requester', optionsFrom: 'employee', optionValue: 'email', optionLabel: 'full_name' },
+    { key: 'description', label: 'Description' },
+    { key: 'policy_lead', label: 'Policy Lead', optionsFrom: 'employee', optionValue: 'email', optionLabel: 'full_name' },
+    { key: 'sr_owner', label: 'SR Owner', optionsFrom: 'employee', optionValue: 'email', optionLabel: 'full_name' },
+    { key: 'sr_status', label: 'SR Status', labelKey: 'col.sr_status', badge: true },
+    { key: 'sr_submitted_date', label: 'Submit Date', labelKey: 'col.submit_date' },
+    { key: 'process_status', label: 'Process Status', badge: true },
+  ]
 };
 
 MODULES.my_task = {
@@ -1214,7 +1225,18 @@ MODULES.my_task = {
   subtitle: 'Process assigned requests',
   endpoint: '/my-views/my-task',
   writeTable: 'request',
-  icon: 'task_alt'
+  icon: 'task_alt',
+  columns: [
+    { key: 'request_id', label: 'ID', hidden: true },
+    { key: 'request_type', label: 'Process Type', labelKey: 'col.process_type', optionsFrom: 'policy', optionValue: 'policy_id', optionLabel: 'policy_name' },
+    { key: 'requester', label: 'Requester', optionsFrom: 'employee', optionValue: 'email', optionLabel: 'full_name' },
+    { key: 'description', label: 'Description' },
+    { key: 'policy_lead', label: 'Policy Lead', optionsFrom: 'employee', optionValue: 'email', optionLabel: 'full_name' },
+    { key: 'sr_owner', label: 'SR Owner', optionsFrom: 'employee', optionValue: 'email', optionLabel: 'full_name' },
+    { key: 'sr_status', label: 'SR Status', labelKey: 'col.sr_status', badge: true },
+    { key: 'sr_submitted_date', label: 'Submit Date', labelKey: 'col.submit_date' },
+    { key: 'process_status', label: 'Process Status', badge: true },
+  ]
 };
 
 MODULES.my_team = {
@@ -1223,5 +1245,16 @@ MODULES.my_team = {
   subtitle: 'Track team requests',
   endpoint: '/my-views/my-team',
   writeTable: 'request',
-  icon: 'group'
+  icon: 'group',
+  columns: [
+    { key: 'request_id', label: 'ID', hidden: true },
+    { key: 'request_type', label: 'Process Type', labelKey: 'col.process_type', optionsFrom: 'policy', optionValue: 'policy_id', optionLabel: 'policy_name' },
+    { key: 'requester', label: 'Requester', optionsFrom: 'employee', optionValue: 'email', optionLabel: 'full_name' },
+    { key: 'description', label: 'Description' },
+    { key: 'policy_lead', label: 'Policy Lead', optionsFrom: 'employee', optionValue: 'email', optionLabel: 'full_name' },
+    { key: 'sr_owner', label: 'SR Owner', optionsFrom: 'employee', optionValue: 'email', optionLabel: 'full_name' },
+    { key: 'sr_status', label: 'SR Status', labelKey: 'col.sr_status', badge: true },
+    { key: 'sr_created_date', label: 'Created Date', labelKey: 'col.sr_created_date' },
+    { key: 'process_status', label: 'Process Status', badge: true },
+  ]
 };
