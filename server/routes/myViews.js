@@ -247,11 +247,9 @@ router.get('/:viewType', async (req, res) => {
         LEFT JOIN employee e ON r.requester = e.employee_id
         LEFT JOIN my_company mc ON e.company_id = mc.my_company_id
         LEFT JOIN policy_and_program p ON r.request_type = p.policy_id::text
-        WHERE r.sr_status IN ('Processing', 'Pending Approval')
+        WHERE r.sr_status != 'Draft'
           ${isSuperAdmin ? '' : 'AND r.deleted_at IS NULL'}
-          AND (
-            EXISTS (SELECT 1 FROM jsonb_array_elements(r.approval_flow->'steps') AS step WHERE LOWER(step->>'approver') = LOWER($1) AND step->>'status' = 'Pending Approval')
-          )
+          AND EXISTS (SELECT 1 FROM jsonb_array_elements(r.approval_flow->'steps') AS step WHERE LOWER(step->>'approver') = LOWER($1))
         ORDER BY r.created_date DESC NULLS LAST
         LIMIT 1000
       `;
