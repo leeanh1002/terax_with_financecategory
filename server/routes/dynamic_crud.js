@@ -456,7 +456,8 @@ router.get('/:tableName', async (req, res) => {
             $${valIdx} = ANY(SELECT LOWER(x) FROM UNNEST("request"."sr_owner") x) OR
             LOWER("request"."policy_lead") = $${valIdx} OR
             EXISTS (SELECT 1 FROM jsonb_array_elements("request".approval_flow->'steps') AS step WHERE LOWER(step->>'approver') = $${valIdx}) OR
-            EXISTS (SELECT 1 FROM "employee" mgr WHERE LOWER(mgr.employee_id) = $${valIdx} AND LOWER(mgr.employee_id) = (SELECT LOWER(emp.direct_manager) FROM "employee" emp WHERE LOWER(emp.employee_id) = ANY(SELECT LOWER(x) FROM UNNEST("request"."sr_owner") x) LIMIT 1))
+            EXISTS (SELECT 1 FROM "employee" mgr WHERE LOWER(mgr.employee_id) = $${valIdx} AND LOWER(mgr.employee_id) = (SELECT LOWER(emp.direct_manager) FROM "employee" emp WHERE LOWER(emp.employee_id) = ANY(SELECT LOWER(x) FROM UNNEST("request"."sr_owner") x) LIMIT 1)) OR
+            EXISTS (SELECT 1 FROM "comment" c WHERE LOWER(c.request) = LOWER("request".request_id) AND LOWER(c.tag) LIKE LOWER('%' || $${valIdx} || '%'))
           )`);
         } else if (tableName === 'mtr') {
           let extraOwnerConds = [];
@@ -474,7 +475,8 @@ router.get('/:tableName', async (req, res) => {
                 $${valIdx} = ANY(SELECT LOWER(x) FROM UNNEST(sr_owner) x) OR
                 LOWER(policy_lead) = $${valIdx} OR
                 EXISTS (SELECT 1 FROM jsonb_array_elements(approval_flow->'steps') AS step WHERE LOWER(step->>'approver') = $${valIdx}) OR
-                EXISTS (SELECT 1 FROM "employee" mgr WHERE LOWER(mgr.employee_id) = $${valIdx} AND LOWER(mgr.employee_id) = (SELECT LOWER(emp.direct_manager) FROM "employee" emp WHERE LOWER(emp.employee_id) = ANY(SELECT LOWER(x) FROM UNNEST(sr_owner) x) LIMIT 1))
+                EXISTS (SELECT 1 FROM "employee" mgr WHERE LOWER(mgr.employee_id) = $${valIdx} AND LOWER(mgr.employee_id) = (SELECT LOWER(emp.direct_manager) FROM "employee" emp WHERE LOWER(emp.employee_id) = ANY(SELECT LOWER(x) FROM UNNEST(sr_owner) x) LIMIT 1)) OR
+                EXISTS (SELECT 1 FROM "comment" c WHERE LOWER(c.request) = LOWER(request_id) AND LOWER(c.tag) LIKE LOWER('%' || $${valIdx} || '%'))
             ) OR EXISTS (
               SELECT 1 FROM "account" acc
               WHERE acc.account_id = "${tableName}"."account" AND (
@@ -499,7 +501,8 @@ router.get('/:tableName', async (req, res) => {
                 $${valIdx} = ANY(SELECT LOWER(x) FROM UNNEST(sr_owner) x) OR
                 LOWER(policy_lead) = $${valIdx} OR
                 EXISTS (SELECT 1 FROM jsonb_array_elements(approval_flow->'steps') AS step WHERE LOWER(step->>'approver') = $${valIdx}) OR
-                EXISTS (SELECT 1 FROM "employee" mgr WHERE LOWER(mgr.employee_id) = $${valIdx} AND LOWER(mgr.employee_id) = (SELECT LOWER(emp.direct_manager) FROM "employee" emp WHERE LOWER(emp.employee_id) = ANY(SELECT LOWER(x) FROM UNNEST(sr_owner) x) LIMIT 1))
+                EXISTS (SELECT 1 FROM "employee" mgr WHERE LOWER(mgr.employee_id) = $${valIdx} AND LOWER(mgr.employee_id) = (SELECT LOWER(emp.direct_manager) FROM "employee" emp WHERE LOWER(emp.employee_id) = ANY(SELECT LOWER(x) FROM UNNEST(sr_owner) x) LIMIT 1)) OR
+                EXISTS (SELECT 1 FROM "comment" c WHERE LOWER(c.request) = LOWER(request_id) AND LOWER(c.tag) LIKE LOWER('%' || $${valIdx} || '%'))
             )${extraStr}
           )`);
         }
@@ -620,6 +623,9 @@ router.get('/:tableName', async (req, res) => {
     }
 
     const countQuery = `SELECT COUNT(*) FROM ${baseTableOrCTE} ${whereStr}`;
+    console.log('[dynamic_crud] TABLE:', tableName);
+    console.log('[dynamic_crud] COUNT QUERY:', countQuery);
+    console.log('[dynamic_crud] VALUES:', JSON.stringify(values));
     const activePool = getPoolForTable(tableName);
     const resultCount = await activePool.query(countQuery, values);
     const totalRecords = parseInt(resultCount.rows[0].count, 10);

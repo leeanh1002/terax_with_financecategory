@@ -450,20 +450,20 @@ function canUserEditRecord(moduleKey, record) {
     // 3. View-specific User check:
     const userEmail = (authUser.email || '').toLowerCase();
     const srOwners = Array.isArray(record.sr_owner)
-      ? record.sr_owner.map(s => (s || '').toLowerCase())
-      : (record.sr_owner ? [record.sr_owner.toLowerCase()] : []);
+      ? record.sr_owner.map(s => String(s || '').toLowerCase())
+      : (record.sr_owner ? [String(record.sr_owner).toLowerCase()] : []);
     
     if (moduleKey === 'my_request') {
       const isCreatorOrRequester = (
-        userEmail === (creator || '').toLowerCase() ||
-        userEmail === (requester || '').toLowerCase()
+        userEmail === String(creator || '').toLowerCase() ||
+        userEmail === String(requester || '').toLowerCase()
       );
       return isCreatorOrRequester;
     }
     
     if (moduleKey === 'my_task' || moduleKey === 'my_team') {
       const isLeadOrOwner = (
-        userEmail === (record.policy_lead || '').toLowerCase() ||
+        userEmail === String(record.policy_lead || '').toLowerCase() ||
         srOwners.includes(userEmail)
       );
       return isLeadOrOwner;
@@ -475,10 +475,10 @@ function canUserEditRecord(moduleKey, record) {
     
     // Fallback for general 'request' view
     const isAuthorizedUser = (
-      userEmail === (creator || '').toLowerCase() ||
-      userEmail === (requester || '').toLowerCase() ||
+      userEmail === String(creator || '').toLowerCase() ||
+      userEmail === String(requester || '').toLowerCase() ||
       srOwners.includes(userEmail) ||
-      userEmail === (record.policy_lead || '').toLowerCase()
+      userEmail === String(record.policy_lead || '').toLowerCase()
     );
     return isAuthorizedUser;
   }
@@ -560,12 +560,12 @@ function canUserDeleteRecord(moduleKey, record) {
         const srStatus = (parentRequest.sr_status || '').toLowerCase();
         const processStatus = (parentRequest.process_status || '').toLowerCase();
         const userEmail = (authUser.email || '').toLowerCase();
-        const requester = (parentRequest.requester || '').toLowerCase();
-        const creator = (parentRequest.sr_creater || '').toLowerCase();
+        const requester = String(parentRequest.requester || '').toLowerCase();
+        const creator = String(parentRequest.sr_creater || '').toLowerCase();
         const srOwnerArr = Array.isArray(parentRequest.sr_owner)
-          ? parentRequest.sr_owner.map(s => s.toLowerCase())
-          : (parentRequest.sr_owner ? [parentRequest.sr_owner.toLowerCase()] : []);
-        const policyLead = (parentRequest.policy_lead || '').toLowerCase();
+          ? parentRequest.sr_owner.map(s => String(s || '').toLowerCase())
+          : (parentRequest.sr_owner ? [String(parentRequest.sr_owner).toLowerCase()] : []);
+        const policyLead = String(parentRequest.policy_lead || '').toLowerCase();
 
         // Draft / Rejected: requester or creator can delete child records
         const isDraftOwner = (srStatus === 'draft' || srStatus === 'rejected') && (userEmail === requester || userEmail === creator);
@@ -6979,7 +6979,7 @@ async function loadChildTable(childKey, parentKey, parentPkVal, customData) {
          </div>`;
       } else {
          data.forEach(cmt => {
-            const authorName = empMap[cmt.created_by] || cmt.created_by || 'System';
+            const authorName = String(empMap[cmt.created_by] || cmt.created_by || 'System');
             const authorInitial = authorName.substring(0,1).toUpperCase();
             const date = formatDateTime(cmt.created_date) || '';
             const content = escapeHTML(cmt.comment || '');
@@ -10523,10 +10523,10 @@ async function loadDashboardView(viewKey) {
       // sr_owner is TEXT[] — resolve each email to a name and join
       const srOwnerRaw = r.sr_owner;
       const srOwnerNames = Array.isArray(srOwnerRaw)
-        ? srOwnerRaw.map(e => resolveEmployeeName(e) || e).join(', ')
-        : (resolveEmployeeName(srOwnerRaw) || srOwnerRaw || '');
+        ? srOwnerRaw.map(e => String(resolveEmployeeName(e) || e)).join(', ')
+        : String(resolveEmployeeName(srOwnerRaw) || srOwnerRaw || '');
       r._cache = {
-        requesterName: (resolveEmployeeName(r.requester) || '').toLowerCase(),
+        requesterName: String(resolveEmployeeName(r.requester) || '').toLowerCase(),
         srOwnerName:   srOwnerNames,
         srOwnerNameLc: srOwnerNames.toLowerCase(),
         fy:             getFiscalYear(r.sr_submitted_date || r.created_date),

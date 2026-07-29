@@ -184,7 +184,7 @@ Object.defineProperty(window, 'evtSource', {
                     const notif = JSON.parse(e.data);
                     const targetUser = notif.user_employee_id;
                     const currentUser = typeof authUser !== 'undefined' && authUser ? authUser.employee_id : null;
-                    if (targetUser && currentUser && targetUser.toLowerCase() !== currentUser.toLowerCase()) {
+                    if (targetUser && currentUser && String(targetUser).toLowerCase() !== String(currentUser).toLowerCase()) {
                         return; // Ignore notifications meant for other users
                     }
                     
