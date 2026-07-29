@@ -138,10 +138,23 @@ async function checkRecordAccess(tableName, recordId, req) {
               step.approver && step.approver === userEmpId
             );
           }
+          let isTaggedInComment = false;
+          if (targetRequest.request_id) {
+            try {
+              const tagRes = await pool.query(
+                `SELECT 1 FROM comment WHERE request = $1 AND LOWER(tag) LIKE LOWER($2) LIMIT 1`,
+                [targetRequest.request_id, `%${userEmpId}%`]
+              );
+              if (tagRes.rows.length > 0) isTaggedInComment = true;
+            } catch (err) {
+              console.error('Error checking comment tags:', err);
+            }
+          }
+
           const isDirectlyInvolved = (
             userEmpId === requester || userEmpId === creator ||
             srOwnerArr.includes(userEmpId) || userEmpId === policyLead ||
-            isInApprovalFlow
+            isInApprovalFlow || isTaggedInComment
           );
         
         let isManager = false;
