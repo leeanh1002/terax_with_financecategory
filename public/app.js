@@ -1316,6 +1316,8 @@ function updatePaneMeta(title, hashOverride) {
     content.dataset.hash = hashOverride || window.location.hash.substring(1);
     if (content.dataset.statusCardsHTML !== undefined) {
       updateGlobalStatusCards(content.dataset.statusCardsHTML);
+    } else {
+      updateGlobalStatusCards('');
     }
   }
   const topbarTitle = document.getElementById('topbar-title');
