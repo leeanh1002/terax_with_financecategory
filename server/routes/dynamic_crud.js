@@ -455,7 +455,7 @@ router.get('/:tableName', async (req, res) => {
             LOWER("request"."sr_creater") = $${valIdx} OR
             $${valIdx} = ANY(SELECT LOWER(x) FROM UNNEST("request"."sr_owner") x) OR
             LOWER("request"."policy_lead") = $${valIdx} OR
-            EXISTS (SELECT 1 FROM jsonb_array_elements("request".approval_flow->'steps') AS step WHERE LOWER(step->>'approver') = ${valIdx}) OR
+            EXISTS (SELECT 1 FROM jsonb_array_elements("request".approval_flow->'steps') AS step WHERE LOWER(step->>'approver') = $${valIdx}) OR
             EXISTS (SELECT 1 FROM "employee" mgr WHERE LOWER(mgr.employee_id) = $${valIdx} AND LOWER(mgr.employee_id) = (SELECT LOWER(emp.direct_manager) FROM "employee" emp WHERE LOWER(emp.employee_id) = ANY(SELECT LOWER(x) FROM UNNEST("request"."sr_owner") x) LIMIT 1))
           )`);
         } else if (tableName === 'mtr') {
@@ -473,7 +473,7 @@ router.get('/:tableName', async (req, res) => {
                 LOWER(sr_creater) = $${valIdx} OR
                 $${valIdx} = ANY(SELECT LOWER(x) FROM UNNEST(sr_owner) x) OR
                 LOWER(policy_lead) = $${valIdx} OR
-                EXISTS (SELECT 1 FROM jsonb_array_elements(approval_flow->'steps') AS step WHERE LOWER(step->>'approver') = ${valIdx}) OR
+                EXISTS (SELECT 1 FROM jsonb_array_elements(approval_flow->'steps') AS step WHERE LOWER(step->>'approver') = $${valIdx}) OR
                 EXISTS (SELECT 1 FROM "employee" mgr WHERE LOWER(mgr.employee_id) = $${valIdx} AND LOWER(mgr.employee_id) = (SELECT LOWER(emp.direct_manager) FROM "employee" emp WHERE LOWER(emp.employee_id) = ANY(SELECT LOWER(x) FROM UNNEST(sr_owner) x) LIMIT 1))
             ) OR EXISTS (
               SELECT 1 FROM "account" acc
@@ -498,7 +498,7 @@ router.get('/:tableName', async (req, res) => {
                 LOWER(sr_creater) = $${valIdx} OR
                 $${valIdx} = ANY(SELECT LOWER(x) FROM UNNEST(sr_owner) x) OR
                 LOWER(policy_lead) = $${valIdx} OR
-                EXISTS (SELECT 1 FROM jsonb_array_elements(approval_flow->'steps') AS step WHERE LOWER(step->>'approver') = ${valIdx}) OR
+                EXISTS (SELECT 1 FROM jsonb_array_elements(approval_flow->'steps') AS step WHERE LOWER(step->>'approver') = $${valIdx}) OR
                 EXISTS (SELECT 1 FROM "employee" mgr WHERE LOWER(mgr.employee_id) = $${valIdx} AND LOWER(mgr.employee_id) = (SELECT LOWER(emp.direct_manager) FROM "employee" emp WHERE LOWER(emp.employee_id) = ANY(SELECT LOWER(x) FROM UNNEST(sr_owner) x) LIMIT 1))
             )${extraStr}
           )`);
