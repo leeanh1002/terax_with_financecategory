@@ -132,17 +132,17 @@ async function checkRecordAccess(tableName, recordId, req) {
           ? targetRequest.sr_owner
           : (targetRequest.sr_owner ? [targetRequest.sr_owner] : []);
         const policyLead = targetRequest.policy_lead || '';
-        const tier1 = targetRequest.tier_1_approval || '';
-        const tier2 = targetRequest.tier_2_approval || '';
-        const tier3 = targetRequest.tier_3_approval || '';
-        
-        const isDirectlyInvolved = (
-          userEmpId === requester || userEmpId === creator ||
-          srOwnerArr.includes(userEmpId) || userEmpId === policyLead ||
-          (tier1 && userEmpId === tier1) ||
-          (tier2 && userEmpId === tier2) ||
-          (tier3 && userEmpId === tier3)
-        );
+                  let isInApprovalFlow = false;
+          if (targetRequest.approval_flow && Array.isArray(targetRequest.approval_flow.steps)) {
+            isInApprovalFlow = targetRequest.approval_flow.steps.some(step => 
+              step.approver && step.approver === userEmpId
+            );
+          }
+          const isDirectlyInvolved = (
+            userEmpId === requester || userEmpId === creator ||
+            srOwnerArr.includes(userEmpId) || userEmpId === policyLead ||
+            isInApprovalFlow
+          );
         
         let isManager = false;
         if (!isDirectlyInvolved && srOwnerArr.length > 0) {
