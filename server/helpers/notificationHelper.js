@@ -7,6 +7,28 @@ function flattenArray(arr) {
     return arr.reduce((acc, val) => acc.concat(Array.isArray(val) ? flattenArray(val) : val), []);
 }
 
+function parseMultiOptionUser(u) {
+    if (typeof u !== 'string') return [u];
+    const trimmed = u.trim();
+    if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
+        try {
+            const parsed = JSON.parse(trimmed);
+            if (Array.isArray(parsed)) return parsed.map(x => String(x).trim());
+        } catch(e) {}
+    }
+    // Also parse bracket format like [val1],[val2]
+    if (trimmed.includes('],[') || (trimmed.startsWith('[') && trimmed.endsWith(']'))) {
+        return trimmed.replace(/[\[\]]/g, '').split(',').map(x => x.trim()).filter(Boolean);
+    }
+    if (trimmed.includes(',')) {
+        return trimmed.split(',').map(x => x.trim()).filter(Boolean);
+    }
+    if (trimmed.includes(';')) {
+        return trimmed.split(';').map(x => x.trim()).filter(Boolean);
+    }
+    return [trimmed];
+}
+
 async function initNotificationTable() {
     try {
         await pool.query(`
@@ -26,10 +48,48 @@ async function initNotificationTable() {
     }
 }
 
+async function resolveToEmployeeId(identifier) {
+    if (!identifier || typeof identifier !== 'string') return null;
+    const cleanId = identifier.trim();
+    if (cleanId.toUpperCase().startsWith('EMP-')) {
+        return cleanId; // Already employee_id
+    }
+    try {
+        const res = await pool.query(
+            `SELECT employee_id FROM employee WHERE email = $1 OR username = $1 OR employee_id = $1 LIMIT 1`,
+            [cleanId]
+        );
+        if (res.rows.length > 0) {
+            return res.rows[0].employee_id;
+        }
+    } catch (e) {
+        console.error('[Notification Helper] Error resolving user ID for:', cleanId, e);
+    }
+    return cleanId; // Fallback to original
+}
+
 async function createNotification(users, title, body, link, context = null) {
     if (!users || users.length === 0) return;
+    
+    let expandedUsers = [];
     const flatUsers = flattenArray(users);
-    const uniqueUsers = [...new Set(flatUsers.filter(u => typeof u === 'string' && u.trim() !== ''))];
+    for (const u of flatUsers) {
+        if (typeof u === 'string') {
+            expandedUsers.push(...parseMultiOptionUser(u));
+        } else if (u) {
+            expandedUsers.push(u);
+        }
+    }
+    
+    const resolvedUsers = [];
+    for (const u of expandedUsers) {
+        if (typeof u === 'string' && u.trim() !== '') {
+            const empId = await resolveToEmployeeId(u);
+            if (empId) resolvedUsers.push(empId);
+        }
+    }
+
+    const uniqueUsers = [...new Set(resolvedUsers)];
     if (uniqueUsers.length === 0) return;
 
     try {
