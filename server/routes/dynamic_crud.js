@@ -973,12 +973,18 @@ router.get('/:tableName/:id', async (req, res) => {
           const policyLead = (targetRequest.policy_lead || '').toLowerCase();
           
           
+          
+          let isInApprovalFlow = false;
+          if (targetRequest.approval_flow && Array.isArray(targetRequest.approval_flow.steps)) {
+            isInApprovalFlow = targetRequest.approval_flow.steps.some(step => 
+              step.approver && step.approver.toLowerCase() === userEmployeeId
+            );
+          }
+
           const isDirectlyInvolved = (
             userEmployeeId === requester || userEmployeeId === creator ||
             srOwnerArr.includes(userEmployeeId) || userEmployeeId === policyLead ||
-            (tier1 && userEmployeeId === tier1) ||
-            (tier2 && userEmployeeId === tier2) ||
-            (tier3 && userEmployeeId === tier3)
+            isInApprovalFlow
           );
           
           let isManager = false;
