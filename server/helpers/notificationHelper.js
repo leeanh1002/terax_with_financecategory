@@ -174,12 +174,12 @@ async function triggerNotifications(tableName, oldRecord, newRecord) {
                 tags = newRecord.tag.split(',').map(t => t.trim()).filter(Boolean);
             }
 
-            let owners = [];
+                        let owners = [];
             let link = '';
             let moduleName = 'Request';
-
             let parentDesc = '';
-            
+            let parentContext = { tableName: 'comment', id: newRecord.comment_id, pk: 'comment_id' };
+
             if (newRecord.request) {
                 const reqRes = await pool.query(`
                     SELECT r.requester, r.sr_creater, r.sr_owner, p.policy_name AS request_type, r.description 
@@ -193,6 +193,7 @@ async function triggerNotifications(tableName, oldRecord, newRecord) {
                 }
                 link = `request/${newRecord.request}`;
                 moduleName = 'Request';
+                parentContext = { tableName: 'request', id: newRecord.request, pk: 'request_id' };
             } else if (newRecord.expense) {
                 const reqRes = await pool.query(`SELECT created_by, type, description FROM "expense" WHERE expense_id = $1`, [newRecord.expense]);
                 if (reqRes.rows.length > 0) {
@@ -201,6 +202,7 @@ async function triggerNotifications(tableName, oldRecord, newRecord) {
                 }
                 link = `expense/${newRecord.expense}`;
                 moduleName = 'Expense';
+                parentContext = { tableName: 'expense', id: newRecord.expense, pk: 'expense_id' };
             } else if (newRecord.contract) {
                 const reqRes = await pool.query(`SELECT created_by, contract_type, description FROM "contract" WHERE contract_id = $1`, [newRecord.contract]);
                 if (reqRes.rows.length > 0) {
@@ -209,6 +211,7 @@ async function triggerNotifications(tableName, oldRecord, newRecord) {
                 }
                 link = `contract/${newRecord.contract}`;
                 moduleName = 'Contract';
+                parentContext = { tableName: 'contract', id: newRecord.contract, pk: 'contract_id' };
             } else if (newRecord.payment) {
                 const reqRes = await pool.query(`SELECT created_by, payment_type, description FROM "payment" WHERE payment_id = $1`, [newRecord.payment]);
                 if (reqRes.rows.length > 0) {
@@ -217,6 +220,7 @@ async function triggerNotifications(tableName, oldRecord, newRecord) {
                 }
                 link = `payment/${newRecord.payment}`;
                 moduleName = 'Payment';
+                parentContext = { tableName: 'payment', id: newRecord.payment, pk: 'payment_id' };
             } else if (newRecord.invoice) {
                 const reqRes = await pool.query(`SELECT created_by, invoice_type, description FROM "invoice" WHERE invoice_id = $1`, [newRecord.invoice]);
                 if (reqRes.rows.length > 0) {
@@ -225,6 +229,7 @@ async function triggerNotifications(tableName, oldRecord, newRecord) {
                 }
                 link = `invoice/${newRecord.invoice}`;
                 moduleName = 'Invoice';
+                parentContext = { tableName: 'invoice', id: newRecord.invoice, pk: 'invoice_id' };
             } else if (newRecord.asset) {
                 const reqRes = await pool.query(`SELECT created_by, asset_type, description FROM "asset" WHERE asset_id = $1`, [newRecord.asset]);
                 if (reqRes.rows.length > 0) {
@@ -233,6 +238,7 @@ async function triggerNotifications(tableName, oldRecord, newRecord) {
                 }
                 link = `asset/${newRecord.asset}`;
                 moduleName = 'Asset';
+                parentContext = { tableName: 'asset', id: newRecord.asset, pk: 'asset_id' };
             }
 
             // Get Full Name of comment author
@@ -260,7 +266,7 @@ async function triggerNotifications(tableName, oldRecord, newRecord) {
                 if (parentDesc) body += `<span style="color:rgba(255,255,255,0.85); font-weight:600; font-size:11px; text-transform:uppercase; letter-spacing:0.5px;">${parentDesc}</span><br>`;
                 body += `<strong>${authorName}</strong> comment: ${newRecord.comment}`;
                 
-                const context = { tableName: 'comment', id: newRecord.comment_id, pk: 'comment_id' };
+                const context = parentContext;
                 await createNotification([u], title, body, link, context);
             }
         }

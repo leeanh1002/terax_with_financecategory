@@ -985,7 +985,7 @@ router.get('/:tableName/:id', async (req, res) => {
           if (targetRequest.request_id) {
             try {
               const tagRes = await pool.query(
-                `SELECT 1 FROM comment WHERE request = $1 AND LOWER(tag) LIKE LOWER($2) LIMIT 1`,
+                `SELECT 1 FROM comment WHERE request::text = $1::text AND LOWER(tag) LIKE LOWER($2) LIMIT 1`,
                 [targetRequest.request_id, `%${userEmployeeId}%`]
               );
               if (tagRes.rows.length > 0) isTaggedInComment = true;
