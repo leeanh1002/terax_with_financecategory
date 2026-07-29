@@ -963,8 +963,8 @@ router.get('/:tableName/:id', async (req, res) => {
         userForCheck.role.toUpperCase() === 'ADMINISTRATOR' ||
         userForCheck.role.toUpperCase() === 'ADMIN'
       );
-      if (!isAdmin && userForCheck.email) {
-        const userEmployeeId = userForCheck.email.toLowerCase();
+      if (!isAdmin && userForCheck.employee_id) {
+        const userEmployeeId = userForCheck.employee_id.toLowerCase();
         let targetRequest = null;
         
         if (tableName === 'request') {
@@ -1000,7 +1000,9 @@ router.get('/:tableName/:id', async (req, res) => {
           if (!isDirectlyInvolved && srOwnerArr.length > 0) {
             try {
               const mgrRes = await pool.query(
-                `SELECT 1 FROM "employee" WHERE LOWER(email) = ANY($1) AND LOWER(direct_manager) = $2 LIMIT 1`,
+                `SELECT 1 FROM "employee" 
+                 WHERE LOWER(employee_id) = ANY($1) AND LOWER(direct_manager) = $2 
+                 LIMIT 1`,
                 [srOwnerArr, userEmployeeId]
               );
               isManager = mgrRes.rows.length > 0;
