@@ -1026,15 +1026,6 @@ CREATE TABLE public.request (
     sr_creater text,
     requester text,
     description text,
-    tier_1_approval text,
-    tier_1_status character varying(100),
-    tier_1_update_date date,
-    tier_2_approval text,
-    tier_2_status character varying(100),
-    tier_2_update_date date,
-    tier_3_approval text,
-    tier_3_status character varying(100),
-    tier_3_update_date date,
     sr_start_date date,
     policy_lead text,
     sr_owner text,
@@ -40605,7 +40596,6 @@ leeanh1002@gmail.com	https://wns2-pn1p.notify.windows.com/w/?token=BQYAAADY%2bWI
 -- Data for Name: request; Type: TABLE DATA; Schema: public; Owner: crc_user
 --
 
-COPY public.request (request_id, request_type, sr_creater, requester, description, tier_1_approval, tier_1_status, tier_1_update_date, tier_2_approval, tier_2_status, tier_2_update_date, tier_3_approval, tier_3_status, tier_3_update_date, sr_start_date, policy_lead, sr_owner, sr_status, sr_created_date, sr_close_date, process_status, process_start_date, process_end_date, approval_level, created_by, created_date, updated_by, updated_date, log, rating, approval_flow) FROM stdin;
 201612	4	operation@mps-asia.com	operation@mps-asia.com	Masked request description 201612	\N	\N	\N	\N	\N	\N	\N	\N	\N	2026-05-23	operation@mps-asia.com	operation@mps-asia.com	Submitted	2026-05-23	2026-05-23	Completed	2026-05-23	2026-05-23	Tier 0	mps_import	2026-05-23 11:04:54	\N	\N	MPS_OLD_ID:Service missing request	\N	{"steps": [], "audit_log": ["Auto-approved (Tier 0 process) - MPS Import"], "total_levels": 0, "current_level": 0}
 287421	2	operation@mps-asia.com	operation@mps-asia.com	Masked request description 287421	\N	\N	\N	\N	\N	\N	\N	\N	\N	2026-06-01	operation@mps-asia.com	operation@mps-asia.com	Closed	2026-06-01	2026-06-01	Completed	2026-06-01	2026-06-01	Tier 0	mps_import	2026-06-01 14:53:56	\N	\N	MPS_OLD_ID:Create OPPORTUNITY process for each sale lead	\N	{"steps": [], "audit_log": ["Auto-approved (Tier 0 process) - MPS Import"], "total_levels": 0, "current_level": 0}
 200441	38	tuanh.ha@mps-asia.com	tuanh.ha@mps-asia.com	Masked request description 200441	huyen.luu@mps-asia.com	Approved	2025-12-31	neo.duong@mps-asia.com	Approved	2026-01-05	operation@mps-asia.com	Approved	2026-01-05	\N	huyen.luu@mps-asia.com	tuanh.ha@mps-asia.com	Closed	2025-12-30	2026-01-06	Completed	2026-01-06	2026-01-06	Tier 2	mps_import	2025-12-30 16:15:49	\N	\N	MPS_OLD_ID:eb4766b3	\N	{"steps": [{"level": 1, "status": "Approved", "action_by": "huyen.luu@mps-asia.com", "action_date": "2025-12-31T10:13:48"}, {"level": 2, "status": "Approved", "action_by": "neo.duong@mps-asia.com", "action_date": "2026-01-05T16:57:25"}], "audit_log": ["2025-12-30T16:15:49 - Request Created (MPS Import)", "2026-01-06T10:55:57 - Request Closed"], "total_levels": 2, "current_level": 2}

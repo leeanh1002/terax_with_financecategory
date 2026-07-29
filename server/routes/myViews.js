@@ -250,9 +250,7 @@ router.get('/:viewType', async (req, res) => {
         WHERE r.sr_status IN ('Processing', 'Pending Approval')
           ${isSuperAdmin ? '' : 'AND r.deleted_at IS NULL'}
           AND (
-            LOWER(r.tier_1_approval) = LOWER($1)
-            OR (LOWER(r.tier_2_approval) = LOWER($1) AND COALESCE(LOWER(r.tier_1_status), '') != 'rejected')
-            OR (LOWER(r.tier_3_approval) = LOWER($1) AND COALESCE(LOWER(r.tier_1_status), '') != 'rejected' AND COALESCE(LOWER(r.tier_2_status), '') != 'rejected')
+            EXISTS (SELECT 1 FROM jsonb_array_elements(r.approval_flow->'steps') AS step WHERE LOWER(step->>'approver') = LOWER($1) AND step->>'status' = 'Pending Approval')
           )
         ORDER BY r.created_date DESC NULLS LAST
         LIMIT 1000
@@ -283,9 +281,7 @@ router.get('/:viewType', async (req, res) => {
         LEFT JOIN policy_and_program p ON r.request_type = p.policy_id::text
         LEFT JOIN employee emp ON emp.employee_id = ANY(r.sr_owner)
         WHERE (LOWER(r.policy_lead) = LOWER($1) OR LOWER(emp.direct_manager) = LOWER($1))
-          AND (r.tier_1_approval IS NULL OR r.tier_1_approval = '' OR r.tier_1_status IN ('Approved', 'approved'))
-          AND (r.tier_2_approval IS NULL OR r.tier_2_approval = '' OR r.tier_2_status IN ('Approved', 'approved'))
-          AND (r.tier_3_approval IS NULL OR r.tier_3_approval = '' OR r.tier_3_status IN ('Approved', 'approved'))
+          AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(r.approval_flow->'steps') AS step WHERE step->>'status' NOT IN ('Approved', 'approved', 'Not started yet'))
           AND r.sr_status NOT IN ('Draft', 'Rejected', 'Cancelled')
           ${isSuperAdmin ? '' : 'AND r.deleted_at IS NULL'}
         ORDER BY r.created_date DESC NULLS LAST, r.request_id

@@ -5008,7 +5008,7 @@ function buildDetailViewHTML(moduleKey, record) {
       if (mod.children && mod.children.includes('ticket_comment')) allChildren.push('ticket_comment');
       else allChildren.push('comment');
     }
-    if (record && record.is_support) {
+    if (false) {
       // Support tickets only show comment/chat tab
     } else if (mod.children) {
       let childrenToPush = mod.children.filter(k => k !== 'comment' && k !== 'ticket_comment');
@@ -5506,7 +5506,7 @@ function buildDetailViewHTML(moduleKey, record) {
       }
     }
 
-    const isReqMod = ['request', 'my_request', 'my_approval', 'my_task', 'my_team'].includes(moduleKey) && !(record && record.is_support);
+    const isReqMod = ['request', 'my_request', 'my_approval', 'my_task', 'my_team'].includes(moduleKey) ;
     if (isReqMod) {
       html += `
         <!-- SECTION TITLE ABOVE CARD -->

@@ -10,10 +10,12 @@ class RequestModel {
   static async getMyApprovals(userEmpId) {
     const query = `
       SELECT * FROM request
-      WHERE
-        (tier_1_approval = $1)
-        OR (tier_2_approval = $1 AND LOWER(tier_1_status) = 'approved')
-        OR (tier_3_approval = $1 AND LOWER(tier_2_status) = 'approved')
+      WHERE EXISTS (
+        SELECT 1
+        FROM jsonb_array_elements(approval_flow->'steps') AS step
+        WHERE LOWER(step->>'approver') = LOWER($1)
+          AND step->>'status' = 'Pending Approval'
+      )
     `;
     const result = await pool.query(query, [userEmpId]);
     return result.rows;
@@ -63,19 +65,18 @@ class RequestModel {
       if (policy.policy_lead) data.policy_lead = policy.policy_lead;
       if (policy.sr_owner) data.sr_owner = policy.sr_owner;
 
+      let resolvedT1 = null;
       if (t1Config) {
         if (t1Config.toLowerCase() === 'direct manager') {
-          // 2. Direct Manager => find manager of requester (direct_manager now stores email)
           const empRes = await client.query(
-            'SELECT direct_manager FROM employee WHERE email = $1',
+            'SELECT direct_manager FROM employee WHERE LOWER(email) = LOWER($1) OR LOWER(employee_id) = LOWER($1)',
             [data.requester]
           );
           if (empRes.rows.length > 0 && empRes.rows[0].direct_manager) {
-            data.tier_1_approval = empRes.rows[0].direct_manager; // already an email
+            resolvedT1 = empRes.rows[0].direct_manager;
           }
         } else {
-          // 3. Specific email stored directly in policy (since migration, all are emails)
-          data.tier_1_approval = t1Config;
+          resolvedT1 = t1Config;
         }
       }
 

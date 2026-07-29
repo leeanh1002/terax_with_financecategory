@@ -316,15 +316,6 @@ pool.query(`
       EXECUTE 'ALTER TABLE column_permissions ADD CONSTRAINT column_permissions_table_column_key UNIQUE (table_name, column_name)';
     END IF;
 
-    -- Add subdomain and is_support columns to request table if they do not exist
-    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'request' AND column_name = 'subdomain') THEN
-      EXECUTE 'ALTER TABLE "request" ADD COLUMN subdomain TEXT';
-    END IF;
-    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'request' AND column_name = 'is_support') THEN
-      EXECUTE 'ALTER TABLE "request" ADD COLUMN is_support BOOLEAN DEFAULT FALSE';
-    END IF;
-  END $$;
-
   -- Clean up duplicate bracketed entries if any exist
   DELETE FROM action_rules a
   USING action_rules b

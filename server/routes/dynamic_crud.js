@@ -62,8 +62,7 @@ async function resolveTicketApprovals(data, client) {
     const policy = policyRes.rows[0];
     const t1Config = policy.tier_1_engineer;
 
-    if (policy.tier_2_engineer) data.tier_2_approval = policy.tier_2_engineer;
-    if (policy.tier_3_engineer) data.tier_3_approval = policy.tier_3_engineer;
+    
     if (policy.ticket_lead) data.policy_lead = policy.ticket_lead;
     if (policy.sr_coordinator) data.sr_coordinator = policy.sr_coordinator;
 
@@ -78,14 +77,14 @@ async function resolveTicketApprovals(data, client) {
           t1_eng = empRes.rows[0].direct_manager;
         }
       }
-      data.tier_1_approval = t1_eng;
+      
     }
 
     data.approval_level = 'Standard';
 
     const max_tiers = parseInt(policy.processing_tier, 10) || 3; 
 
-    data.tier_1_status = max_tiers >= 1 ? 'Pending' : 'Not started yet';
+    
     data.tier_2_status = 'Not started yet';
     data.tier_3_status = 'Not started yet';
     data.sr_status = 'Processing';
@@ -94,7 +93,7 @@ async function resolveTicketApprovals(data, client) {
     const steps = [];
     const tzTimeStr = new Date().toISOString();
     for (let i = 1; i <= max_tiers; i++) {
-      const engineer = i === 1 ? data.tier_1_approval : (i === 2 ? data.tier_2_approval : data.tier_3_approval);
+      const engineer = i === 1 ? t1_eng : (i === 2 ? policy.tier_2_engineer : policy.tier_3_engineer);
       steps.push({
         level: i,
         status: i === 1 ? 'Pending' : 'Not started yet',
@@ -423,7 +422,7 @@ router.get('/:tableName', async (req, res) => {
         whereClauses.push(`("${tableName}"."tenant_domain" = $${valIdx})`);
         values.push(requestHost);
         valIdx++;
-      } else if (tableName === 'ticket' || tableName === 'request') {
+      } else if (tableName === 'ticket') {
         whereClauses.push(`("${tableName}"."subdomain" = $${valIdx} OR "${tableName}"."subdomain" IS NULL OR "${tableName}"."subdomain" = '')`);
         values.push(requestHost);
         valIdx++;
@@ -432,10 +431,6 @@ router.get('/:tableName', async (req, res) => {
         const hasRequestCol = dbCols.includes('request');
         if (hasTicketCol) {
           whereClauses.push(`("${tableName}"."ticket" IN (SELECT "ticket_id" FROM "ticket" WHERE "subdomain" = $${valIdx} OR "subdomain" IS NULL OR "subdomain" = ''))`);
-          values.push(requestHost);
-          valIdx++;
-        } else if (hasRequestCol) {
-          whereClauses.push(`("${tableName}"."request" IN (SELECT "request_id" FROM "request" WHERE "subdomain" = $${valIdx} OR "subdomain" IS NULL OR "subdomain" = ''))`);
           values.push(requestHost);
           valIdx++;
         }
@@ -460,9 +455,7 @@ router.get('/:tableName', async (req, res) => {
             LOWER("request"."sr_creater") = $${valIdx} OR
             $${valIdx} = ANY(SELECT LOWER(x) FROM UNNEST("request"."sr_owner") x) OR
             LOWER("request"."policy_lead") = $${valIdx} OR
-            LOWER(COALESCE("request"."tier_1_approval", '')) = $${valIdx} OR
-            LOWER(COALESCE("request"."tier_2_approval", '')) = $${valIdx} OR
-            LOWER(COALESCE("request"."tier_3_approval", '')) = $${valIdx} OR
+            EXISTS (SELECT 1 FROM jsonb_array_elements("request".approval_flow->'steps') AS step WHERE LOWER(step->>'approver') = ${valIdx}) OR
             EXISTS (SELECT 1 FROM "employee" mgr WHERE LOWER(mgr.employee_id) = $${valIdx} AND LOWER(mgr.employee_id) = (SELECT LOWER(emp.direct_manager) FROM "employee" emp WHERE LOWER(emp.employee_id) = ANY(SELECT LOWER(x) FROM UNNEST("request"."sr_owner") x) LIMIT 1))
           )`);
         } else if (tableName === 'mtr') {
@@ -480,9 +473,7 @@ router.get('/:tableName', async (req, res) => {
                 LOWER(sr_creater) = $${valIdx} OR
                 $${valIdx} = ANY(SELECT LOWER(x) FROM UNNEST(sr_owner) x) OR
                 LOWER(policy_lead) = $${valIdx} OR
-                LOWER(COALESCE(tier_1_approval, '')) = $${valIdx} OR
-                LOWER(COALESCE(tier_2_approval, '')) = $${valIdx} OR
-                LOWER(COALESCE(tier_3_approval, '')) = $${valIdx} OR
+                EXISTS (SELECT 1 FROM jsonb_array_elements(approval_flow->'steps') AS step WHERE LOWER(step->>'approver') = ${valIdx}) OR
                 EXISTS (SELECT 1 FROM "employee" mgr WHERE LOWER(mgr.employee_id) = $${valIdx} AND LOWER(mgr.employee_id) = (SELECT LOWER(emp.direct_manager) FROM "employee" emp WHERE LOWER(emp.employee_id) = ANY(SELECT LOWER(x) FROM UNNEST(sr_owner) x) LIMIT 1))
             ) OR EXISTS (
               SELECT 1 FROM "account" acc
@@ -507,9 +498,7 @@ router.get('/:tableName', async (req, res) => {
                 LOWER(sr_creater) = $${valIdx} OR
                 $${valIdx} = ANY(SELECT LOWER(x) FROM UNNEST(sr_owner) x) OR
                 LOWER(policy_lead) = $${valIdx} OR
-                LOWER(COALESCE(tier_1_approval, '')) = $${valIdx} OR
-                LOWER(COALESCE(tier_2_approval, '')) = $${valIdx} OR
-                LOWER(COALESCE(tier_3_approval, '')) = $${valIdx} OR
+                EXISTS (SELECT 1 FROM jsonb_array_elements(approval_flow->'steps') AS step WHERE LOWER(step->>'approver') = ${valIdx}) OR
                 EXISTS (SELECT 1 FROM "employee" mgr WHERE LOWER(mgr.employee_id) = $${valIdx} AND LOWER(mgr.employee_id) = (SELECT LOWER(emp.direct_manager) FROM "employee" emp WHERE LOWER(emp.employee_id) = ANY(SELECT LOWER(x) FROM UNNEST(sr_owner) x) LIMIT 1))
             )${extraStr}
           )`);
@@ -590,7 +579,7 @@ router.get('/:tableName', async (req, res) => {
     } else if (tableName === 'request') {
       baseTableOrCTE = `(
         SELECT r.*, mc.company_shortname as company_id, p.policy_name, p.approval_level as policy_approval_level, p.elements as policy_elements,
-          e.full_name as requester_name, e2.full_name as sr_creater_name, e3.full_name as tier_1_approval_name, e4.full_name as tier_2_approval_name, e5.full_name as tier_3_approval_name, e6.full_name as policy_lead_name,
+          e.full_name as requester_name, e2.full_name as sr_creater_name, e6.full_name as policy_lead_name,
           (
             SELECT array_agg(COALESCE(e7.full_name, owner_id)) 
             FROM unnest(r.sr_owner) AS owner_id 
@@ -599,9 +588,7 @@ router.get('/:tableName', async (req, res) => {
         FROM "request" r
         LEFT JOIN "employee" e ON r.requester = e.employee_id OR LOWER(r.requester) = LOWER(e.email)
         LEFT JOIN "employee" e2 ON r.sr_creater = e2.employee_id OR LOWER(r.sr_creater) = LOWER(e2.email)
-        LEFT JOIN "employee" e3 ON r.tier_1_approval = e3.employee_id OR LOWER(r.tier_1_approval) = LOWER(e3.email)
-        LEFT JOIN "employee" e4 ON r.tier_2_approval = e4.employee_id OR LOWER(r.tier_2_approval) = LOWER(e4.email)
-        LEFT JOIN "employee" e5 ON r.tier_3_approval = e5.employee_id OR LOWER(r.tier_3_approval) = LOWER(e5.email)
+        
         LEFT JOIN "employee" e6 ON r.policy_lead = e6.employee_id OR LOWER(r.policy_lead) = LOWER(e6.email)
         LEFT JOIN "my_company" mc ON e.company_id = mc.my_company_id
         LEFT JOIN "policy_and_program" p ON r.request_type = p.policy_id::text
@@ -937,7 +924,7 @@ router.get('/:tableName/:id', async (req, res) => {
       let recordSubdomain = null;
       if (tableName === 'cms_tenant_info') {
         recordSubdomain = record.tenant_domain;
-      } else if (tableName === 'ticket' || tableName === 'request') {
+      } else if (tableName === 'ticket') {
         recordSubdomain = record.subdomain;
       } else {
         const ticketId = record.ticket || record.request;
@@ -984,9 +971,7 @@ router.get('/:tableName/:id', async (req, res) => {
             ? targetRequest.sr_owner.map(s => s.toLowerCase())
             : (targetRequest.sr_owner ? [targetRequest.sr_owner.toLowerCase()] : []);
           const policyLead = (targetRequest.policy_lead || '').toLowerCase();
-          const tier1 = (targetRequest.tier_1_approval || '').toLowerCase();
-          const tier2 = (targetRequest.tier_2_approval || '').toLowerCase();
-          const tier3 = (targetRequest.tier_3_approval || '').toLowerCase();
+          
           
           const isDirectlyInvolved = (
             userEmployeeId === requester || userEmployeeId === creator ||
@@ -1104,10 +1089,10 @@ router.post('/:tableName', async (req, res) => {
       if (!data.sr_status) data.sr_status = 'Draft';
 
       if (data.sr_status === 'Pending Approval') {
-        data.tier_1_status = 'Pending Approval';
+        
         data.sr_submitted_date = new Date();
       } else {
-        if (!data.tier_1_status) data.tier_1_status = 'Not started yet';
+        
       }
       if (!data.tier_2_status) data.tier_2_status = 'Not started yet';
       if (!data.tier_3_status) data.tier_3_status = 'Not started yet';
@@ -1238,7 +1223,7 @@ router.post('/:tableName', async (req, res) => {
     if (colCreatedBy && !data[colCreatedBy]) data[colCreatedBy] = userEmployeeId;
     if (colUpdatedBy && !data[colUpdatedBy]) data[colUpdatedBy] = userEmployeeId;
 
-    if (tableName === 'ticket' || tableName === 'request') {
+    if (tableName === 'ticket') {
       const requestHost = (req.headers.host || '').split(':')[0].toLowerCase();
       if (requestHost && requestHost !== 'localhost' && requestHost !== '127.0.0.1') {
         data.subdomain = requestHost;
@@ -1409,11 +1394,21 @@ router.put('/:tableName/:id', async (req, res) => {
   // Enforce status and user authorization restrictions for request edits
   if (tableName === 'request' && oldRecord) {
     const oldStatus = (oldRecord.sr_status || 'Draft').toLowerCase();
-    const oldTier1Status = (oldRecord.tier_1_status || 'Not started yet').toLowerCase();
-    
+    let isTier1Approved = false;
+    if (oldRecord.approval_flow && typeof oldRecord.approval_flow === 'string') {
+      try {
+        const fl = JSON.parse(oldRecord.approval_flow);
+        if (fl.steps && fl.steps.length > 0 && fl.steps[0].status.toLowerCase().startsWith('approved')) {
+          isTier1Approved = true;
+        }
+      } catch(e) {}
+    } else if (oldRecord.approval_flow && oldRecord.approval_flow.steps && oldRecord.approval_flow.steps.length > 0) {
+      if (oldRecord.approval_flow.steps[0].status.toLowerCase().startsWith('approved')) {
+        isTier1Approved = true;
+      }
+    }
     const isDraftOrRejected = ['draft', 'rejected'].includes(oldStatus);
     const isPendingApproval = ['submit', 'submitted', 'pending approval'].includes(oldStatus);
-    const isTier1Approved = oldTier1Status.startsWith('approved');
     const isEditableStatus = isDraftOrRejected || (isPendingApproval && !isTier1Approved);
 
     if (!isEditableStatus) {
@@ -1464,7 +1459,7 @@ router.put('/:tableName/:id', async (req, res) => {
     const newStatus = (data.sr_status || '').toLowerCase();
     if (['draft', 'rejected'].includes(oldStatus)) {
       if (newStatus === 'pending approval') {
-        data.tier_1_status = 'Pending Approval';
+        
         data.tier_2_status = 'Not started yet';
         data.tier_3_status = 'Not started yet';
         data.sr_submitted_date = new Date();
@@ -1495,9 +1490,7 @@ router.put('/:tableName/:id', async (req, res) => {
       const fullData = { ...oldRecord, ...data };
       await RequestModel.resolveApprovals(fullData, pool);
       const resolvedFields = [
-        'tier_1_approval', 'tier_1_status', 'tier_1_update_date',
-        'tier_2_approval', 'tier_2_status', 'tier_2_update_date',
-        'tier_3_approval', 'tier_3_status', 'tier_3_update_date',
+        
         'policy_lead', 'sr_owner', 'approval_flow', 'approval_level'
       ];
       resolvedFields.forEach(f => {

@@ -182,7 +182,9 @@ Object.defineProperty(window, 'evtSource', {
             newSource.addEventListener('new_notification', (e) => {
                 try {
                     const notif = JSON.parse(e.data);
-                    if (notif.user_email && typeof authUser !== 'undefined' && authUser.email && notif.user_email.toLowerCase() !== authUser.email.toLowerCase()) {
+                    const targetUser = notif.user_employee_id;
+                    const currentUser = typeof authUser !== 'undefined' && authUser ? authUser.employee_id : null;
+                    if (targetUser && currentUser && targetUser.toLowerCase() !== currentUser.toLowerCase()) {
                         return; // Ignore notifications meant for other users
                     }
                     

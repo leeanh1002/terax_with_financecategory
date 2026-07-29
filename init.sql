@@ -1362,15 +1362,6 @@ CREATE TABLE public.request (
     sr_creater text,
     requester text,
     description text,
-    tier_1_approval text,
-    tier_1_status character varying(100),
-    tier_1_update_date timestamp without time zone,
-    tier_2_approval text,
-    tier_2_status character varying(100),
-    tier_2_update_date timestamp without time zone,
-    tier_3_approval text,
-    tier_3_status character varying(100),
-    tier_3_update_date timestamp without time zone,
     sr_created_date timestamp without time zone DEFAULT CURRENT_TIMESTAMP,
     policy_lead text,
     sr_owner text[],
@@ -1391,8 +1382,6 @@ CREATE TABLE public.request (
     company_id character varying,
     elements text[],
     deleted_at timestamp without time zone,
-    subdomain text,
-    is_support boolean DEFAULT false
 );
 
 
@@ -1465,15 +1454,6 @@ CREATE TABLE public.ticket (
     sr_creater text,
     requester text,
     description text,
-    tier_1_approval text,
-    tier_1_status character varying(100),
-    tier_1_update_date timestamp without time zone,
-    tier_2_approval text,
-    tier_2_status character varying(100),
-    tier_2_update_date timestamp without time zone,
-    tier_3_approval text,
-    tier_3_status character varying(100),
-    tier_3_update_date timestamp without time zone,
     sr_start_date timestamp without time zone,
     policy_lead text,
     sr_coordinator text[],
@@ -1491,7 +1471,6 @@ CREATE TABLE public.ticket (
     log jsonb DEFAULT '[]'::jsonb,
     rating jsonb,
     processing_flow jsonb,
-    subdomain text,
     deleted_at timestamp without time zone
 );
 
@@ -2223,24 +2202,18 @@ CREATE INDEX idx_request_lower_sr_creater ON public.request USING btree (lower(s
 
 
 --
--- Name: idx_request_lower_tier_1_approval; Type: INDEX; Schema: public; Owner: teraxadmin
 --
 
-CREATE INDEX idx_request_lower_tier_1_approval ON public.request USING btree (lower(tier_1_approval));
 
 
 --
--- Name: idx_request_lower_tier_2_approval; Type: INDEX; Schema: public; Owner: teraxadmin
 --
 
-CREATE INDEX idx_request_lower_tier_2_approval ON public.request USING btree (lower(tier_2_approval));
 
 
 --
--- Name: idx_request_lower_tier_3_approval; Type: INDEX; Schema: public; Owner: teraxadmin
 --
 
-CREATE INDEX idx_request_lower_tier_3_approval ON public.request USING btree (lower(tier_3_approval));
 
 
 --
@@ -2279,24 +2252,18 @@ CREATE INDEX idx_request_sr_submitted_date ON public.request USING btree (sr_sub
 
 
 --
--- Name: idx_request_tier_1_approval; Type: INDEX; Schema: public; Owner: teraxadmin
 --
 
-CREATE INDEX idx_request_tier_1_approval ON public.request USING btree (tier_1_approval);
 
 
 --
--- Name: idx_request_tier_2_approval; Type: INDEX; Schema: public; Owner: teraxadmin
 --
 
-CREATE INDEX idx_request_tier_2_approval ON public.request USING btree (tier_2_approval);
 
 
 --
--- Name: idx_request_tier_3_approval; Type: INDEX; Schema: public; Owner: teraxadmin
 --
 
-CREATE INDEX idx_request_tier_3_approval ON public.request USING btree (tier_3_approval);
 
 
 --

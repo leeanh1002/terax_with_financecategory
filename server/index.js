@@ -117,7 +117,7 @@ const authenticate = async (req, res, next) => {
   try {
     const decoded = jwt.verify(token, JWT_SECRET);
     req.user = decoded;
-    if (decoded && (!decoded.employee_id || decoded.employee_id === 'system')) {
+    if (decoded && (!decoded.employee_id || decoded.employee_id === 'system' || decoded.employee_id.includes('@'))) {
       const searchKey = decoded.employee_id || decoded.email || decoded.username;
       if (searchKey) {
         try {

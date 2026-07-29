@@ -2,6 +2,11 @@ const pool = require('../db');
 const { broadcastSSE } = require('./sseHelper');
 const { sendPushNotification } = require('../routes/notifications');
 
+function flattenArray(arr) {
+    if (!Array.isArray(arr)) return [arr];
+    return arr.reduce((acc, val) => acc.concat(Array.isArray(val) ? flattenArray(val) : val), []);
+}
+
 async function initNotificationTable() {
     try {
         await pool.query(`
@@ -23,7 +28,8 @@ async function initNotificationTable() {
 
 async function createNotification(users, title, body, link, context = null) {
     if (!users || users.length === 0) return;
-    const uniqueUsers = [...new Set(users.filter(u => u && u.trim() !== ''))];
+    const flatUsers = flattenArray(users);
+    const uniqueUsers = [...new Set(flatUsers.filter(u => typeof u === 'string' && u.trim() !== ''))];
     if (uniqueUsers.length === 0) return;
 
     try {
@@ -98,20 +104,36 @@ async function triggerNotifications(tableName, oldRecord, newRecord) {
             const usersBase = [newRecord.requester, newRecord.sr_creater, newRecord.sr_owner, newRecord.policy_lead];
             const baseLink = `my_request/${newRecord.request_id}`;
             const context = { tableName: 'request', id: newRecord.request_id, pk: 'request_id' };
-            
-            const notifyTier = async (oldStatus, newStatus, approverEmail, tierName) => {
-                if (oldStatus !== newStatus && newRecord.sr_status !== 'Draft' && approverEmail) {
+            const notifyTier = async (oldStatus, newStatus, approverId, tierName) => {
+                if (oldStatus !== newStatus && newRecord.sr_status !== 'Draft' && approverId) {
                     if (newStatus === 'Pending Approval') {
                         const title = `✍️ Action Required: Pending Approval`;
                         const body = `Please review: ${newRecord.request_type || 'Request'} | ${newRecord.description || ''}`;
-                        await createNotification([approverEmail], title, body, baseLink, context);
+                        await createNotification([approverId], title, body, baseLink, context);
                     }
                 }
             };
 
-            await notifyTier(oldRecord ? oldRecord.tier_1_status : null, newRecord.tier_1_status, newRecord.tier_1_approval, 'Tier 1');
-            await notifyTier(oldRecord ? oldRecord.tier_2_status : null, newRecord.tier_2_status, newRecord.tier_2_approval, 'Tier 2');
-            await notifyTier(oldRecord ? oldRecord.tier_3_status : null, newRecord.tier_3_status, newRecord.tier_3_approval, 'Tier 3');
+            // Fallback logic for ticket, etc. But for request, handle approval flow
+            if (tableName === 'request') {
+              let flow = null;
+              if (newRecord.approval_flow && typeof newRecord.approval_flow === 'string') {
+                try { flow = JSON.parse(newRecord.approval_flow); } catch(e) {}
+              } else {
+                flow = newRecord.approval_flow;
+              }
+              if (flow && flow.steps) {
+                 for (let i = 0; i < flow.steps.length; i++) {
+                   const step = flow.steps[i];
+                   const oldStep = (oldRecord && oldRecord.approval_flow && oldRecord.approval_flow.steps) ? oldRecord.approval_flow.steps[i] : null;
+                   await notifyTier(oldStep ? oldStep.status : null, step.status, step.approver, 'Tier ' + (i+1));
+                 }
+              }
+            } else {
+              await notifyTier(oldRecord ? oldRecord.tier_1_status : null, newRecord.tier_1_status, newRecord.tier_1_approval, 'Tier 1');
+              await notifyTier(oldRecord ? oldRecord.tier_2_status : null, newRecord.tier_2_status, newRecord.tier_2_approval, 'Tier 2');
+              await notifyTier(oldRecord ? oldRecord.tier_3_status : null, newRecord.tier_3_status, newRecord.tier_3_approval, 'Tier 3');
+            }
 
             // Final Approval Status
             const getEnrichedApprovalStatus = (rec) => {
@@ -217,16 +239,20 @@ async function triggerNotifications(tableName, oldRecord, newRecord) {
             let authorName = newRecord.comment_by || 'User';
             if (newRecord.comment_by) {
                 try {
-                    const empRes = await pool.query(`SELECT full_name as fname FROM employee WHERE email = $1`, [newRecord.comment_by]);
+                    const empRes = await pool.query(`SELECT full_name as fname FROM employee WHERE employee_id = $1`, [newRecord.comment_by]);
                     if (empRes.rows.length > 0 && empRes.rows[0].fname) authorName = empRes.rows[0].fname;
                 } catch(e) {}
             }
 
-            const allUsers = [...new Set([...tags, ...owners])].filter(u => u && u.toLowerCase() !== (newRecord.comment_by || '').toLowerCase());
+            const flatOwners = flattenArray(owners);
+            const flatTags = flattenArray(tags);
+            const allUsers = [...new Set([...flatTags, ...flatOwners])]
+                .filter(u => typeof u === 'string' && u.trim() !== '')
+                .filter(u => u.toLowerCase() !== (newRecord.comment_by || '').toLowerCase());
             
             for (const u of allUsers) {
                 let title = `🏷️ Mentioned you in a comment`;
-                if (!tags.includes(u)) {
+                if (!flatTags.includes(u)) {
                     title = `💬 New comment on your ${moduleName}`;
                 }
                 
