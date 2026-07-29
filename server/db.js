@@ -129,6 +129,32 @@ pool.query(`
       EXECUTE 'ALTER TABLE "my_company" ADD COLUMN currency_list TEXT';
     END IF;
 
+    -- Add notification_logs JSONB to request and parent child tables
+    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'request' AND column_name = 'notification_logs') THEN
+      EXECUTE 'ALTER TABLE "request" ADD COLUMN notification_logs JSONB DEFAULT \x27[]\x27::jsonb';
+    END IF;
+    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'mtr' AND column_name = 'notification_logs') THEN
+      EXECUTE 'ALTER TABLE "mtr" ADD COLUMN notification_logs JSONB DEFAULT \x27[]\x27::jsonb';
+    END IF;
+    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'expense' AND column_name = 'notification_logs') THEN
+      EXECUTE 'ALTER TABLE "expense" ADD COLUMN notification_logs JSONB DEFAULT \x27[]\x27::jsonb';
+    END IF;
+    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'payment' AND column_name = 'notification_logs') THEN
+      EXECUTE 'ALTER TABLE "payment" ADD COLUMN notification_logs JSONB DEFAULT \x27[]\x27::jsonb';
+    END IF;
+    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'service' AND column_name = 'notification_logs') THEN
+      EXECUTE 'ALTER TABLE "service" ADD COLUMN notification_logs JSONB DEFAULT \x27[]\x27::jsonb';
+    END IF;
+    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'contract' AND column_name = 'notification_logs') THEN
+      EXECUTE 'ALTER TABLE "contract" ADD COLUMN notification_logs JSONB DEFAULT \x27[]\x27::jsonb';
+    END IF;
+    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'asset' AND column_name = 'notification_logs') THEN
+      EXECUTE 'ALTER TABLE "asset" ADD COLUMN notification_logs JSONB DEFAULT \x27[]\x27::jsonb';
+    END IF;
+    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'invoice' AND column_name = 'notification_logs') THEN
+      EXECUTE 'ALTER TABLE "invoice" ADD COLUMN notification_logs JSONB DEFAULT \x27[]\x27::jsonb';
+    END IF;
+
     -- Migrate cms_tenant_info domain if it exists
     IF EXISTS (SELECT FROM pg_tables WHERE schemaname = current_schema() AND tablename = 'cms_tenant_info') THEN
       UPDATE cms_tenant_info 
