@@ -131,28 +131,28 @@ pool.query(`
 
     -- Add notification_logs JSONB to request and parent child tables
     IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'request' AND column_name = 'notification_logs') THEN
-      EXECUTE 'ALTER TABLE "request" ADD COLUMN notification_logs JSONB DEFAULT \x27[]\x27::jsonb';
+      EXECUTE 'ALTER TABLE "request" ADD COLUMN notification_logs JSONB DEFAULT ''[]''::jsonb';
     END IF;
     IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'mtr' AND column_name = 'notification_logs') THEN
-      EXECUTE 'ALTER TABLE "mtr" ADD COLUMN notification_logs JSONB DEFAULT \x27[]\x27::jsonb';
+      EXECUTE 'ALTER TABLE "mtr" ADD COLUMN notification_logs JSONB DEFAULT ''[]''::jsonb';
     END IF;
     IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'expense' AND column_name = 'notification_logs') THEN
-      EXECUTE 'ALTER TABLE "expense" ADD COLUMN notification_logs JSONB DEFAULT \x27[]\x27::jsonb';
+      EXECUTE 'ALTER TABLE "expense" ADD COLUMN notification_logs JSONB DEFAULT ''[]''::jsonb';
     END IF;
     IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'payment' AND column_name = 'notification_logs') THEN
-      EXECUTE 'ALTER TABLE "payment" ADD COLUMN notification_logs JSONB DEFAULT \x27[]\x27::jsonb';
+      EXECUTE 'ALTER TABLE "payment" ADD COLUMN notification_logs JSONB DEFAULT ''[]''::jsonb';
     END IF;
     IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'service' AND column_name = 'notification_logs') THEN
-      EXECUTE 'ALTER TABLE "service" ADD COLUMN notification_logs JSONB DEFAULT \x27[]\x27::jsonb';
+      EXECUTE 'ALTER TABLE "service" ADD COLUMN notification_logs JSONB DEFAULT ''[]''::jsonb';
     END IF;
     IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'contract' AND column_name = 'notification_logs') THEN
-      EXECUTE 'ALTER TABLE "contract" ADD COLUMN notification_logs JSONB DEFAULT \x27[]\x27::jsonb';
+      EXECUTE 'ALTER TABLE "contract" ADD COLUMN notification_logs JSONB DEFAULT ''[]''::jsonb';
     END IF;
     IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'asset' AND column_name = 'notification_logs') THEN
-      EXECUTE 'ALTER TABLE "asset" ADD COLUMN notification_logs JSONB DEFAULT \x27[]\x27::jsonb';
+      EXECUTE 'ALTER TABLE "asset" ADD COLUMN notification_logs JSONB DEFAULT ''[]''::jsonb';
     END IF;
     IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'invoice' AND column_name = 'notification_logs') THEN
-      EXECUTE 'ALTER TABLE "invoice" ADD COLUMN notification_logs JSONB DEFAULT \x27[]\x27::jsonb';
+      EXECUTE 'ALTER TABLE "invoice" ADD COLUMN notification_logs JSONB DEFAULT ''[]''::jsonb';
     END IF;
 
     -- Migrate cms_tenant_info domain if it exists
@@ -341,6 +341,7 @@ pool.query(`
     ) THEN
       EXECUTE 'ALTER TABLE column_permissions ADD CONSTRAINT column_permissions_table_column_key UNIQUE (table_name, column_name)';
     END IF;
+  END $$;
 
   -- Clean up duplicate bracketed entries if any exist
   DELETE FROM action_rules a
@@ -576,9 +577,9 @@ pool.query(`
   CREATE INDEX IF NOT EXISTS idx_request_sr_submitted_date ON request (sr_submitted_date DESC NULLS LAST);
   CREATE INDEX IF NOT EXISTS idx_request_sr_creater ON request (sr_creater);
   CREATE INDEX IF NOT EXISTS idx_request_policy_lead ON request (policy_lead);
-  CREATE INDEX IF NOT EXISTS idx_request_tier_1_approval ON request (tier_1_approval);
-  CREATE INDEX IF NOT EXISTS idx_request_tier_2_approval ON request (tier_2_approval);
-  CREATE INDEX IF NOT EXISTS idx_request_tier_3_approval ON request (tier_3_approval);
+  DROP INDEX IF EXISTS idx_request_tier_1_approval;
+  DROP INDEX IF EXISTS idx_request_tier_2_approval;
+  DROP INDEX IF EXISTS idx_request_tier_3_approval;
 
   -- Create safe JSONB parsing function if not exists
   CREATE OR REPLACE FUNCTION safe_parse_jsonb(val text)
