@@ -449,6 +449,9 @@ function canUserEditRecord(moduleKey, record) {
 
     // 3. View-specific User check:
     const userEmail = (authUser.email || '').toLowerCase();
+    const srOwners = Array.isArray(record.sr_owner)
+      ? record.sr_owner.map(s => (s || '').toLowerCase())
+      : (record.sr_owner ? [record.sr_owner.toLowerCase()] : []);
     
     if (moduleKey === 'my_request') {
       const isCreatorOrRequester = (
@@ -461,7 +464,7 @@ function canUserEditRecord(moduleKey, record) {
     if (moduleKey === 'my_task' || moduleKey === 'my_team') {
       const isLeadOrOwner = (
         userEmail === (record.policy_lead || '').toLowerCase() ||
-        userEmail === (record.sr_owner || '').toLowerCase()
+        srOwners.includes(userEmail)
       );
       return isLeadOrOwner;
     }
@@ -474,7 +477,7 @@ function canUserEditRecord(moduleKey, record) {
     const isAuthorizedUser = (
       userEmail === (creator || '').toLowerCase() ||
       userEmail === (requester || '').toLowerCase() ||
-      userEmail === (record.sr_owner || '').toLowerCase() ||
+      srOwners.includes(userEmail) ||
       userEmail === (record.policy_lead || '').toLowerCase()
     );
     return isAuthorizedUser;
@@ -11016,7 +11019,7 @@ function applyDashboardFilters(viewKey) {
       const requestId = (r.request_id || '').toLowerCase();
       const policyName = (r.policy_name || '').toLowerCase();
       const requester = (r.requester || '').toLowerCase();
-      const srOwner = (r.sr_owner || '').toLowerCase();
+      const srOwner = Array.isArray(r.sr_owner) ? r.sr_owner.join(', ').toLowerCase() : (r.sr_owner || '').toLowerCase();
       const description = (r.description || '').toLowerCase();
       const requesterName = r._cache?.requesterName || '';
       const srOwnerName = r._cache?.srOwnerNameLc || '';
