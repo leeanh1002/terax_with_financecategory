@@ -1,0 +1,1124 @@
+require('dotenv').config();
+
+const pg = require('pg');
+pg.types.setTypeParser(pg.types.builtins.TIMESTAMP, (val) => {
+  return val ? new Date(val + 'Z') : null;
+});
+
+const { Pool } = require('pg');
+// Chỉ bật SSL khi URL chứa 'sslmode=require' (VPS public thật sự).
+// LAN, VPN (100.x.x.x), và localhost đều không dùng SSL.
+const needsSSL = process.env.DATABASE_URL && process.env.DATABASE_URL.includes('sslmode=require');
+
+const pool = new Pool({
+  connectionString: process.env.DATABASE_URL,
+  max: 30, // Tối đa 30 kết nối đồng thời từ 1 instance Node.js
+  idleTimeoutMillis: 30000, // Đóng kết nối nhàn rỗi sau 30 giây
+  connectionTimeoutMillis: 10000, // Timeout nếu không kết nối được sau 10 giây
+  ssl: needsSSL ? { rejectUnauthorized: false } : false
+});
+
+module.exports = pool;
+
+// Auto-run migrations for renaming request_detail to comment
+if (process.env.DATABASE_URL && process.env.DATABASE_URL.includes('crc_helpdesk_db')) {
+  console.log('Skipping database migrations for shared helpdesk DB.');
+} else {
+pool.query(`
+  DO $$
+  BEGIN
+    IF EXISTS (SELECT FROM pg_tables WHERE schemaname = current_schema() AND tablename = 'request_detail') THEN
+      EXECUTE 'ALTER TABLE request_detail RENAME TO "comment"';
+    END IF;
+    IF EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'comment' AND column_name = 'to') THEN
+      EXECUTE 'ALTER TABLE "comment" RENAME COLUMN "to" TO tag';
+    END IF;
+    IF EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'comment' AND column_name = 'request_detail_id') THEN
+      EXECUTE 'ALTER TABLE "comment" RENAME COLUMN request_detail_id TO comment_id';
+    END IF;
+    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'comment' AND column_name = 'file') THEN
+      EXECUTE 'ALTER TABLE "comment" ADD COLUMN file TEXT';
+    END IF;
+    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'comment' AND column_name = 'reply_to') THEN
+      EXECUTE 'ALTER TABLE "comment" ADD COLUMN reply_to TEXT';
+    END IF;
+
+    -- Rename action_rules.table_name to view_name
+    IF EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'action_rules' AND column_name = 'table_name') THEN
+      EXECUTE 'ALTER TABLE "action_rules" RENAME COLUMN table_name TO view_name';
+    END IF;
+
+    -- Add display_name to action_rules
+    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'action_rules' AND column_name = 'display_name') THEN
+      EXECUTE 'ALTER TABLE "action_rules" ADD COLUMN display_name TEXT';
+    END IF;
+
+    -- Add display to action_rules
+    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'action_rules' AND column_name = 'display') THEN
+      EXECUTE 'ALTER TABLE "action_rules" ADD COLUMN display BOOLEAN DEFAULT TRUE';
+    END IF;
+
+    -- Add rating JSONB to request table
+    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'request' AND column_name = 'rating') THEN
+      EXECUTE 'ALTER TABLE "request" ADD COLUMN rating JSONB';
+    END IF;
+
+    -- Add elements TEXT[] to request table
+    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'request' AND column_name = 'elements') THEN
+      EXECUTE 'ALTER TABLE "request" ADD COLUMN elements TEXT[]';
+    ELSE
+      IF (SELECT data_type FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'request' AND column_name = 'elements') <> 'ARRAY' THEN
+        EXECUTE 'ALTER TABLE "request" ALTER COLUMN elements TYPE TEXT[] USING string_to_array(elements, '','')';
+      END IF;
+    END IF;
+
+    -- Rename sr_created_date to sr_submitted_date in request table if it exists AND sr_submitted_date does not exist
+    IF EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'request' AND column_name = 'sr_created_date') AND NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'request' AND column_name = 'sr_submitted_date') THEN
+      EXECUTE 'ALTER TABLE "request" RENAME COLUMN sr_created_date TO sr_submitted_date';
+    END IF;
+
+    -- Rename sr_start_date to sr_created_date in request table if it exists
+    IF EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'request' AND column_name = 'sr_start_date') THEN
+      EXECUTE 'ALTER TABLE "request" RENAME COLUMN sr_start_date TO sr_created_date';
+    END IF;
+
+    -- Alter sr_created_date to type timestamp without time zone in request table if it is not
+    IF EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'request' AND column_name = 'sr_created_date') THEN
+      IF (SELECT data_type FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'request' AND column_name = 'sr_created_date') <> 'timestamp without time zone' THEN
+        EXECUTE 'ALTER TABLE "request" ALTER COLUMN sr_created_date TYPE timestamp without time zone USING sr_created_date::timestamp without time zone';
+      END IF;
+      EXECUTE 'ALTER TABLE "request" ALTER COLUMN sr_created_date SET DEFAULT CURRENT_TIMESTAMP';
+    END IF;
+
+    -- Add invoice_request to invoice table (sub-request ID created by invoice request action)
+    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'invoice' AND column_name = 'invoice_request') THEN
+      EXECUTE 'ALTER TABLE "invoice" ADD COLUMN invoice_request TEXT';
+    END IF;
+
+    -- Add payment_request to payment table (sub-request ID created by payment request action)
+    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'payment' AND column_name = 'payment_request') THEN
+      EXECUTE 'ALTER TABLE "payment" ADD COLUMN payment_request TEXT';
+    END IF;
+
+    -- Add company_id and department_id to policy_and_program table
+    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'policy_and_program' AND column_name = 'company_id') THEN
+      EXECUTE 'ALTER TABLE "policy_and_program" ADD COLUMN company_id TEXT DEFAULT ''1''';
+    ELSE
+      EXECUTE 'ALTER TABLE "policy_and_program" ALTER COLUMN company_id SET DEFAULT ''1''';
+    END IF;
+    UPDATE "policy_and_program" SET company_id = '1' WHERE company_id IS NULL;
+
+    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'policy_and_program' AND column_name = 'department_id') THEN
+      EXECUTE 'ALTER TABLE "policy_and_program" ADD COLUMN department_id TEXT';
+    END IF;
+
+    -- Add city, state, province, base_currency, and currency_list to my_company table
+    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'my_company' AND column_name = 'city') THEN
+      EXECUTE 'ALTER TABLE "my_company" ADD COLUMN city TEXT';
+    END IF;
+    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'my_company' AND column_name = 'state') THEN
+      EXECUTE 'ALTER TABLE "my_company" ADD COLUMN state TEXT';
+    END IF;
+    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'my_company' AND column_name = 'province') THEN
+      EXECUTE 'ALTER TABLE "my_company" ADD COLUMN province TEXT';
+    END IF;
+    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'my_company' AND column_name = 'base_currency') THEN
+      EXECUTE 'ALTER TABLE "my_company" ADD COLUMN base_currency TEXT';
+    END IF;
+    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'my_company' AND column_name = 'currency_list') THEN
+      EXECUTE 'ALTER TABLE "my_company" ADD COLUMN currency_list TEXT';
+    END IF;
+
+    -- Add notification_logs JSONB to request and parent child tables
+    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'request' AND column_name = 'notification_logs') THEN
+      EXECUTE 'ALTER TABLE "request" ADD COLUMN notification_logs JSONB DEFAULT ''[]''::jsonb';
+    END IF;
+    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'mtr' AND column_name = 'notification_logs') THEN
+      EXECUTE 'ALTER TABLE "mtr" ADD COLUMN notification_logs JSONB DEFAULT ''[]''::jsonb';
+    END IF;
+    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'expense' AND column_name = 'notification_logs') THEN
+      EXECUTE 'ALTER TABLE "expense" ADD COLUMN notification_logs JSONB DEFAULT ''[]''::jsonb';
+    END IF;
+    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'payment' AND column_name = 'notification_logs') THEN
+      EXECUTE 'ALTER TABLE "payment" ADD COLUMN notification_logs JSONB DEFAULT ''[]''::jsonb';
+    END IF;
+    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'service' AND column_name = 'notification_logs') THEN
+      EXECUTE 'ALTER TABLE "service" ADD COLUMN notification_logs JSONB DEFAULT ''[]''::jsonb';
+    END IF;
+    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'contract' AND column_name = 'notification_logs') THEN
+      EXECUTE 'ALTER TABLE "contract" ADD COLUMN notification_logs JSONB DEFAULT ''[]''::jsonb';
+    END IF;
+    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'asset' AND column_name = 'notification_logs') THEN
+      EXECUTE 'ALTER TABLE "asset" ADD COLUMN notification_logs JSONB DEFAULT ''[]''::jsonb';
+    END IF;
+    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'invoice' AND column_name = 'notification_logs') THEN
+      EXECUTE 'ALTER TABLE "invoice" ADD COLUMN notification_logs JSONB DEFAULT ''[]''::jsonb';
+    END IF;
+
+    -- Migrate cms_tenant_info domain if it exists
+    IF EXISTS (SELECT FROM pg_tables WHERE schemaname = current_schema() AND tablename = 'cms_tenant_info') THEN
+      UPDATE cms_tenant_info 
+      SET tenant_domain = REPLACE(tenant_domain, 'rqc.terax.ai', 'dev.terax.ai')
+      WHERE tenant_domain LIKE '%rqc.terax.ai%';
+    END IF;
+
+    -- Ensure system_setup table exists before running migrations
+    CREATE TABLE IF NOT EXISTS system_setup (
+      key TEXT PRIMARY KEY,
+      value TEXT,
+      updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    );
+
+    -- Migrate tier update dates to UTC
+    IF NOT EXISTS (SELECT 1 FROM system_setup WHERE key = 'migration_tier_dates_utc') THEN
+      IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'request' AND column_name = 'tier_1_update_date' AND data_type <> 'timestamp without time zone') THEN
+        EXECUTE 'ALTER TABLE request ALTER COLUMN tier_1_update_date TYPE timestamp without time zone';
+      END IF;
+      IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'request' AND column_name = 'tier_2_update_date' AND data_type <> 'timestamp without time zone') THEN
+        EXECUTE 'ALTER TABLE request ALTER COLUMN tier_2_update_date TYPE timestamp without time zone';
+      END IF;
+      IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'request' AND column_name = 'tier_3_update_date' AND data_type <> 'timestamp without time zone') THEN
+        EXECUTE 'ALTER TABLE request ALTER COLUMN tier_3_update_date TYPE timestamp without time zone';
+      END IF;
+
+      UPDATE request SET tier_1_update_date = tier_1_update_date - INTERVAL '7 hours' WHERE tier_1_update_date IS NOT NULL;
+      UPDATE request SET tier_2_update_date = tier_2_update_date - INTERVAL '7 hours' WHERE tier_2_update_date IS NOT NULL;
+      UPDATE request SET tier_3_update_date = tier_3_update_date - INTERVAL '7 hours' WHERE tier_3_update_date IS NOT NULL;
+
+      INSERT INTO system_setup (key, value, updated_at) VALUES ('migration_tier_dates_utc', 'done', CURRENT_TIMESTAMP);
+    END IF;
+  END $$;
+
+  -- Rename sr_owner to sr_coordinator in ticket table if it exists
+  DO $$
+  BEGIN
+    IF EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'ticket' AND column_name = 'sr_owner') THEN
+      ALTER TABLE "ticket" RENAME COLUMN sr_owner TO sr_coordinator;
+    END IF;
+  END $$;
+
+  -- Create ticket table
+  CREATE TABLE IF NOT EXISTS "ticket" (
+    "ticket_id" VARCHAR(50) PRIMARY KEY,
+    "ticket_type" VARCHAR(100),
+    "sr_creater" TEXT,
+    "requester" TEXT,
+    "description" TEXT,
+    "tier_1_approval" TEXT,
+    "tier_1_status" VARCHAR(100),
+    "tier_1_update_date" TIMESTAMP,
+    "tier_2_approval" TEXT,
+    "tier_2_status" VARCHAR(100),
+    "tier_2_update_date" TIMESTAMP,
+    "tier_3_approval" TEXT,
+    "tier_3_status" VARCHAR(100),
+    "tier_3_update_date" TIMESTAMP,
+    "sr_start_date" TIMESTAMP,
+    "policy_lead" TEXT,
+    "sr_coordinator" TEXT[],
+    "sr_status" VARCHAR(100) DEFAULT 'Draft',
+    "sr_created_date" TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    "sr_close_date" TIMESTAMP,
+    "process_status" VARCHAR(100) DEFAULT 'Not started yet',
+    "process_start_date" TIMESTAMP,
+    "process_end_date" TIMESTAMP,
+    "approval_level" TEXT,
+    "created_by" VARCHAR(50),
+    "created_date" TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    "updated_by" VARCHAR(50),
+    "updated_date" TIMESTAMP,
+    "log" JSONB DEFAULT '[]'::jsonb,
+    "rating" JSONB,
+    "approval_flow" JSONB,
+    "subdomain" TEXT,
+    "deleted_at" TIMESTAMP
+  );
+
+  -- Create ticket_comment table
+  CREATE TABLE IF NOT EXISTS "ticket_comment" (
+    "comment_id" UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    "ticket" TEXT,
+    "comment" TEXT,
+    "file" TEXT,
+    "link" TEXT,
+    "comment_by" TEXT,
+    "comment_date" TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    "reply_to" TEXT,
+    "tag" TEXT,
+    "created_by" VARCHAR(50),
+    "created_date" TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    "updated_by" VARCHAR(50),
+    "updated_date" TIMESTAMP,
+    "deleted_at" TIMESTAMP
+  );
+
+  -- Create my_location table
+  CREATE TABLE IF NOT EXISTS "my_location" (
+    "my_location_id" TEXT PRIMARY KEY,
+    "location_code" TEXT,
+    "type" TEXT,
+    "address" TEXT,
+    "my_company" TEXT,
+    "responsible_employee" TEXT,
+    "status" TEXT,
+    "created_by" TEXT,
+    "created_date" TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    "updated_by" TEXT,
+    "updated_date" TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    "log" JSONB DEFAULT '[]'::jsonb
+  );
+
+  -- Create push_subscriptions table
+  CREATE TABLE IF NOT EXISTS "push_subscriptions" (
+    "user_employee_id" TEXT,
+    "endpoint" TEXT PRIMARY KEY,
+    "p256dh" TEXT,
+    "auth" TEXT,
+    "created_at" TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+  );
+
+  -- Create notification table
+  CREATE TABLE IF NOT EXISTS "notification" (
+    "id" UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    "user_employee_id" VARCHAR(255) NOT NULL,
+    "title" VARCHAR(255),
+    "body" TEXT,
+    "link" VARCHAR(512),
+    "is_read" BOOLEAN DEFAULT FALSE,
+    "created_date" TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+  );
+
+  -- Create or replace v_finance view
+  CREATE OR REPLACE VIEW public.v_finance AS
+  SELECT
+      f.id,
+      f.account_code,
+      f.account_type,
+      f.account_name,
+      f.description,
+      f.example,
+
+      CONCAT(
+          CASE 
+              WHEN NULLIF(TRIM(COALESCE(a.account_name, '')), '') IS NOT NULL OR NULLIF(TRIM(COALESCE(a.currency, '')), '') IS NOT NULL THEN
+                  CONCAT('(', COALESCE(a.account_name, ''), ' | ', COALESCE(a.currency, ''), ') | ')
+              ELSE ''
+          END,
+          COALESCE(f.account_type, ''),
+          ' | ',
+          COALESCE(f.account_name, ''),
+          ' | ',
+          COALESCE(f.example, '')
+      ) AS finance_label
+
+  FROM public.finance AS f
+  LEFT JOIN public.account AS a
+      ON a.account_id = f.account_code;
+
+  -- Migrate action_rules constraint to UNIQUE (action_id)
+  DO $$
+  BEGIN
+    IF EXISTS (
+      SELECT 1 FROM pg_constraint WHERE conname = 'action_rules_action_id_view_name_key'
+    ) THEN
+      EXECUTE 'ALTER TABLE action_rules DROP CONSTRAINT action_rules_action_id_view_name_key';
+    END IF;
+
+    IF NOT EXISTS (
+      SELECT 1 FROM pg_constraint WHERE conname = 'action_rules_action_id_key'
+    ) THEN
+      -- Clean up any duplicates before adding unique constraint, keeping the older one (smaller id)
+      DELETE FROM action_rules a
+      USING action_rules b
+      WHERE a.action_id = b.action_id AND a.id > b.id;
+
+      EXECUTE 'ALTER TABLE action_rules ADD CONSTRAINT action_rules_action_id_key UNIQUE (action_id)';
+    END IF;
+
+    -- Add unique constraint for column_permissions (table_name, column_name)
+    IF NOT EXISTS (
+      SELECT 1 FROM pg_constraint WHERE conname = 'column_permissions_table_column_key'
+    ) THEN
+      EXECUTE 'ALTER TABLE column_permissions ADD CONSTRAINT column_permissions_table_column_key UNIQUE (table_name, column_name)';
+    END IF;
+  END $$;
+
+  -- Clean up duplicate bracketed entries if any exist
+  DELETE FROM action_rules a
+  USING action_rules b
+  WHERE a.id <> b.id
+    AND a.action_id = b.action_id
+    AND REPLACE(REPLACE(a.view_name, '[', ''), ']', '') = REPLACE(REPLACE(b.view_name, '[', ''), ']', '')
+    AND (a.view_name LIKE '%[%' OR a.view_name LIKE '%]%')
+    AND (b.view_name NOT LIKE '%[%' AND b.view_name NOT LIKE '%]%');
+
+  UPDATE action_rules
+  SET view_name = REPLACE(REPLACE(view_name, '[', ''), ']', '')
+  WHERE view_name LIKE '%[%' OR view_name LIKE '%]%';
+
+  -- Seed workflow and custom actions
+  INSERT INTO action_rules (action_id, view_name, roles, display_name, description)
+  VALUES
+    ('change_sr_owner', 'my_team', '[POLICY LEAD]', 'Change SR Owner', 'Cho phép Policy Lead / Super Admin gán/thay đổi người sở hữu yêu cầu. Điều kiện hiển thị: Status khác Closed, Cancelled VÀ Người dùng là Policy Lead của yêu cầu / Super Admin.'),
+    ('ACT-REQUEST-02', 'my_request,my_task,my_team,my_approval,request', '[POLICY LEAD],[sr_owner]', 'Elements', 'Cập nhật các thành phần liên kết của yêu cầu. Điều kiện hiển thị: Status khác ''Draft'' VÀ Process Status = ''Processing'' hoặc ''Completed''.'),
+    ('ACT-REQUEST-03', 'my_request', '[sr_creater],[requester]', 'Rating', 'Đánh giá yêu cầu đã hoàn thành. Điều kiện hiển thị: Process Status = ''Completed'' VÀ Rating chưa được thiết lập (NULL) VÀ Status khác Closed.'),
+    ('ACT-REQUEST-03-RE', 'my_request', '[sr_creater],[requester]', 'Rate again', 'Thay đổi đánh giá của yêu cầu. Điều kiện hiển thị: Process Status = ''Completed'' VÀ Rating đã được thiết lập VÀ Status = Closed.'),
+    ('ACT-SUPPORT-03', 'support', '[sr_creater],[requester]', 'Rating', 'Đánh giá ticket đã hoàn thành. Điều kiện hiển thị: Process Status = ''Completed'' VÀ Rating chưa được thiết lập (NULL) VÀ Status khác Closed.'),
+    ('ACT-SUPPORT-03-RE', 'support', '[sr_creater],[requester]', 'Rate again', 'Thay đổi đánh giá của ticket. Điều kiện hiển thị: Process Status = ''Completed'' VÀ Rating đã được thiết lập VÀ Status = Closed.'),
+    ('ACT-REQUEST-04', 'my_task,my_team', '[POLICY LEAD]', 'Re-update Process Status', 'Sửa đổi trạng thái xử lý của yêu cầu. Điều kiện hiển thị: Status = ''Approved'' VÀ Process Status = ''Completed''.'),
+    ('ACT-REQUEST-05', 'my_task,my_team', '[POLICY LEAD],[sr_owner]', 'Cancel', 'Hủy bỏ yêu cầu. Điều kiện hiển thị: Status = ''Approved'' VÀ Process Status = ''Processing'' hoặc ''Not started yet''.'),
+    ('ACT-REQUEST-06', 'my_request', '[sr_creater],[requester]', 'Close', 'Đóng yêu cầu sau khi xử lý xong. Điều kiện hiển thị: Status = ''Approved'' VÀ Process Status = ''Completed''.'),
+    ('ACT-REQUEST-07', 'my_task,my_team', '[POLICY LEAD],[sr_owner]', 'Complete', 'Đánh dấu yêu cầu đã hoàn thành xử lý. Điều kiện hiển thị: Status = ''Approved'' VÀ Process Status = ''Processing''.'),
+    ('ACT-REQUEST-08', 'my_task,my_team', '[POLICY LEAD],[sr_owner]', 'Start', 'Bắt đầu xử lý yêu cầu. Điều kiện hiển thị: Status = ''Approved'' VÀ Process Status = ''Not started yet''.'),
+    ('ACT-REQUEST-09', 'my_request', '[sr_creater],[requester]', 'Submit', 'Gửi yêu cầu đi phê duyệt. Điều kiện hiển thị: Status = ''Draft'' hoặc ''Rejected''.'),
+    ('withdraw_request', 'my_request', '[sr_creater],[requester]', 'Withdraw', 'Rút lại yêu cầu đã gửi. Điều kiện hiển thị: Status khác Draft.'),
+    ('approve_request', 'my_approval', '[tier_1_approval],[tier_2_approval],[tier_3_approval]', 'Approve', 'Phê duyệt yêu cầu. Điều kiện hiển thị: Status = ''Pending Approval'' VÀ Người dùng là người phê duyệt của cấp hiện tại / Super Admin.'),
+    ('reject_request', 'my_approval', '[tier_1_approval],[tier_2_approval],[tier_3_approval]', 'Reject', 'Từ chối yêu cầu. Điều kiện hiển thị: Status = ''Pending Approval'' VÀ Người dùng là người phê duyệt của cấp hiện tại / Super Admin.'),
+    ('payment_req_outgoing', 'payment', '[request.sr_owner],[request.policy_lead],[request.requester],[request.sr_creater]', 'Request payment', 'Yêu cầu thanh toán cho khoản chi đi. Điều kiện hiển thị: Payment Type = ''Outgoing'' VÀ Payment Status = ''Draft'' hoặc ''Not due yet''.'),
+    ('payment_req_incoming_collection', 'payment', '[request.sr_owner],[request.policy_lead],[request.requester],[request.sr_creater]', 'Request collection', 'Yêu cầu thu nợ cho khoản thu vào. Điều kiện hiển thị: Payment Type = ''Incoming'' VÀ Payment Status = ''Pending payment''.'),
+    ('payment_req_incoming_status', 'payment', '[request.sr_owner],[request.policy_lead],[request.requester],[request.sr_creater]', 'Request payment status', 'Yêu cầu kiểm tra trạng thái thanh toán. Điều kiện hiển thị: Payment Type = ''Incoming'' VÀ Payment Status thuộc (''Draft'', ''Not due yet'', ''Pending payment'', ''Collection working'').'),
+    ('payment_paid', 'payment', '[request.sr_owner],[request.policy_lead]', 'Paid', 'Đánh dấu đã thanh toán. Điều kiện hiển thị: Payment Status khác ''Paid''.'),
+    ('payment_ready', 'payment', '[request.sr_owner],[request.policy_lead],[request.requester],[request.sr_creater]', 'Ready for Payment', 'Sẵn sàng thanh toán (Luôn hiển thị).'),
+    ('payment_update_transaction', 'payment', '[request.sr_owner],[request.policy_lead],[request.requester],[request.sr_creater]', 'Update Transaction', 'Cập nhật thông tin giao dịch. Điều kiện hiển thị: Payment Status = ''Paid''.'),
+    ('ACT-REQUEST-016', 'my_request,my_task,my_team,my_approval,request', '[sr_creater],[requester],[sr_owner],[policy_lead]', 'View Main Request', 'Chuyển hướng xem chi tiết yêu cầu gốc. Điều kiện hiển thị: Request ID có chứa ký tự ''-'' VÀ có ít nhất 1 liên kết payment hoặc invoice.')
+  ON CONFLICT (action_id) DO NOTHING;
+
+  -- Migrate old generic add/edit/delete action_ids to add_viewname/edit_viewname/delete_viewname format
+  -- Only rename rows where action_id is exactly 'add', 'edit', 'delete' (no underscore suffix yet)
+  UPDATE action_rules
+    SET action_id = action_id || '_' || view_name
+    WHERE action_id IN ('add', 'edit', 'delete')
+      AND view_name IS NOT NULL
+      AND view_name <> ''
+      AND view_name <> '*';
+
+  -- Clean up leftover old global rules with empty or '*' view_name
+  DELETE FROM action_rules WHERE action_id IN ('add', 'edit', 'delete') AND (view_name = '' OR view_name IS NULL OR view_name = '*');
+
+  -- Update roles from '[]' to NULL for all action rules
+  UPDATE action_rules SET roles = NULL WHERE roles = '[]' OR roles = '';
+
+  -- Migrate child table action rules to have view_name = 'request'
+  DELETE FROM action_rules 
+  WHERE action_id IN (
+    'add_expense', 'edit_expense', 'delete_expense',
+    'add_payment', 'edit_payment', 'delete_payment',
+    'add_service', 'edit_service', 'delete_service',
+    'add_asset', 'edit_asset', 'delete_asset',
+    'add_mtr', 'edit_mtr', 'delete_mtr',
+    'add_invoice', 'edit_invoice', 'delete_invoice'
+  ) AND view_name = 'request'
+    AND EXISTS (
+      SELECT 1 FROM action_rules ar 
+      WHERE ar.action_id = action_rules.action_id 
+        AND ar.view_name IN ('expense', 'payment', 'service', 'asset', 'mtr', 'invoice')
+    );
+
+  UPDATE action_rules
+  SET view_name = 'request'
+  WHERE action_id IN (
+    'add_expense', 'edit_expense', 'delete_expense',
+    'add_payment', 'edit_payment', 'delete_payment',
+    'add_service', 'edit_service', 'delete_service',
+    'add_asset', 'edit_asset', 'delete_asset',
+    'add_mtr', 'edit_mtr', 'delete_mtr',
+    'add_invoice', 'edit_invoice', 'delete_invoice'
+  ) AND view_name IN ('expense', 'payment', 'service', 'asset', 'mtr', 'invoice');
+
+  DELETE FROM action_rules WHERE action_id IN ('edit_support', 'delete_support', 'ACT-SUPPORT-03', 'ACT-SUPPORT-03-RE');
+
+  -- Seed specific table rules so they are individually configurable (new add_viewname format)
+  INSERT INTO action_rules (action_id, view_name, roles, display_name, description)
+  VALUES
+    ('add_employee', 'employee', NULL, 'Add Employee', 'Add new employee records'),
+    ('edit_employee', 'employee', NULL, 'Edit Employee', 'Edit employee records'),
+    ('delete_employee', 'employee', NULL, 'Delete Employee', 'Delete employee records'),
+
+    ('add_employee_active', 'employee_active', NULL, 'Add Active Employee', 'Add active employee records'),
+    ('edit_employee_active', 'employee_active', NULL, 'Edit Active Employee', 'Edit employee records'),
+    ('delete_employee_active', 'employee_active', NULL, 'Delete Active Employee', 'Delete active employee records'),
+
+    ('add_payment', 'request', NULL, 'Add Payment', 'Add new payment records'),
+    ('edit_payment', 'request', NULL, 'Edit Payment', 'Edit payment records'),
+    ('delete_payment', 'request', NULL, 'Delete Payment', 'Delete payment records'),
+
+    ('add_expense', 'request', NULL, 'Add Expense', 'Add new expense records'),
+    ('edit_expense', 'request', NULL, 'Edit Expense', 'Edit expense records'),
+    ('delete_expense', 'request', NULL, 'Delete Expense', 'Delete expense records'),
+
+    -- add/edit/delete for request table with correct views & roles per Excel spec
+    -- Add: only my_request; Edit & Delete: view split handled by frontend canUserEditRecord
+    ('add_request', 'my_request', '[sr_creater],[requester]', 'Add Request', 'Add new request records'),
+    ('edit_request', 'my_request,my_task,my_team', NULL, 'Edit Request', 'Edit request records. Hiển thị ở My Request (cho SR Creater/Requester), My Task/My Team (cho Policy Lead/SR Owner).'),
+    ('delete_request', 'my_request', '[sr_creater],[requester]', 'Delete Request', 'Delete request records. Chỉ hiển thị khi Status = Draft hoặc Cancelled.'),
+
+    ('add_my_request', 'my_request', NULL, 'Add Request (My Request)', 'Create a new request from My Requests'),
+
+    ('add_support', 'support', NULL, 'Add Support Ticket', 'Allow submitting support tickets'),
+    ('edit_support', 'support', NULL, 'Edit Support Ticket', 'Allow editing support tickets'),
+
+    ('add_service', 'request', NULL, 'Add Service', 'Add new service records'),
+    ('edit_service', 'request', NULL, 'Edit Service', 'Edit service records'),
+    ('delete_service', 'request', NULL, 'Delete Service', 'Delete service records'),
+
+    ('add_asset', 'request', NULL, 'Add Asset', 'Add new asset records'),
+    ('edit_asset', 'request', NULL, 'Edit Asset', 'Edit asset records'),
+    ('delete_asset', 'request', NULL, 'Delete Asset', 'Delete asset records'),
+
+    ('add_mtr', 'request', NULL, 'Add Transaction', 'Add new money transaction records'),
+    ('edit_mtr', 'request', NULL, 'Edit Transaction', 'Edit money transaction records'),
+    ('delete_mtr', 'request', NULL, 'Delete Transaction', 'Delete money transaction records'),
+
+    ('add_account', 'account', NULL, 'Add Account', 'Add new account records'),
+    ('edit_account', 'account', NULL, 'Edit Account', 'Edit account records'),
+    ('delete_account', 'account', NULL, 'Delete Account', 'Delete account records'),
+
+    ('add_company', 'company', NULL, 'Add Company', 'Add new company records'),
+    ('edit_company', 'company', NULL, 'Edit Company', 'Edit company records'),
+    ('delete_company', 'company', NULL, 'Delete Company', 'Delete company records'),
+
+    ('add_my_company', 'my_company', NULL, 'Add Company (My Company)', 'Add new internal company records'),
+    ('edit_my_company', 'my_company', NULL, 'Edit Company (My Company)', 'Edit internal company records'),
+    ('delete_my_company', 'my_company', NULL, 'Delete Company (My Company)', 'Delete internal company records'),
+
+    ('add_department', 'department', NULL, 'Add Department', 'Add new department records'),
+    ('edit_department', 'department', NULL, 'Edit Department', 'Edit department records'),
+    ('delete_department', 'department', NULL, 'Delete Department', 'Delete department records'),
+
+    ('add_policy', 'policy', NULL, 'Add Policy', 'Add new policy records'),
+    ('edit_policy', 'policy', NULL, 'Edit Policy', 'Edit policy records'),
+    ('delete_policy', 'policy', NULL, 'Delete Policy', 'Delete policy records'),
+
+    ('add_opportunity_list', 'opportunity_list', NULL, 'Add Opportunity', 'Add new opportunity records'),
+    ('edit_opportunity_list', 'opportunity_list', NULL, 'Edit Opportunity', 'Edit opportunity records'),
+    ('delete_opportunity_list', 'opportunity_list', NULL, 'Delete Opportunity', 'Delete opportunity records'),
+
+    ('add_contact', 'contact', NULL, 'Add Contact', 'Add new contact records'),
+    ('edit_contact', 'contact', NULL, 'Edit Contact', 'Edit contact records'),
+    ('delete_contact', 'contact', NULL, 'Delete Contact', 'Delete contact records'),
+
+    ('add_invoice', 'request', NULL, 'Add Invoice', 'Add new invoice records'),
+    ('edit_invoice', 'request', NULL, 'Edit Invoice', 'Edit invoice records'),
+    ('delete_invoice', 'request', NULL, 'Delete Invoice', 'Delete invoice records'),
+
+    ('add_operation_program', 'operation_program', NULL, 'Add Program', 'Add new operation program records'),
+    ('edit_operation_program', 'operation_program', NULL, 'Edit Program', 'Edit operation program records'),
+    ('delete_operation_program', 'operation_program', NULL, 'Delete Program', 'Delete operation program records'),
+
+    ('add_my_location', 'my_location', NULL, 'Add Location', 'Add new location records'),
+    ('edit_my_location', 'my_location', NULL, 'Edit Location', 'Edit location records'),
+    ('delete_my_location', 'my_location', NULL, 'Delete Location', 'Delete location records'),
+
+    ('add_permissions', 'permissions', NULL, 'Add Column Permission', 'Add new column permission records'),
+    ('edit_permissions', 'permissions', NULL, 'Edit Column Permission', 'Edit column permission records'),
+    ('delete_permissions', 'permissions', NULL, 'Delete Column Permission', 'Delete column permission records'),
+
+    ('add_exception_rules', 'exception_rules', NULL, 'Add Menu Rule', 'Add new menu exception rule records'),
+    ('edit_exception_rules', 'exception_rules', NULL, 'Edit Menu Rule', 'Edit menu exception rule records'),
+    ('delete_exception_rules', 'exception_rules', NULL, 'Delete Menu Rule', 'Delete menu exception rule records'),
+
+    ('add_action_rules', 'action_rules', NULL, 'Add Action Rule', 'Add new action rule records'),
+    ('edit_action_rules', 'action_rules', NULL, 'Edit Action Rule', 'Edit action rule records'),
+    ('delete_action_rules', 'action_rules', NULL, 'Delete Action Rule', 'Delete action rule records'),
+
+    -- Virtual views for Request
+    ('edit_my_request', 'my_request', NULL, 'Edit Request (My Request)', 'Edit requests in My Request view'),
+    ('delete_my_request', 'my_request', NULL, 'Delete Request (My Request)', 'Delete requests in My Request view'),
+
+    ('add_my_approval', 'my_approval', NULL, 'Add Request (My Approval)', 'Add request from My Approval view'),
+    ('edit_my_approval', 'my_approval', NULL, 'Edit Request (My Approval)', 'Edit request in My Approval view'),
+    ('delete_my_approval', 'my_approval', NULL, 'Delete Request (My Approval)', 'Delete request in My Approval view'),
+
+    ('add_my_task', 'my_task', NULL, 'Add Request (My Task)', 'Add request from My Task view'),
+    ('edit_my_task', 'my_task', NULL, 'Edit Request (My Task)', 'Edit request in My Task view'),
+    ('delete_my_task', 'my_task', NULL, 'Delete Request (My Task)', 'Delete request in My Task view'),
+
+    ('add_my_team', 'my_team', NULL, 'Add Request (My Team)', 'Add request from My Team view'),
+    ('edit_my_team', 'my_team', NULL, 'Edit Request (My Team)', 'Edit request in My Team view'),
+    ('delete_my_team', 'my_team', NULL, 'Delete Request (My Team)', 'Delete request in My Team view'),
+
+    -- Comment
+    ('delete_comment', 'comment', NULL, 'Delete Comment', 'Delete a comment record')
+  ON CONFLICT (action_id) DO NOTHING;
+
+  -- Force-upsert critical virtual view CRUD rules (handles cases where prior migrations ran DO NOTHING)
+  -- These entries MUST exist and MUST have correct display_name/description.
+  INSERT INTO action_rules (action_id, view_name, roles, display_name, description, display)
+  VALUES
+    ('add_my_request',      'my_request',      NULL, 'Add Request (My Request)',        'Create a new request from My Requests',           true),
+    ('edit_my_request',     'my_request',      NULL, 'Edit Request (My Request)',        'Edit requests in My Request view',                true),
+    ('delete_my_request',   'my_request',      NULL, 'Delete Request (My Request)',      'Delete requests in My Request view',              true),
+
+    ('add_my_approval',     'my_approval',     NULL, 'Add Request (My Approval)',        'Add request from My Approval view',               true),
+    ('edit_my_approval',    'my_approval',     NULL, 'Edit Request (My Approval)',        'Edit request in My Approval view',                true),
+    ('delete_my_approval',  'my_approval',     NULL, 'Delete Request (My Approval)',     'Delete request in My Approval view',              true),
+
+    ('add_my_task',         'my_task',         NULL, 'Add Request (My Task)',            'Add request from My Task view',                   true),
+    ('edit_my_task',        'my_task',         NULL, 'Edit Request (My Task)',           'Edit request in My Task view',                    true),
+    ('delete_my_task',      'my_task',         NULL, 'Delete Request (My Task)',         'Delete request in My Task view',                  true),
+
+    ('add_my_team',         'my_team',         NULL, 'Add Request (My Team)',            'Add request from My Team view',                   true),
+    ('edit_my_team',        'my_team',         NULL, 'Edit Request (My Team)',           'Edit request in My Team view',                    true),
+    ('delete_my_team',      'my_team',         NULL, 'Delete Request (My Team)',         'Delete request in My Team view',                  true),
+
+    ('delete_comment',      'comment',         NULL, 'Delete Comment',                   'Delete a comment record',                         true)
+  ON CONFLICT (action_id) DO UPDATE
+    SET display_name = EXCLUDED.display_name,
+        description  = EXCLUDED.description;
+  -- NOTE: display is intentionally NOT reset here so admins can still turn off these buttons.
+
+  -- Create custom performance indexes for sorting columns to speed up page/menu switching
+  CREATE INDEX IF NOT EXISTS idx_payment_due_date ON payment (due_date DESC NULLS LAST);
+  CREATE INDEX IF NOT EXISTS idx_expense_created_date ON expense (created_date DESC NULLS LAST);
+  CREATE INDEX IF NOT EXISTS idx_service_end_date ON service (end_date DESC NULLS LAST);
+  CREATE INDEX IF NOT EXISTS idx_asset_purchase_date ON asset (purchase_date DESC NULLS LAST);
+  CREATE INDEX IF NOT EXISTS idx_mtr_transaction_date ON mtr (transaction_date DESC NULLS LAST);
+  DROP INDEX IF EXISTS idx_request_sr_created_date;
+  CREATE INDEX IF NOT EXISTS idx_request_sr_submitted_date ON request (sr_submitted_date DESC NULLS LAST);
+  CREATE INDEX IF NOT EXISTS idx_request_sr_creater ON request (sr_creater);
+  CREATE INDEX IF NOT EXISTS idx_request_policy_lead ON request (policy_lead);
+  DROP INDEX IF EXISTS idx_request_tier_1_approval;
+  DROP INDEX IF EXISTS idx_request_tier_2_approval;
+  DROP INDEX IF EXISTS idx_request_tier_3_approval;
+
+  -- Create safe JSONB parsing function if not exists
+  CREATE OR REPLACE FUNCTION safe_parse_jsonb(val text)
+  RETURNS jsonb AS $$
+  BEGIN
+      RETURN val::jsonb;
+  EXCEPTION WHEN OTHERS THEN
+      RETURN jsonb_build_object(
+          'timestamp', to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+          'user', 'system',
+          'action', val,
+          'changes', '{}'::jsonb
+      );
+  END;
+  $$ LANGUAGE plpgsql;
+
+  -- Migrate existing tables with TEXT log columns to JSONB
+  DO $$
+  DECLARE
+      r RECORD;
+      t_name text;
+      col_type text;
+      has_created_date boolean;
+      has_created_by boolean;
+      c_date_expr text;
+      c_by_expr text;
+  BEGIN
+      FOR r IN (
+          SELECT c.table_name
+          FROM information_schema.columns c
+          JOIN information_schema.tables t ON c.table_name = t.table_name AND c.table_schema = t.table_schema
+          WHERE c.column_name = 'log' 
+            AND c.table_schema = current_schema() 
+            AND t.table_type = 'BASE TABLE'
+      ) LOOP
+          t_name := r.table_name;
+          
+          SELECT data_type INTO col_type
+          FROM information_schema.columns
+          WHERE table_schema = current_schema() AND table_name = t_name AND column_name = 'log';
+          
+          IF col_type = 'text' OR col_type = 'character varying' THEN
+              SELECT EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema() AND table_name=t_name AND column_name='created_date') INTO has_created_date;
+              SELECT EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema() AND table_name=t_name AND column_name='created_by') INTO has_created_by;
+              
+              IF has_created_date THEN
+                  c_date_expr := 'created_date';
+              ELSE
+                  c_date_expr := 'CURRENT_TIMESTAMP';
+              END IF;
+              
+              IF has_created_by THEN
+                  c_by_expr := 'created_by';
+              ELSE
+                  c_by_expr := '''system''';
+              END IF;
+
+              -- 1. Create a temporary log_new column
+              EXECUTE format('ALTER TABLE ONLY %I ADD COLUMN log_new jsonb DEFAULT %L', t_name, '[]'::jsonb);
+              
+              -- 2. Migrate data
+              EXECUTE format('
+                  UPDATE %I
+                  SET log_new = COALESCE((
+                      SELECT jsonb_agg(
+                          CASE 
+                              WHEN trim(line) = %L THEN NULL
+                              WHEN trim(line) LIKE %L THEN safe_parse_jsonb(line)
+                              ELSE jsonb_build_object(
+                                  %L, to_char(COALESCE(' || c_date_expr || ', CURRENT_TIMESTAMP), %L),
+                                  %L, COALESCE(' || c_by_expr || ', %L),
+                                  %L, trim(line),
+                                  %L, %L::jsonb
+                              )
+                          END
+                      )
+                      FROM unnest(string_to_array(log, E%L)) AS line
+                      WHERE trim(line) <> %L
+                  ), %L::jsonb)
+                  WHERE log IS NOT NULL AND log <> %L;
+              ', 
+              t_name, 
+              '', 
+              '{%}', 
+              'timestamp', 'MM/DD/YYYY HH24:MI:SS', 
+              'user', 'system', 
+              'action', 
+              'changes', '{}',
+              '\n', 
+              '', 
+              '[]', 
+              '');
+              
+              -- 3. Swap columns
+              EXECUTE format('ALTER TABLE ONLY %I DROP COLUMN log', t_name);
+              EXECUTE format('ALTER TABLE ONLY %I RENAME COLUMN log_new TO log', t_name);
+              EXECUTE format('ALTER TABLE ONLY %I ALTER COLUMN log SET DEFAULT %L::jsonb', t_name, '[]'::jsonb);
+          END IF;
+      END LOOP;
+  END $$;
+
+  -- Create the centralized audit_logs table if not exists
+  CREATE TABLE IF NOT EXISTS audit_logs (
+      id BIGSERIAL PRIMARY KEY,
+      table_name VARCHAR(100) NOT NULL,
+      record_id VARCHAR(100) NOT NULL,
+      action VARCHAR(50) NOT NULL,
+      changes JSONB,
+      changed_by VARCHAR(100),
+      tx_id BIGINT DEFAULT txid_current(),
+      created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_audit_logs_table_record ON audit_logs(table_name, record_id);
+  CREATE INDEX IF NOT EXISTS idx_audit_logs_created_at ON audit_logs(created_at DESC);
+
+  -- Register / update the audit_log_trigger function and apply to all tables
+  CREATE OR REPLACE FUNCTION audit_log_trigger()
+  RETURNS TRIGGER AS $$
+  DECLARE
+      v_pk_col TEXT;
+      v_record_id TEXT;
+      v_action TEXT;
+      user_val TEXT;
+      changed_fields JSONB;
+  BEGIN
+      -- Query the primary key column name dynamically from postgres catalogs
+      SELECT a.attname INTO v_pk_col
+      FROM pg_index i
+      JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = ANY(i.indkey)
+      WHERE i.indrelid = TG_RELID AND i.indisprimary
+      LIMIT 1;
+
+      IF v_pk_col IS NULL THEN
+          v_pk_col := 'id'; -- Fallback
+      END IF;
+
+      -- Resolve the record_id based on operation
+      IF (TG_OP = 'DELETE') THEN
+          v_record_id := COALESCE(to_jsonb(OLD) ->> v_pk_col, 'unknown');
+      ELSE
+          v_record_id := COALESCE(to_jsonb(NEW) ->> v_pk_col, 'unknown');
+      END IF;
+
+      -- Resolve the user executing the change
+      BEGIN
+          user_val := current_setting('app.current_user', true);
+      EXCEPTION WHEN OTHERS THEN
+          user_val := NULL;
+      END;
+
+      IF user_val IS NULL OR user_val = '' THEN
+          IF (TG_OP = 'DELETE') THEN
+              user_val := COALESCE(OLD.updated_by, OLD.created_by, 'system');
+          ELSE
+              user_val := COALESCE(NEW.updated_by, NEW.created_by, 'system');
+          END IF;
+      END IF;
+
+      IF (TG_OP = 'INSERT') THEN
+          v_action := 'created record';
+          
+          SELECT jsonb_object_agg(key, jsonb_build_object('old', null, 'new', value)) INTO changed_fields
+          FROM jsonb_each(to_jsonb(NEW))
+          WHERE key NOT IN ('log', 'updated_date', 'updated_by', 'created_date', 'created_by') AND value IS NOT NULL;
+
+          INSERT INTO audit_logs (table_name, record_id, action, changes, changed_by)
+          VALUES (TG_TABLE_NAME, v_record_id, v_action, COALESCE(changed_fields, '{}'::jsonb), user_val);
+
+      ELSIF (TG_OP = 'UPDATE') THEN
+          v_action := 'updated record';
+          
+          -- Set updated_date automatically in NEW record if columns exist
+          BEGIN
+              NEW.updated_date := CURRENT_TIMESTAMP;
+          EXCEPTION WHEN OTHERS THEN
+              -- Ignore if column doesn't exist
+          END;
+
+          SELECT jsonb_object_agg(key, jsonb_build_object('old', old_val, 'new', new_val)) INTO changed_fields
+          FROM (
+              SELECT o.key, o.value as old_val, n.value as new_val
+              FROM jsonb_each(to_jsonb(OLD)) o
+              JOIN jsonb_each(to_jsonb(NEW)) n ON o.key = n.key
+              WHERE o.value IS DISTINCT FROM n.value
+                AND o.key NOT IN ('log', 'updated_date', 'updated_by', 'created_date', 'created_by')
+          ) t;
+
+          IF changed_fields IS NOT NULL AND changed_fields != '{}'::jsonb THEN
+              INSERT INTO audit_logs (table_name, record_id, action, changes, changed_by)
+              VALUES (TG_TABLE_NAME, v_record_id, v_action, changed_fields, user_val);
+          END IF;
+
+      ELSIF (TG_OP = 'DELETE') THEN
+          v_action := 'deleted record';
+          
+          -- Storing the entire old record state as the changes payload during delete
+          INSERT INTO audit_logs (table_name, record_id, action, changes, changed_by)
+          VALUES (TG_TABLE_NAME, v_record_id, v_action, to_jsonb(OLD), user_val);
+          
+          RETURN OLD;
+      END IF;
+
+      RETURN NEW;
+  END;
+  $$ LANGUAGE plpgsql;
+
+  DO $$
+  DECLARE
+      r RECORD;
+  BEGIN
+      FOR r IN (
+          SELECT table_name 
+          FROM information_schema.columns 
+          WHERE column_name = 'log' AND table_schema = current_schema()
+          INTERSECT
+          SELECT table_name 
+          FROM information_schema.columns 
+          WHERE column_name = 'updated_date' AND table_schema = current_schema()
+      ) LOOP
+          EXECUTE format('DROP TRIGGER IF EXISTS trg_audit_log ON %I', r.table_name);
+          EXECUTE format('CREATE TRIGGER trg_audit_log BEFORE INSERT OR UPDATE OR DELETE ON %I FOR EACH ROW EXECUTE FUNCTION audit_log_trigger()', r.table_name);
+      END LOOP;
+  END;
+  $$;
+
+  -- Create / Apply Soft delete column to all tables
+  DO $$
+  DECLARE
+      r RECORD;
+      t_name text;
+  BEGIN
+      FOR r IN (
+          SELECT table_name 
+          FROM information_schema.tables 
+          WHERE table_schema = current_schema() AND table_type = 'BASE TABLE'
+            AND table_name NOT IN ('pg_stat_statements', 'push_subscriptions')
+      ) LOOP
+          t_name := r.table_name;
+          IF NOT EXISTS (
+              SELECT 1 FROM information_schema.columns 
+              WHERE table_schema = current_schema() AND table_name = t_name AND column_name = 'deleted_at'
+          ) THEN
+              EXECUTE format('ALTER TABLE %I ADD COLUMN deleted_at TIMESTAMP DEFAULT NULL', t_name);
+          END IF;
+      END LOOP;
+  END $$;
+
+  -- Create soft delete cascade trigger function
+  CREATE OR REPLACE FUNCTION cascade_soft_delete_trigger()
+  RETURNS TRIGGER AS $$
+  DECLARE
+      r RECORD;
+      child_table_name text;
+      child_col_name text;
+      parent_col_name text;
+      val_to_match text;
+      has_deleted_at_col boolean;
+  BEGIN
+      IF (OLD.deleted_at IS NULL AND NEW.deleted_at IS NOT NULL) THEN
+          -- Cascade using database foreign key constraints
+          FOR r IN (
+              SELECT DISTINCT
+                  kcu.table_name AS child_table,
+                  kcu.column_name AS child_column,
+                  ccu.column_name AS parent_column
+              FROM information_schema.table_constraints AS tc
+              JOIN information_schema.key_column_usage AS kcu
+                  ON tc.constraint_name = kcu.constraint_name
+                  AND tc.table_schema = kcu.table_schema
+              JOIN information_schema.referential_constraints AS rc
+                  ON tc.constraint_name = rc.constraint_name
+              JOIN information_schema.constraint_column_usage AS ccu
+                  ON rc.unique_constraint_name = ccu.constraint_name
+                  AND rc.unique_constraint_schema = ccu.table_schema
+              WHERE tc.constraint_type = 'FOREIGN KEY'
+                AND ccu.table_name = TG_TABLE_NAME
+          ) LOOP
+              child_table_name := r.child_table;
+              child_col_name := r.child_column;
+              parent_col_name := r.parent_column;
+              
+              EXECUTE format('SELECT ($1).%I::text', parent_col_name) USING NEW INTO val_to_match;
+              
+              IF val_to_match IS NOT NULL THEN
+                  SELECT EXISTS (
+                      SELECT 1 FROM information_schema.columns 
+                      WHERE table_schema = current_schema() AND table_name = child_table_name AND column_name = 'deleted_at'
+                  ) INTO has_deleted_at_col;
+                  
+                  IF has_deleted_at_col THEN
+                      EXECUTE format(
+                          'UPDATE %I SET deleted_at = $1 WHERE %I = $2 AND deleted_at IS NULL',
+                          child_table_name, child_col_name
+                      ) USING NEW.deleted_at, val_to_match;
+                  END IF;
+              END IF;
+          END LOOP;
+          
+          -- Cascade using logical request relationships
+          IF TG_TABLE_NAME = 'request' THEN
+              val_to_match := NEW.request_id;
+              IF val_to_match IS NOT NULL THEN
+                  FOR child_table_name IN 
+                      SELECT unnest(ARRAY['expense', 'payment', 'invoice', 'mtr', 'service', 'asset', 'comment', 'contract'])
+                  LOOP
+                      SELECT EXISTS (
+                          SELECT 1 FROM information_schema.columns 
+                          WHERE table_schema = current_schema() AND table_name = child_table_name AND column_name = 'deleted_at'
+                      ) INTO has_deleted_at_col;
+                      
+                      IF has_deleted_at_col THEN
+                          EXECUTE format(
+                              'UPDATE %I SET deleted_at = $1 WHERE request = $2 AND deleted_at IS NULL',
+                              child_table_name
+                          ) USING NEW.deleted_at, val_to_match;
+                      END IF;
+                  END LOOP;
+              END IF;
+          END IF;
+      ELSIF (OLD.deleted_at IS NOT NULL AND NEW.deleted_at IS NULL) THEN
+          -- Cascade restore using database foreign key constraints
+          FOR r IN (
+              SELECT DISTINCT
+                  kcu.table_name AS child_table,
+                  kcu.column_name AS child_column,
+                  ccu.column_name AS parent_column
+              FROM information_schema.table_constraints AS tc
+              JOIN information_schema.key_column_usage AS kcu
+                  ON tc.constraint_name = kcu.constraint_name
+                  AND tc.table_schema = kcu.table_schema
+              JOIN information_schema.referential_constraints AS rc
+                  ON tc.constraint_name = rc.constraint_name
+              JOIN information_schema.constraint_column_usage AS ccu
+                  ON rc.unique_constraint_name = ccu.constraint_name
+                  AND rc.unique_constraint_schema = ccu.table_schema
+              WHERE tc.constraint_type = 'FOREIGN KEY'
+                AND ccu.table_name = TG_TABLE_NAME
+          ) LOOP
+              child_table_name := r.child_table;
+              child_col_name := r.child_column;
+              parent_col_name := r.parent_column;
+              
+              EXECUTE format('SELECT ($1).%I::text', parent_col_name) USING NEW INTO val_to_match;
+              
+              IF val_to_match IS NOT NULL THEN
+                  SELECT EXISTS (
+                      SELECT 1 FROM information_schema.columns 
+                      WHERE table_schema = current_schema() AND table_name = child_table_name AND column_name = 'deleted_at'
+                  ) INTO has_deleted_at_col;
+                  
+                  IF has_deleted_at_col THEN
+                      EXECUTE format(
+                          'UPDATE %I SET deleted_at = NULL WHERE %I = $1 AND deleted_at IS NOT NULL',
+                          child_table_name, child_col_name
+                      ) USING val_to_match;
+                  END IF;
+              END IF;
+          END LOOP;
+          
+          -- Cascade restore using logical request relationships
+          IF TG_TABLE_NAME = 'request' THEN
+              val_to_match := NEW.request_id;
+              IF val_to_match IS NOT NULL THEN
+                  FOR child_table_name IN 
+                      SELECT unnest(ARRAY['expense', 'payment', 'invoice', 'mtr', 'service', 'asset', 'comment', 'contract'])
+                  LOOP
+                      SELECT EXISTS (
+                          SELECT 1 FROM information_schema.columns 
+                          WHERE table_schema = current_schema() AND table_name = child_table_name AND column_name = 'deleted_at'
+                      ) INTO has_deleted_at_col;
+                      
+                      IF has_deleted_at_col THEN
+                          EXECUTE format(
+                              'UPDATE %I SET deleted_at = NULL WHERE request = $1 AND deleted_at IS NOT NULL',
+                              child_table_name
+                          ) USING val_to_match;
+                      END IF;
+                  END LOOP;
+              END IF;
+          END IF;
+      END IF;
+      RETURN NEW;
+  END;
+  $$ LANGUAGE plpgsql;
+
+  -- Apply soft-delete cascade trigger to all tables that have the deleted_at column
+  DO $$
+  DECLARE
+      r RECORD;
+  BEGIN
+      FOR r IN (
+          SELECT t.table_name 
+          FROM information_schema.tables t
+          JOIN information_schema.columns c ON t.table_name = c.table_name AND t.table_schema = c.table_schema
+          WHERE c.column_name = 'deleted_at' 
+            AND t.table_schema = current_schema() 
+            AND t.table_type = 'BASE TABLE'
+      ) LOOP
+          EXECUTE format('DROP TRIGGER IF EXISTS trg_cascade_soft_delete ON %I', r.table_name);
+          EXECUTE format('CREATE TRIGGER trg_cascade_soft_delete AFTER UPDATE ON %I FOR EACH ROW EXECUTE FUNCTION cascade_soft_delete_trigger()', r.table_name);
+      END LOOP;
+  END $$;
+`).then(async () => {
+    console.log('Auto-migration finished.');
+    try {
+      await migrateCompanyData();
+    } catch (e) {
+      console.error('Failed to run company data migration:', e);
+    }
+    try {
+      await seedDefaultPermissions();
+    } catch (e) {
+      console.error('Failed to run default permissions seed:', e);
+    }
+  })
+  .catch(err => {
+    console.error('Migration error properties:');
+    console.error('message:', err.message);
+    console.error('detail:', err.detail);
+    console.error('hint:', err.hint);
+    console.error('where:', err.where);
+    console.error('query:', err.query);
+    console.error('stack:', err.stack);
+  });
+}
+
+async function migrateCompanyData() {
+  try {
+    // 1. Fetch all my_company records ordered by their ID
+    const myCompanies = await pool.query('SELECT my_company_id, company_shortname, company_fullname FROM "my_company" ORDER BY my_company_id');
+    const myCompIds = myCompanies.rows.map(r => r.my_company_id);
+    
+    if (myCompIds.length === 0) {
+      console.log('No my_company records found. Skipping company migration.');
+      return;
+    }
+
+    console.log('Initializing empty my_company shortnames/fullnames to sequential names...');
+    for (let i = 0; i < myCompanies.rows.length; i++) {
+      const row = myCompanies.rows[i];
+      if (!row.company_shortname || !row.company_fullname) {
+        const targetShortname = row.company_shortname || `My Company ${i + 1}`;
+        const targetFullname = row.company_fullname || `My Company Full Name ${i + 1}`;
+        await pool.query(
+          'UPDATE "my_company" SET company_shortname = $1, company_fullname = $2 WHERE my_company_id = $3',
+          [targetShortname, targetFullname, row.my_company_id]
+        );
+      }
+    }
+
+    // 2. Fetch all accounts
+    const accounts = await pool.query('SELECT account_id, company_entity FROM "account"');
+    let updatedCount = 0;
+    for (const account of accounts.rows) {
+      const rawEntity = account.company_entity;
+      
+      // If it is already a valid my_company_id, leave it alone
+      if (myCompIds.includes(rawEntity)) {
+        continue;
+      }
+
+      // Map it to a valid my_company_id
+      let targetId = myCompIds[0];
+      if (rawEntity && (rawEntity.includes('Mock') || rawEntity.includes('Masked') || rawEntity.includes('Company') || rawEntity.includes('Entity'))) {
+        const match = rawEntity.match(/\d+/);
+        if (match) {
+          const num = parseInt(match[0], 10);
+          const idx = (num - 1) % myCompIds.length;
+          targetId = myCompIds[idx >= 0 ? idx : 0];
+        } else {
+          targetId = myCompIds[updatedCount % myCompIds.length];
+        }
+      } else {
+        targetId = myCompIds[updatedCount % myCompIds.length];
+      }
+
+      await pool.query('UPDATE "account" SET company_entity = $1 WHERE account_id = $2', [targetId, account.account_id]);
+      updatedCount++;
+    }
+    console.log(`✅ Successfully migrated ${updatedCount} account records to valid my_company IDs.`);
+  } catch (err) {
+    console.error('Failed to run company data migration:', err);
+  }
+}
+
+async function seedDefaultPermissions() {
+  // ── 1. exception_rules: seed ALL module/view names (no roles set) ──────────
+  // Admin configures roles via UI. Empty row = visible to everyone by default.
+  const ALL_VIEWS = [
+    'my_company', 'department', 'employee', 'employee_active',
+    'company', 'contact', 'policy', 'opportunity_list',
+    'permissions', 'request', 'comment', 'expense', 'payment',
+    'invoice', 'mtr', 'operation_program', 'account', 'service',
+    'asset', 'exception_rules', 'action_rules', 'my_location',
+    'request_activity_log', 'logs',
+    // Virtual dashboard views
+    'my_request', 'my_approval', 'my_task', 'my_team',
+    'cms_tenant_info', 'support',
+  ];
+
+  for (const name of ALL_VIEWS) {
+    if (name === 'cms_tenant_info') {
+      await pool.query(
+        `INSERT INTO exception_rules (name, roles) VALUES ($1, 'Super Admin,Admin')
+         ON CONFLICT (name) DO UPDATE SET roles = COALESCE(exception_rules.roles, 'Super Admin,Admin')`,
+        [name]
+      );
+    } else {
+      await pool.query(
+        `INSERT INTO exception_rules (name) VALUES ($1) ON CONFLICT (name) DO NOTHING`,
+        [name]
+      );
+    }
+  }
+
+  // ── 2. column_permissions: seed ALL columns from ALL public tables ──────────
+  // No roles set — admin configures via UI. Empty = no column restriction.
+  const EXCLUDED_TABLES = [
+    'permission_levels', 'permission_positions', 'permission_roles',
+    'permission_exceptions', 'column_permissions', 'exception_rules',
+    'action_rules', 'customize', 'logs', 'pg_stat_statements',
+  ];
+
+  const placeholders = EXCLUDED_TABLES.map((_, i) => `$${i + 1}`).join(',');
+  const colsRes = await pool.query(
+    `SELECT table_name, column_name
+     FROM information_schema.columns
+     WHERE table_schema = current_schema()
+       AND table_name NOT IN (${placeholders})
+     ORDER BY table_name, ordinal_position`,
+    EXCLUDED_TABLES
+  );
+
+  for (const { table_name, column_name } of colsRes.rows) {
+    await pool.query(
+      `INSERT INTO column_permissions (table_name, column_name) VALUES ($1, $2) ON CONFLICT DO NOTHING`,
+      [table_name, column_name]
+    );
+  }
+}
+
