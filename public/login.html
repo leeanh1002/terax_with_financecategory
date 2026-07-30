@@ -1,0 +1,366 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  
+  <link rel="apple-touch-icon" sizes="180x180" href="/icon-v2.png?v=3">
+  <link rel="icon" type="image/png" sizes="192x192" href="/icon-v2.png?v=3">
+  <link rel="manifest" href="manifest.json" />
+
+  <title>Login - TeraX</title>
+  <!-- Material Symbols -->
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet" />
+
+  <!-- PWA & iOS Support -->
+  <link rel="manifest" href="manifest.json" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="CRC App" />
+
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg-primary: #0f172a;
+      --bg-secondary: #0a0f1d;
+      --accent: #3CA7FF;
+      --accent-hover: #2989D8;
+      --accent-purple: #7c3aed;
+      --text-primary: #ffffff;
+      --text-secondary: rgba(255, 255, 255, 0.7);
+    }
+
+    body {
+      margin: 0;
+      padding: 0;
+      font-family: 'Inter', sans-serif;
+      background: #64748b;
+      background-image: 
+        url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.75' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)' opacity='0.08'/%3E%3C/svg%3E"),
+        radial-gradient(circle at 0% 0%, #0a3a6b 0%, transparent 60%),
+        radial-gradient(circle at 100% 0%, #735955 0%, transparent 60%),
+        radial-gradient(circle at 100% 100%, #342747 0%, transparent 60%),
+        radial-gradient(circle at 0% 100%, #0b3459 0%, transparent 60%);
+      background-size: cover;
+      color: var(--text-primary);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      overflow-y: auto;
+      padding: 20px 0;
+    }
+
+    .background-shapes {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 0;
+      overflow: hidden;
+      pointer-events: none;
+    }
+
+    .shape {
+      position: absolute;
+      filter: blur(100px);
+      opacity: 0.4;
+      border-radius: 50%;
+    }
+
+    .shape-1 {
+      background: #3CA7FF;
+      width: 400px;
+      height: 400px;
+      top: -100px;
+      left: -100px;
+    }
+
+    .shape-2 {
+      background: #7c3aed;
+      width: 300px;
+      height: 300px;
+      bottom: -50px;
+      right: -50px;
+    }
+
+    .login-container {
+      position: relative;
+      z-index: 10;
+      background: rgba(15, 23, 42, 0.65);
+      backdrop-filter: blur(25px);
+      -webkit-backdrop-filter: blur(25px);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 20px;
+      padding: 40px 35px;
+      width: 100%;
+      max-width: 420px;
+      box-shadow: 0 25px 50px rgba(0, 0, 0, 0.5);
+      text-align: center;
+      box-sizing: border-box;
+    }
+
+    .logo-container {
+      margin-bottom: 25px;
+    }
+
+    .logo-container h1 {
+      margin: 0;
+      font-size: 30px;
+      font-weight: 700;
+      background: linear-gradient(90deg, #3CA7FF, #7c3aed);
+      -webkit-background-clip: text;
+      background-clip: text;
+      -webkit-text-fill-color: transparent;
+      letter-spacing: -0.5px;
+    }
+
+    .logo-container p {
+      color: var(--text-secondary);
+      font-size: 13px;
+      margin-top: 5px;
+    }
+
+    .form-group {
+      margin-bottom: 16px;
+      text-align: left;
+    }
+
+    .form-label {
+      display: block;
+      font-size: 12px;
+      color: var(--text-secondary);
+      margin-bottom: 6px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+
+    .form-input {
+      width: 100%;
+      padding: 12px 14px;
+      background: rgba(0, 0, 0, 0.3);
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      border-radius: 8px;
+      color: var(--text-primary);
+      font-size: 14px;
+      box-sizing: border-box;
+      transition: all 0.3s ease;
+      font-family: 'Inter', sans-serif;
+    }
+
+    .form-input:focus {
+      outline: none;
+      border-color: var(--accent);
+      background: rgba(0, 0, 0, 0.5);
+      box-shadow: 0 0 0 3px rgba(60, 167, 255, 0.25);
+    }
+
+    .btn-login {
+      width: 100%;
+      padding: 13px 20px;
+      background: linear-gradient(90deg, #3CA7FF, #7c3aed);
+      color: #ffffff;
+      border: none;
+      border-radius: 8px;
+      font-weight: 600;
+      font-size: 15px;
+      cursor: pointer;
+      transition: all 0.3s ease;
+      font-family: 'Inter', sans-serif;
+      margin-top: 10px;
+    }
+
+    .btn-login:hover {
+      box-shadow: 0 5px 15px rgba(60, 167, 255, 0.4);
+      transform: translateY(-1px);
+    }
+
+    .divider {
+      display: flex;
+      align-items: center;
+      margin: 20px 0;
+      color: var(--text-secondary);
+      font-size: 12px;
+    }
+
+    .divider::before, .divider::after {
+      content: '';
+      flex: 1;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+    }
+
+    .divider span {
+      padding: 0 10px;
+    }
+
+    .error-box {
+      background: rgba(239, 68, 68, 0.15);
+      border: 1px solid rgba(239, 68, 68, 0.3);
+      color: #ff8b8b;
+      padding: 10px;
+      border-radius: 8px;
+      font-size: 13px;
+      margin-bottom: 16px;
+      display: none;
+      text-align: left;
+    }
+  </style>
+</head>
+
+<body>
+  <div class="background-shapes">
+    <div class="shape shape-1"></div>
+    <div class="shape shape-2"></div>
+  </div>
+
+  <div class="login-container">
+    <div class="logo-container">
+      <h1 data-i18n="login.title">TeraX System</h1>
+      <p data-i18n="login.subtitle">Sign in with Username or Google SSO</p>
+    </div>
+
+    <div class="error-box" id="error-box"></div>
+
+    <!-- Username / Password Login Form -->
+    <form id="password-login-form" onsubmit="handlePasswordLogin(event)">
+      <div class="form-group">
+        <label class="form-label" data-i18n="login.email_label">Username / Email / Employee ID</label>
+        <input type="text" id="login-id-input" class="form-input" placeholder="e.g. admin or user@company.com" required autocomplete="username">
+      </div>
+
+      <div class="form-group">
+        <label class="form-label" data-i18n="login.password_label">Password</label>
+        <input type="password" id="login-password-input" class="form-input" placeholder="••••••••" required autocomplete="current-password">
+      </div>
+
+      <button type="submit" class="btn-login" id="btn-submit-login">Sign In</button>
+    </form>
+
+    <div class="divider">
+      <span>OR</span>
+    </div>
+
+    <!-- Centralized Google SSO Gateway Button -->
+    <button type="button" class="btn-login" onclick="triggerCentralizedGoogleSSO()" style="background: #ffffff; color: #1f2937; display: flex; align-items: center; justify-content: center; gap: 10px; font-weight: 600; border: 1px solid #d1d5db;">
+      <svg width="18" height="18" viewBox="0 0 18 18" xmlns="http://www.w3.org/2000/svg">
+        <path d="M17.64 9.2c0-.74-.06-1.28-.19-1.84H9v3.34h4.96c-.1.83-.64 2.08-1.84 2.92l2.84 2.2c1.7-1.57 2.68-3.88 2.68-6.62z" fill="#4285F4"/>
+        <path d="M9 18c2.43 0 4.47-.8 5.96-2.18l-2.84-2.2c-.76.53-1.78.9-3.12.9-2.38 0-4.41-1.57-5.13-3.72L.97 13.06C2.45 16.01 5.48 18 9 18z" fill="#34A853"/>
+        <path d="M3.87 10.8c-.18-.53-.29-1.1-.29-1.8s.11-1.27.29-1.8L.97 4.94C.35 6.16 0 7.54 0 9s.35 2.84.97 4.06l2.9-2.26z" fill="#FBBC05"/>
+        <path d="M9 3.58c1.69 0 2.83.73 3.48 1.34l2.54-2.48C13.46.9 11.43 0 9 0 5.48 0 2.45 1.99.97 4.94l2.9 2.26C4.59 5.05 6.62 3.58 9 3.58z" fill="#EA4335"/>
+      </svg>
+      Đăng nhập bằng Google
+    </button>
+
+    <div style="margin-top:20px; text-align:center;" id="login-lang-container"></div>
+    
+
+
+  </div>
+
+  <script src="i18n.js"></script>
+  <script>
+    function triggerCentralizedGoogleSSO() {
+      const returnTo = window.location.origin;
+      window.location.href = `https://cms.terax.ai/api/public/sso/google?return_to=${encodeURIComponent(returnTo)}`;
+    }
+
+    // Check if token returned from Centralized Google SSO
+    if (window.location.hash.includes('token=')) {
+      const hashParams = new URLSearchParams(window.location.hash.substring(1));
+      const token = hashParams.get('token');
+      if (token) {
+        localStorage.setItem('crc_token', token);
+        window.location.href = '/';
+      }
+    }
+
+    if (localStorage.getItem('crc_token')) {
+      window.location.href = '/';
+    }
+
+    // Initialize i18n for login page
+    (async () => {
+      try {
+        await loadLocale(currentLang);
+        updateStaticTexts();
+        const langContainer = document.getElementById('login-lang-container');
+        if (langContainer) langContainer.innerHTML = buildLangSelectorHTML('login-lang-selector');
+      } catch (e) {}
+    })();
+
+    async function handlePasswordLogin(e) {
+      e.preventDefault();
+      const loginId = document.getElementById('login-id-input').value.trim();
+      const password = document.getElementById('login-password-input').value;
+      const errorBox = document.getElementById('error-box');
+      const submitBtn = document.getElementById('btn-submit-login');
+
+      if (!loginId) return;
+
+      errorBox.style.display = 'none';
+      submitBtn.disabled = true;
+      submitBtn.textContent = 'Authenticating...';
+
+      try {
+        const res = await fetch('/api/auth/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ login_id: loginId, password })
+        });
+
+        const data = await res.json();
+
+        if (!res.ok) {
+          throw new Error(data.error || 'Login failed');
+        }
+
+        localStorage.setItem('crc_token', data.token);
+        localStorage.setItem('crc_user', JSON.stringify(data.user));
+        window.location.href = '/';
+
+      } catch (err) {
+        errorBox.textContent = err.message;
+        errorBox.style.display = 'block';
+      } finally {
+        submitBtn.disabled = false;
+        submitBtn.textContent = 'Sign In';
+      }
+    }
+
+
+
+    async function handleGoogleLogin(response) {
+      const errorBox = document.getElementById('error-box');
+      errorBox.style.display = 'none';
+
+      try {
+        const res = await fetch('/api/auth/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ credential: response.credential })
+        });
+
+        const data = await res.json();
+
+        if (!res.ok) {
+          throw new Error(data.error || 'Login failed');
+        }
+
+        localStorage.setItem('crc_token', data.token);
+        localStorage.setItem('crc_user', JSON.stringify(data.user));
+        window.location.href = '/';
+
+      } catch (err) {
+        errorBox.textContent = err.message;
+        errorBox.style.display = 'block';
+      }
+    }
+  </script>
+</body>
+
+</html>
