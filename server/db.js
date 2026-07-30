@@ -129,6 +129,32 @@ pool.query(`
       EXECUTE 'ALTER TABLE "my_company" ADD COLUMN currency_list TEXT';
     END IF;
 
+    -- Add notification_logs JSONB to request and parent child tables
+    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'request' AND column_name = 'notification_logs') THEN
+      EXECUTE 'ALTER TABLE "request" ADD COLUMN notification_logs JSONB DEFAULT ''[]''::jsonb';
+    END IF;
+    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'mtr' AND column_name = 'notification_logs') THEN
+      EXECUTE 'ALTER TABLE "mtr" ADD COLUMN notification_logs JSONB DEFAULT ''[]''::jsonb';
+    END IF;
+    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'expense' AND column_name = 'notification_logs') THEN
+      EXECUTE 'ALTER TABLE "expense" ADD COLUMN notification_logs JSONB DEFAULT ''[]''::jsonb';
+    END IF;
+    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'payment' AND column_name = 'notification_logs') THEN
+      EXECUTE 'ALTER TABLE "payment" ADD COLUMN notification_logs JSONB DEFAULT ''[]''::jsonb';
+    END IF;
+    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'service' AND column_name = 'notification_logs') THEN
+      EXECUTE 'ALTER TABLE "service" ADD COLUMN notification_logs JSONB DEFAULT ''[]''::jsonb';
+    END IF;
+    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'contract' AND column_name = 'notification_logs') THEN
+      EXECUTE 'ALTER TABLE "contract" ADD COLUMN notification_logs JSONB DEFAULT ''[]''::jsonb';
+    END IF;
+    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'asset' AND column_name = 'notification_logs') THEN
+      EXECUTE 'ALTER TABLE "asset" ADD COLUMN notification_logs JSONB DEFAULT ''[]''::jsonb';
+    END IF;
+    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'invoice' AND column_name = 'notification_logs') THEN
+      EXECUTE 'ALTER TABLE "invoice" ADD COLUMN notification_logs JSONB DEFAULT ''[]''::jsonb';
+    END IF;
+
     -- Migrate cms_tenant_info domain if it exists
     IF EXISTS (SELECT FROM pg_tables WHERE schemaname = current_schema() AND tablename = 'cms_tenant_info') THEN
       UPDATE cms_tenant_info 
@@ -244,7 +270,7 @@ pool.query(`
 
   -- Create push_subscriptions table
   CREATE TABLE IF NOT EXISTS "push_subscriptions" (
-    "user_email" TEXT,
+    "user_employee_id" TEXT,
     "endpoint" TEXT PRIMARY KEY,
     "p256dh" TEXT,
     "auth" TEXT,
@@ -254,7 +280,7 @@ pool.query(`
   -- Create notification table
   CREATE TABLE IF NOT EXISTS "notification" (
     "id" UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    "user_email" VARCHAR(255) NOT NULL,
+    "user_employee_id" VARCHAR(255) NOT NULL,
     "title" VARCHAR(255),
     "body" TEXT,
     "link" VARCHAR(512),
@@ -314,14 +340,6 @@ pool.query(`
       SELECT 1 FROM pg_constraint WHERE conname = 'column_permissions_table_column_key'
     ) THEN
       EXECUTE 'ALTER TABLE column_permissions ADD CONSTRAINT column_permissions_table_column_key UNIQUE (table_name, column_name)';
-    END IF;
-
-    -- Add subdomain and is_support columns to request table if they do not exist
-    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'request' AND column_name = 'subdomain') THEN
-      EXECUTE 'ALTER TABLE "request" ADD COLUMN subdomain TEXT';
-    END IF;
-    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'request' AND column_name = 'is_support') THEN
-      EXECUTE 'ALTER TABLE "request" ADD COLUMN is_support BOOLEAN DEFAULT FALSE';
     END IF;
   END $$;
 
@@ -387,14 +405,13 @@ pool.query(`
     'add_payment', 'edit_payment', 'delete_payment',
     'add_service', 'edit_service', 'delete_service',
     'add_asset', 'edit_asset', 'delete_asset',
-    'add_contract', 'edit_contract', 'delete_contract',
     'add_mtr', 'edit_mtr', 'delete_mtr',
     'add_invoice', 'edit_invoice', 'delete_invoice'
   ) AND view_name = 'request'
     AND EXISTS (
       SELECT 1 FROM action_rules ar 
       WHERE ar.action_id = action_rules.action_id 
-        AND ar.view_name IN ('expense', 'payment', 'service', 'asset', 'contract', 'mtr', 'invoice')
+        AND ar.view_name IN ('expense', 'payment', 'service', 'asset', 'mtr', 'invoice')
     );
 
   UPDATE action_rules
@@ -404,10 +421,9 @@ pool.query(`
     'add_payment', 'edit_payment', 'delete_payment',
     'add_service', 'edit_service', 'delete_service',
     'add_asset', 'edit_asset', 'delete_asset',
-    'add_contract', 'edit_contract', 'delete_contract',
     'add_mtr', 'edit_mtr', 'delete_mtr',
     'add_invoice', 'edit_invoice', 'delete_invoice'
-  ) AND view_name IN ('expense', 'payment', 'service', 'asset', 'contract', 'mtr', 'invoice');
+  ) AND view_name IN ('expense', 'payment', 'service', 'asset', 'mtr', 'invoice');
 
   DELETE FROM action_rules WHERE action_id IN ('edit_support', 'delete_support', 'ACT-SUPPORT-03', 'ACT-SUPPORT-03-RE');
 
@@ -448,10 +464,6 @@ pool.query(`
     ('add_asset', 'request', NULL, 'Add Asset', 'Add new asset records'),
     ('edit_asset', 'request', NULL, 'Edit Asset', 'Edit asset records'),
     ('delete_asset', 'request', NULL, 'Delete Asset', 'Delete asset records'),
-
-    ('add_contract', 'request', NULL, 'Add Contract', 'Add new contract records'),
-    ('edit_contract', 'request', NULL, 'Edit Contract', 'Edit contract records'),
-    ('delete_contract', 'request', NULL, 'Delete Contract', 'Delete contract records'),
 
     ('add_mtr', 'request', NULL, 'Add Transaction', 'Add new money transaction records'),
     ('edit_mtr', 'request', NULL, 'Edit Transaction', 'Edit money transaction records'),
@@ -568,9 +580,6 @@ pool.query(`
   DROP INDEX IF EXISTS idx_request_tier_1_approval;
   DROP INDEX IF EXISTS idx_request_tier_2_approval;
   DROP INDEX IF EXISTS idx_request_tier_3_approval;
-  CREATE INDEX IF NOT EXISTS idx_request_tier_1_approval ON request ((LOWER(COALESCE(approval_flow->'steps'->0->>'action_by', approval_flow->'steps'->0->>'approver', ''))));
-  CREATE INDEX IF NOT EXISTS idx_request_tier_2_approval ON request ((LOWER(COALESCE(approval_flow->'steps'->1->>'action_by', approval_flow->'steps'->1->>'approver', ''))));
-  CREATE INDEX IF NOT EXISTS idx_request_tier_3_approval ON request ((LOWER(COALESCE(approval_flow->'steps'->2->>'action_by', approval_flow->'steps'->2->>'approver', ''))));
 
   -- Create safe JSONB parsing function if not exists
   CREATE OR REPLACE FUNCTION safe_parse_jsonb(val text)

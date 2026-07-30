@@ -7,15 +7,17 @@ class RequestModel {
    * Nếu user là tier 2 => tier 1 phải approved rồi.
    * Nếu user là tier 3 => tier 2 phải approved rồi.
    */
-  static async getMyApprovals(userEmail) {
+  static async getMyApprovals(userEmpId) {
     const query = `
       SELECT * FROM request
-      WHERE
-        (tier_1_approval = $1)
-        OR (tier_2_approval = $1 AND LOWER(tier_1_status) = 'approved')
-        OR (tier_3_approval = $1 AND LOWER(tier_2_status) = 'approved')
+      WHERE EXISTS (
+        SELECT 1
+        FROM jsonb_array_elements(approval_flow->'steps') AS step
+        WHERE LOWER(step->>'approver') = LOWER($1)
+          AND step->>'status' = 'Pending Approval'
+      )
     `;
-    const result = await pool.query(query, [userEmail]);
+    const result = await pool.query(query, [userEmpId]);
     return result.rows;
   }
 
@@ -24,7 +26,7 @@ class RequestModel {
    * Chỉ hiển thị nếu user là SR creater, requester, 
    * hoặc nằm trong list 'tag' của bảng "comment" thuộc request đó.
    */
-  static async getMyRequests(userEmail) {
+  static async getMyRequests(userEmpId) {
     const query = `
       SELECT r.* FROM request r
       WHERE r.sr_creater = $1
@@ -35,7 +37,7 @@ class RequestModel {
                AND (rd.tag LIKE '%' || $1 || '%')
          )
     `;
-    const result = await pool.query(query, [userEmail]);
+    const result = await pool.query(query, [userEmpId]);
     return result.rows;
   }
 
@@ -47,28 +49,6 @@ class RequestModel {
     if (!data.request_type || !data.requester) return;
 
     try {
-      const resolveEmployeeRef = async (value) => {
-        if (!value || typeof value !== 'string') return value;
-        const trimmed = value.trim();
-        if (!trimmed) return trimmed;
-        if (trimmed.includes('@')) return trimmed.toLowerCase();
-        const empRes = await client.query(
-          'SELECT email FROM employee WHERE employee_id = $1 OR email = $1',
-          [trimmed]
-        );
-        return empRes.rows[0]?.email ? empRes.rows[0].email.toLowerCase() : trimmed;
-      };
-
-      const resolveEmployeeRefs = async (value) => {
-        if (!value || typeof value !== 'string') return value;
-        const refs = value.split(',').map(s => s.trim()).filter(Boolean);
-        const resolved = [];
-        for (const ref of refs) {
-          resolved.push(await resolveEmployeeRef(ref));
-        }
-        return resolved.join(',');
-      };
-
       // 1. Find the matching Policy by policy_id (request_type holds the policy_id)
       const policyRes = await client.query(
         'SELECT tier1_approval, tier2_approval, tier3_approval, policy_lead, sr_owner, approval_level FROM policy_and_program WHERE policy_id = $1 OR policy_name = $1',
@@ -79,25 +59,24 @@ class RequestModel {
       const policy = policyRes.rows[0];
       const t1Config = policy.tier1_approval;
 
-      // Policy data may contain either employee emails or legacy EMP-* ids.
-      // Normalize to emails because approval/task views match against user.email.
-      if (policy.tier2_approval) data.tier_2_approval = await resolveEmployeeRef(policy.tier2_approval);
-      if (policy.tier3_approval) data.tier_3_approval = await resolveEmployeeRef(policy.tier3_approval);
-      if (policy.policy_lead) data.policy_lead = await resolveEmployeeRef(policy.policy_lead);
-      if (policy.sr_owner) data.sr_owner = await resolveEmployeeRefs(policy.sr_owner);
+      // Map tier 2, 3, policy_lead, sr_owner directly (all now store emails)
+      if (policy.tier2_approval) data.tier_2_approval = policy.tier2_approval;
+      if (policy.tier3_approval) data.tier_3_approval = policy.tier3_approval;
+      if (policy.policy_lead) data.policy_lead = policy.policy_lead;
+      if (policy.sr_owner) data.sr_owner = policy.sr_owner;
 
+      let resolvedT1 = null;
       if (t1Config) {
         if (t1Config.toLowerCase() === 'direct manager') {
-          // 2. Direct Manager => find manager of requester (direct_manager now stores email)
           const empRes = await client.query(
-            'SELECT direct_manager FROM employee WHERE email = $1',
+            'SELECT direct_manager FROM employee WHERE LOWER(email) = LOWER($1) OR LOWER(employee_id) = LOWER($1)',
             [data.requester]
           );
           if (empRes.rows.length > 0 && empRes.rows[0].direct_manager) {
-            data.tier_1_approval = await resolveEmployeeRef(empRes.rows[0].direct_manager);
+            resolvedT1 = empRes.rows[0].direct_manager;
           }
         } else {
-          data.tier_1_approval = await resolveEmployeeRef(t1Config);
+          resolvedT1 = t1Config;
         }
       }
 
@@ -138,7 +117,7 @@ class RequestModel {
       }
 
       // --- SETUP JSONB APPROVAL FLOW ---
-      let max_tiers = totalConfiguredTiers || 0;
+      let max_tiers = 3; 
       
       const reqApprovalLevel = (data.approval_level || 'Standard').toLowerCase();
       
@@ -160,17 +139,11 @@ class RequestModel {
       }
 
       const steps = [];
-      const approversByLevel = [
-        data.tier_1_approval || null,
-        data.tier_2_approval || null,
-        data.tier_3_approval || null
-      ];
       for (let i = 1; i <= max_tiers; i++) {
         steps.push({
           level: i,
           status: 'Not started yet',
-          approver: approversByLevel[i - 1],
-          action_by: approversByLevel[i - 1],
+          action_by: null,
           action_date: null
         });
       }
@@ -202,12 +175,12 @@ class RequestModel {
    * Request Owner Slice:
    * Lọc các request mà user là SR owner hoặc policy lead.
    */
-  static async getRequestOwnerSlice(userEmail) {
+  static async getRequestOwnerSlice(userEmpId) {
     const query = `
       SELECT * FROM request
       WHERE policy_lead = $1 OR sr_owner = $1
     `;
-    const result = await pool.query(query, [userEmail]);
+    const result = await pool.query(query, [userEmpId]);
     return result.rows;
   }
 

@@ -2,12 +2,39 @@ const pool = require('../db');
 const { broadcastSSE } = require('./sseHelper');
 const { sendPushNotification } = require('../routes/notifications');
 
+function flattenArray(arr) {
+    if (!Array.isArray(arr)) return [arr];
+    return arr.reduce((acc, val) => acc.concat(Array.isArray(val) ? flattenArray(val) : val), []);
+}
+
+function parseMultiOptionUser(u) {
+    if (typeof u !== 'string') return [u];
+    const trimmed = u.trim();
+    if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
+        try {
+            const parsed = JSON.parse(trimmed);
+            if (Array.isArray(parsed)) return parsed.map(x => String(x).trim());
+        } catch(e) {}
+    }
+    // Also parse bracket format like [val1],[val2]
+    if (trimmed.includes('],[') || (trimmed.startsWith('[') && trimmed.endsWith(']'))) {
+        return trimmed.replace(/[\[\]]/g, '').split(',').map(x => x.trim()).filter(Boolean);
+    }
+    if (trimmed.includes(',')) {
+        return trimmed.split(',').map(x => x.trim()).filter(Boolean);
+    }
+    if (trimmed.includes(';')) {
+        return trimmed.split(';').map(x => x.trim()).filter(Boolean);
+    }
+    return [trimmed];
+}
+
 async function initNotificationTable() {
     try {
         await pool.query(`
             CREATE TABLE IF NOT EXISTS "notification" (
                 id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-                user_email VARCHAR(255) NOT NULL,
+                user_employee_id VARCHAR(255) NOT NULL,
                 title VARCHAR(255),
                 body TEXT,
                 link VARCHAR(512),
@@ -21,25 +48,64 @@ async function initNotificationTable() {
     }
 }
 
+async function resolveToEmployeeId(identifier) {
+    if (!identifier || typeof identifier !== 'string') return null;
+    const cleanId = identifier.trim();
+    if (cleanId.toUpperCase().startsWith('EMP-')) {
+        return cleanId; // Already employee_id
+    }
+    try {
+        const res = await pool.query(
+            `SELECT employee_id FROM employee WHERE email = $1 OR username = $1 OR employee_id = $1 LIMIT 1`,
+            [cleanId]
+        );
+        if (res.rows.length > 0) {
+            return res.rows[0].employee_id;
+        }
+    } catch (e) {
+        console.error('[Notification Helper] Error resolving user ID for:', cleanId, e);
+    }
+    return cleanId; // Fallback to original
+}
+
 async function createNotification(users, title, body, link, context = null) {
     if (!users || users.length === 0) return;
-    const uniqueUsers = [...new Set(users.filter(u => u && u.trim() !== ''))];
+    
+    let expandedUsers = [];
+    const flatUsers = flattenArray(users);
+    for (const u of flatUsers) {
+        if (typeof u === 'string') {
+            expandedUsers.push(...parseMultiOptionUser(u));
+        } else if (u) {
+            expandedUsers.push(u);
+        }
+    }
+    
+    const resolvedUsers = [];
+    for (const u of expandedUsers) {
+        if (typeof u === 'string' && u.trim() !== '') {
+            const empId = await resolveToEmployeeId(u);
+            if (empId) resolvedUsers.push(empId);
+        }
+    }
+
+    const uniqueUsers = [...new Set(resolvedUsers)];
     if (uniqueUsers.length === 0) return;
 
     try {
         const client = await pool.connect();
         try {
             await client.query('BEGIN');
-            for (const user_email of uniqueUsers) {
+            for (const user_employee_id of uniqueUsers) {
                 const res = await client.query(
-                    `INSERT INTO "notification" (user_email, title, body, link) VALUES ($1, $2, $3, $4) RETURNING *`,
-                    [user_email, title, body, link]
+                    `INSERT INTO "notification" (user_employee_id, title, body, link) VALUES ($1, $2, $3, $4) RETURNING *`,
+                    [user_employee_id, title, body, link]
                 );
                 broadcastSSE('new_notification', res.rows[0]);
                 
                 // Web Push Notification
                 const plainBody = (body || '').replace(/<[^>]*>?/gm, '');
-                sendPushNotification(user_email, title, plainBody, link).catch(err => console.error(err));
+                sendPushNotification(user_employee_id, title, plainBody, link).catch(err => console.error(err));
             }
             
             // Append log to parent record if context is provided
@@ -98,20 +164,36 @@ async function triggerNotifications(tableName, oldRecord, newRecord) {
             const usersBase = [newRecord.requester, newRecord.sr_creater, newRecord.sr_owner, newRecord.policy_lead];
             const baseLink = `my_request/${newRecord.request_id}`;
             const context = { tableName: 'request', id: newRecord.request_id, pk: 'request_id' };
-            
-            const notifyTier = async (oldStatus, newStatus, approverEmail, tierName) => {
-                if (oldStatus !== newStatus && newRecord.sr_status !== 'Draft' && approverEmail) {
+            const notifyTier = async (oldStatus, newStatus, approverId, tierName) => {
+                if (oldStatus !== newStatus && newRecord.sr_status !== 'Draft' && approverId) {
                     if (newStatus === 'Pending Approval') {
                         const title = `✍️ Action Required: Pending Approval`;
                         const body = `Please review: ${newRecord.request_type || 'Request'} | ${newRecord.description || ''}`;
-                        await createNotification([approverEmail], title, body, baseLink, context);
+                        await createNotification([approverId], title, body, baseLink, context);
                     }
                 }
             };
 
-            await notifyTier(oldRecord ? oldRecord.tier_1_status : null, newRecord.tier_1_status, newRecord.tier_1_approval, 'Tier 1');
-            await notifyTier(oldRecord ? oldRecord.tier_2_status : null, newRecord.tier_2_status, newRecord.tier_2_approval, 'Tier 2');
-            await notifyTier(oldRecord ? oldRecord.tier_3_status : null, newRecord.tier_3_status, newRecord.tier_3_approval, 'Tier 3');
+            // Fallback logic for ticket, etc. But for request, handle approval flow
+            if (tableName === 'request') {
+              let flow = null;
+              if (newRecord.approval_flow && typeof newRecord.approval_flow === 'string') {
+                try { flow = JSON.parse(newRecord.approval_flow); } catch(e) {}
+              } else {
+                flow = newRecord.approval_flow;
+              }
+              if (flow && flow.steps) {
+                 for (let i = 0; i < flow.steps.length; i++) {
+                   const step = flow.steps[i];
+                   const oldStep = (oldRecord && oldRecord.approval_flow && oldRecord.approval_flow.steps) ? oldRecord.approval_flow.steps[i] : null;
+                   await notifyTier(oldStep ? oldStep.status : null, step.status, step.approver, 'Tier ' + (i+1));
+                 }
+              }
+            } else {
+              await notifyTier(oldRecord ? oldRecord.tier_1_status : null, newRecord.tier_1_status, newRecord.tier_1_approval, 'Tier 1');
+              await notifyTier(oldRecord ? oldRecord.tier_2_status : null, newRecord.tier_2_status, newRecord.tier_2_approval, 'Tier 2');
+              await notifyTier(oldRecord ? oldRecord.tier_3_status : null, newRecord.tier_3_status, newRecord.tier_3_approval, 'Tier 3');
+            }
 
             // Final Approval Status
             const getEnrichedApprovalStatus = (rec) => {
@@ -152,12 +234,12 @@ async function triggerNotifications(tableName, oldRecord, newRecord) {
                 tags = newRecord.tag.split(',').map(t => t.trim()).filter(Boolean);
             }
 
-            let owners = [];
+                        let owners = [];
             let link = '';
             let moduleName = 'Request';
-
             let parentDesc = '';
-            
+            let parentContext = { tableName: 'comment', id: newRecord.comment_id, pk: 'comment_id' };
+
             if (newRecord.request) {
                 const reqRes = await pool.query(`
                     SELECT r.requester, r.sr_creater, r.sr_owner, p.policy_name AS request_type, r.description 
@@ -171,6 +253,7 @@ async function triggerNotifications(tableName, oldRecord, newRecord) {
                 }
                 link = `request/${newRecord.request}`;
                 moduleName = 'Request';
+                parentContext = { tableName: 'request', id: newRecord.request, pk: 'request_id' };
             } else if (newRecord.expense) {
                 const reqRes = await pool.query(`SELECT created_by, type, description FROM "expense" WHERE expense_id = $1`, [newRecord.expense]);
                 if (reqRes.rows.length > 0) {
@@ -179,6 +262,7 @@ async function triggerNotifications(tableName, oldRecord, newRecord) {
                 }
                 link = `expense/${newRecord.expense}`;
                 moduleName = 'Expense';
+                parentContext = { tableName: 'expense', id: newRecord.expense, pk: 'expense_id' };
             } else if (newRecord.contract) {
                 const reqRes = await pool.query(`SELECT created_by, contract_type, description FROM "contract" WHERE contract_id = $1`, [newRecord.contract]);
                 if (reqRes.rows.length > 0) {
@@ -187,6 +271,7 @@ async function triggerNotifications(tableName, oldRecord, newRecord) {
                 }
                 link = `contract/${newRecord.contract}`;
                 moduleName = 'Contract';
+                parentContext = { tableName: 'contract', id: newRecord.contract, pk: 'contract_id' };
             } else if (newRecord.payment) {
                 const reqRes = await pool.query(`SELECT created_by, payment_type, description FROM "payment" WHERE payment_id = $1`, [newRecord.payment]);
                 if (reqRes.rows.length > 0) {
@@ -195,6 +280,7 @@ async function triggerNotifications(tableName, oldRecord, newRecord) {
                 }
                 link = `payment/${newRecord.payment}`;
                 moduleName = 'Payment';
+                parentContext = { tableName: 'payment', id: newRecord.payment, pk: 'payment_id' };
             } else if (newRecord.invoice) {
                 const reqRes = await pool.query(`SELECT created_by, invoice_type, description FROM "invoice" WHERE invoice_id = $1`, [newRecord.invoice]);
                 if (reqRes.rows.length > 0) {
@@ -203,6 +289,7 @@ async function triggerNotifications(tableName, oldRecord, newRecord) {
                 }
                 link = `invoice/${newRecord.invoice}`;
                 moduleName = 'Invoice';
+                parentContext = { tableName: 'invoice', id: newRecord.invoice, pk: 'invoice_id' };
             } else if (newRecord.asset) {
                 const reqRes = await pool.query(`SELECT created_by, asset_type, description FROM "asset" WHERE asset_id = $1`, [newRecord.asset]);
                 if (reqRes.rows.length > 0) {
@@ -211,22 +298,27 @@ async function triggerNotifications(tableName, oldRecord, newRecord) {
                 }
                 link = `asset/${newRecord.asset}`;
                 moduleName = 'Asset';
+                parentContext = { tableName: 'asset', id: newRecord.asset, pk: 'asset_id' };
             }
 
             // Get Full Name of comment author
             let authorName = newRecord.comment_by || 'User';
             if (newRecord.comment_by) {
                 try {
-                    const empRes = await pool.query(`SELECT full_name as fname FROM employee WHERE email = $1`, [newRecord.comment_by]);
+                    const empRes = await pool.query(`SELECT full_name as fname FROM employee WHERE employee_id = $1`, [newRecord.comment_by]);
                     if (empRes.rows.length > 0 && empRes.rows[0].fname) authorName = empRes.rows[0].fname;
                 } catch(e) {}
             }
 
-            const allUsers = [...new Set([...tags, ...owners])].filter(u => u && u.toLowerCase() !== (newRecord.comment_by || '').toLowerCase());
+            const flatOwners = flattenArray(owners);
+            const flatTags = flattenArray(tags);
+            const allUsers = [...new Set([...flatTags, ...flatOwners])]
+                .filter(u => typeof u === 'string' && u.trim() !== '')
+                .filter(u => u.toLowerCase() !== (newRecord.comment_by || '').toLowerCase());
             
             for (const u of allUsers) {
                 let title = `🏷️ Mentioned you in a comment`;
-                if (!tags.includes(u)) {
+                if (!flatTags.includes(u)) {
                     title = `💬 New comment on your ${moduleName}`;
                 }
                 
@@ -234,7 +326,7 @@ async function triggerNotifications(tableName, oldRecord, newRecord) {
                 if (parentDesc) body += `<span style="color:rgba(255,255,255,0.85); font-weight:600; font-size:11px; text-transform:uppercase; letter-spacing:0.5px;">${parentDesc}</span><br>`;
                 body += `<strong>${authorName}</strong> comment: ${newRecord.comment}`;
                 
-                const context = { tableName: 'comment', id: newRecord.comment_id, pk: 'comment_id' };
+                const context = parentContext;
                 await createNotification([u], title, body, link, context);
             }
         }

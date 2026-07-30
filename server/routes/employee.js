@@ -143,12 +143,12 @@ router.get('/', async (req, res) => {
       const totalCount = parseInt(countResult.rows[0].count);
 
       const queryStr = `
-        SELECT e.*, d.department_name, mc.company_shortname,
+        SELECT e.*, e.full_name || ' (' || e.username || ' - ' || e.email || ')' AS display_label, d.department_name, mc.company_shortname,
                m.full_name AS manager_name
         FROM EMPLOYEE e
         LEFT JOIN DEPARTMENT d ON e.department_id = d.department_id
         LEFT JOIN MY_COMPANY mc ON e.company_id = mc.my_company_id
-        LEFT JOIN EMPLOYEE m ON (e.direct_manager = m.employee_id OR e.direct_manager = m.email)
+        LEFT JOIN EMPLOYEE m ON e.direct_manager = m.employee_id
         ${whereString}
         ORDER BY e.full_name
         LIMIT $${paramIndex} OFFSET $${paramIndex + 1}
@@ -212,7 +212,7 @@ router.get('/', async (req, res) => {
     }
 
     const queryStr = `
-      SELECT e.*, d.department_name, mc.company_shortname,
+      SELECT e.*, e.full_name || ' (' || e.username || ' - ' || e.email || ')' AS display_label, d.department_name, mc.company_shortname,
              m.full_name AS manager_name
       FROM EMPLOYEE e
       LEFT JOIN DEPARTMENT d ON e.department_id = d.department_id
@@ -259,7 +259,7 @@ router.get('/:id', async (req, res) => {
   const isSuperAdmin = req.user && req.user.role && req.user.role.toUpperCase() === 'SUPER ADMIN';
   try {
     let query = `
-      SELECT e.*, d.department_name, mc.company_shortname,
+      SELECT e.*, e.full_name || ' (' || e.username || ' - ' || e.email || ')' AS display_label, d.department_name, mc.company_shortname,
              m.full_name AS manager_name
       FROM EMPLOYEE e
       LEFT JOIN DEPARTMENT d ON e.department_id = d.department_id
@@ -281,7 +281,7 @@ router.get('/:id', async (req, res) => {
 // POST create employee
 router.post('/', async (req, res) => {
   const data = { ...req.body };
-  const userEmail = req.user && req.user.email ? req.user.email : 'system';
+  const userEmail = req.user && req.user.employee_id ? req.user.employee_id : 'system';
 
   const validationErrors = validateTableData('employee', data, false);
   if (validationErrors) {
@@ -384,7 +384,7 @@ router.post('/', async (req, res) => {
 // PUT update employee
 router.put('/:id', async (req, res) => {
   const data = { ...req.body };
-  const userEmail = req.user && req.user.email ? req.user.email : 'system';
+  const userEmail = req.user && req.user.employee_id ? req.user.employee_id : 'system';
 
   const validationErrors = validateTableData('employee', data, true);
   if (validationErrors) {
@@ -538,10 +538,10 @@ router.patch('/:id/app-access', async (req, res) => {
        RETURNING employee_id, username, full_name, email, role, app_user_enabled`,
       [
         app_user_enabled,
-        req.user.email || 'system',
+        req.user.employee_id || 'system',
         JSON.stringify([{
           timestamp: new Date().toISOString(),
-          user: req.user.email,
+          user: req.user.employee_id,
           action: `app_user_enabled set to ${app_user_enabled}`
         }]),
         req.params.id

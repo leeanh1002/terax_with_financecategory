@@ -34,6 +34,10 @@ async function loadHomeDashboard() {
     const contentEl = document.getElementById('content');
     if (!contentEl) return;
 
+    if (typeof window.updateGlobalStatusCards === 'function') {
+        window.updateGlobalStatusCards('');
+    }
+
     contentEl.innerHTML = `
         <div class="home-dashboard" id="home-dashboard-root">
             <!-- Stat Cards Row -->

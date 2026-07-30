@@ -120,7 +120,15 @@ const ACTION_LOGIC = {
       const curStep = flow.steps[curLevel - 1];
       if (!curStep || (curStep.status && curStep.status.toLowerCase() !== 'pending approval')) return false;
 
-      const approvers = [null, r.tier_1_approval, r.tier_2_approval, r.tier_3_approval];
+      let approvers = [null];
+      if (r.approval_flow && typeof r.approval_flow === 'string') {
+        try {
+          const fl = JSON.parse(r.approval_flow);
+          if (fl.steps) fl.steps.forEach(s => approvers[s.level] = s.approver);
+        } catch(e) {}
+      } else if (r.approval_flow && r.approval_flow.steps) {
+        r.approval_flow.steps.forEach(s => approvers[s.level] = s.approver);
+      }
       const curApprover = approvers[curLevel];
       return (curApprover && curApprover.toLowerCase() === u.email.toLowerCase()) || (u && u.role && u.role.toUpperCase() === 'SUPER ADMIN');
     }
@@ -138,7 +146,15 @@ const ACTION_LOGIC = {
       const curStep = flow.steps[curLevel - 1];
       if (!curStep || (curStep.status && curStep.status.toLowerCase() !== 'pending approval')) return false;
 
-      const approvers = [null, r.tier_1_approval, r.tier_2_approval, r.tier_3_approval];
+      let approvers = [null];
+      if (r.approval_flow && typeof r.approval_flow === 'string') {
+        try {
+          const fl = JSON.parse(r.approval_flow);
+          if (fl.steps) fl.steps.forEach(s => approvers[s.level] = s.approver);
+        } catch(e) {}
+      } else if (r.approval_flow && r.approval_flow.steps) {
+        r.approval_flow.steps.forEach(s => approvers[s.level] = s.approver);
+      }
       const curApprover = approvers[curLevel];
       return (curApprover && curApprover.toLowerCase() === u.email.toLowerCase()) || (u && u.role && u.role.toUpperCase() === 'SUPER ADMIN');
     }
@@ -452,7 +468,10 @@ router.get('/:tableName/:recordId', async (req, res) => {
               if (flow && flow.current_level) {
                 if (actionId === 'approve_request') {
                   const level = flow.current_level;
-                  const emails = [null, record.tier_1_approval, record.tier_2_approval, record.tier_3_approval];
+                  let emails = [null];
+                  if (flow && flow.steps) {
+                    flow.steps.forEach(s => emails[s.level] = s.approver);
+                  }
                   let checkLevel = level;
                   let approvedCount = 0;
                   while (checkLevel <= flow.total_levels) {
@@ -600,7 +619,7 @@ router.post('/execute', async (req, res) => {
       const tzTimeStr = new Date().toISOString();
       const logEntry = {
         timestamp: tzTimeStr,
-        user: user.email,
+        user: (user.employee_id || user.email),
         action: `changed SR Owner from [${oldOwnerArr.join(', ')}] to [${newOwnerArr.join(', ')}]`,
         old_owner: oldOwnerArr,
         new_owner: newOwnerArr,
@@ -620,7 +639,7 @@ router.post('/execute', async (req, res) => {
         elementArr = elements.split(',').map(s => s.trim().replace(/^\[|\]$/g, '')).filter(Boolean);
       }
       const tzTimeStr = new Date().toISOString();
-      const logEntry = { timestamp: tzTimeStr, user: user.email, action: 'updated Elements' };
+      const logEntry = { timestamp: tzTimeStr, user: (user.employee_id || user.email), action: 'updated Elements' };
       await client.query(`UPDATE request SET elements = $2, log = COALESCE(log, '[]'::jsonb) || $3::jsonb WHERE request_id = $1`, [record_id, elementArr, JSON.stringify([logEntry])]);
     } else if (action_id === 'ACT-REQUEST-03' || action_id === 'ACT-REQUEST-03-RE') {
       const { rating } = req.body.data || {};
@@ -639,7 +658,7 @@ router.post('/execute', async (req, res) => {
         at: new Date().toISOString()
       };
       const tzTimeStr = new Date().toISOString();
-      const logEntry = { timestamp: tzTimeStr, user: user.email, action: `rated request: ${point} stars - ${comment}` };
+      const logEntry = { timestamp: tzTimeStr, user: (user.employee_id || user.email), action: `rated request: ${point} stars - ${comment}` };
       await client.query(
         `UPDATE request 
          SET rating = $2::jsonb, 
@@ -653,7 +672,7 @@ router.post('/execute', async (req, res) => {
       const { process_status } = req.body.data || {};
       if (!process_status) throw new Error("Vui lòng cung cấp Process Status");
       const tzTimeStr = new Date().toISOString();
-      const logEntry = { timestamp: tzTimeStr, user: user.email, action: `updated Process Status to ${process_status}` };
+      const logEntry = { timestamp: tzTimeStr, user: (user.employee_id || user.email), action: `updated Process Status to ${process_status}` };
       await client.query(`UPDATE request SET process_status = $2, log = COALESCE(log, '[]'::jsonb) || $3::jsonb WHERE request_id = $1`, [record_id, process_status, JSON.stringify([logEntry])]);
     } else if (action_id === 'ACT-REQUEST-09') {
       // Submit
@@ -673,13 +692,13 @@ router.post('/execute', async (req, res) => {
         });
         const tzTimeStr = new Date().toISOString();
         if (!flow.audit_log) flow.audit_log = [];
-        logEntry = { timestamp: tzTimeStr, user: user.email, action: 'submitted request' };
+        logEntry = { timestamp: tzTimeStr, user: (user.employee_id || user.email), action: 'submitted request' };
         flow.audit_log.push(logEntry);
       } else {
-        logEntry = { timestamp: new Date().toISOString(), user: user.email, action: 'submitted request' };
+        logEntry = { timestamp: new Date().toISOString(), user: (user.employee_id || user.email), action: 'submitted request' };
       }
       await client.query(
-        `UPDATE request SET sr_status = 'Pending Approval', tier_1_status = 'Pending Approval', tier_2_status = 'Not started yet', tier_3_status = 'Not started yet', sr_submitted_date = CURRENT_TIMESTAMP, approval_flow = $2, log = COALESCE(log, '[]'::jsonb) || $3::jsonb WHERE request_id = $1`,
+        `UPDATE request SET sr_status = 'Pending Approval', sr_submitted_date = CURRENT_TIMESTAMP, approval_flow = $2, log = COALESCE(log, '[]'::jsonb) || $3::jsonb WHERE request_id = $1`,
         [record_id, flow ? JSON.stringify(flow) : record.approval_flow, JSON.stringify([logEntry])]
       );
     } else if (action_id === 'withdraw_request') {
@@ -700,14 +719,14 @@ router.post('/execute', async (req, res) => {
         });
         const tzTimeStr = new Date().toISOString();
         if (!flow.audit_log) flow.audit_log = [];
-        logEntry = { timestamp: tzTimeStr, user: user.email, action: 'withdrew request' };
+        logEntry = { timestamp: tzTimeStr, user: (user.employee_id || user.email), action: 'withdrew request' };
         flow.audit_log.push(logEntry);
       } else {
-        logEntry = { timestamp: new Date().toISOString(), user: user.email, action: 'withdrew request' };
+        logEntry = { timestamp: new Date().toISOString(), user: (user.employee_id || user.email), action: 'withdrew request' };
       }
       await client.query(
         `UPDATE request SET sr_status = 'Draft', process_status = 'Not started yet',
-         tier_1_status = 'Not started yet', tier_2_status = 'Not started yet', tier_3_status = 'Not started yet',
+         
          approval_flow = $2, log = COALESCE(log, '[]'::jsonb) || $3::jsonb WHERE request_id = $1`,
         [record_id, flow ? JSON.stringify(flow) : record.approval_flow, JSON.stringify([logEntry])]
       );
@@ -724,8 +743,10 @@ router.post('/execute', async (req, res) => {
 
       if (action_id === 'approve_request') {
         let level = flow.current_level;
-        let emails = [null, record.tier_1_approval, record.tier_2_approval, record.tier_3_approval];
-        let newT1Status = record.tier_1_status, newT2Status = record.tier_2_status, newT3Status = record.tier_3_status;
+        let emails = [null];
+        if (flow && flow.steps) {
+          flow.steps.forEach(s => emails[s.level] = s.approver);
+        }
         let logUpdates = [];
         let dateUpdates = [];
         console.log(`[APPROVE] record_id=${record_id}, user=${user.email}, level=${level}, emails=${emails.join(',')}`);
@@ -751,13 +772,13 @@ router.post('/execute', async (req, res) => {
             flow.steps[stepIdx].status = 'Approved';
             flow.steps[stepIdx].action_by = user.email;
             flow.steps[stepIdx].action_date = tzTimeStr;
-            const logMsg = JSON.stringify({ timestamp: tzTimeStr, user: user.email, action: `approved Tier ${level}` }, null, 2);
+            const logMsg = JSON.stringify({ timestamp: tzTimeStr, user: (user.employee_id || user.email), action: `approved Tier ${level}` }, null, 2);
             flow.audit_log.push(JSON.parse(logMsg));
 
             logUpdates.push(logMsg);
-            if (level === 1) { newT1Status = 'Approved'; dateUpdates.push(`tier_1_update_date = CURRENT_TIMESTAMP`); }
-            if (level === 2) { newT2Status = 'Approved'; dateUpdates.push(`tier_2_update_date = CURRENT_TIMESTAMP`); }
-            if (level === 3) { newT3Status = 'Approved'; dateUpdates.push(`tier_3_update_date = CURRENT_TIMESTAMP`); }
+            
+            
+            
 
             // If the user approved this level via override (i.e., not the designated approver),
             // we must not cascade to subsequent levels.
@@ -799,8 +820,8 @@ router.post('/execute', async (req, res) => {
 
         console.log(`[APPROVE] Executing final combined UPDATE with newT1Status=${newT1Status}, newT2Status=${newT2Status}, newT3Status=${newT3Status}`);
 
-        let updateClauses = [`tier_1_status = $2`, `tier_2_status = $3`, `tier_3_status = $4`, `approval_flow = $5`, `updated_by = $6`];
-        let values = [record_id, newT1Status, newT2Status, newT3Status, JSON.stringify(flow), user.email];
+        let updateClauses = [`approval_flow = $2`, `updated_by = $3`];
+        let values = [record_id, JSON.stringify(flow), user.employee_id || user.email];
         let valIdx = 7;
 
         if (finalSrStatus) {
@@ -853,18 +874,17 @@ router.post('/execute', async (req, res) => {
         flow.steps[stepIdx].status = 'Rejected';
         flow.steps[stepIdx].action_by = user.email;
         flow.steps[stepIdx].action_date = tzTimeStr;
-        const logMsg = JSON.stringify({ timestamp: tzTimeStr, user: user.email, action: `rejected Tier ${level}` }, null, 2);
+        const logMsg = JSON.stringify({ timestamp: tzTimeStr, user: (user.employee_id || user.email), action: `rejected Tier ${level}` }, null, 2);
         flow.audit_log.push(JSON.parse(logMsg));
 
-        let newT1Status = record.tier_1_status, newT2Status = record.tier_2_status, newT3Status = record.tier_3_status;
         let dateUpdates = [];
-        if (level === 1) { newT1Status = 'Rejected'; dateUpdates.push(`tier_1_update_date = CURRENT_TIMESTAMP`); }
-        if (level === 2) { newT2Status = 'Rejected'; dateUpdates.push(`tier_2_update_date = CURRENT_TIMESTAMP`); }
-        if (level === 3) { newT3Status = 'Rejected'; dateUpdates.push(`tier_3_update_date = CURRENT_TIMESTAMP`); }
+        
+        
+        
 
         let updateClauses = [
-          `tier_1_status = $2`, `tier_2_status = $3`, `tier_3_status = $4`,
-          `approval_flow = $5`, `sr_status = 'Rejected'`, `updated_by = $6`,
+          
+          `approval_flow = $2`, `sr_status = 'Rejected'`, `updated_by = $3`,
           `log = COALESCE(log, '[]'::jsonb) || $7::jsonb`
         ];
         if (dateUpdates.length > 0) {
@@ -873,13 +893,13 @@ router.post('/execute', async (req, res) => {
 
         await client.query(
           `UPDATE request SET ${updateClauses.join(', ')} WHERE request_id = $1`,
-          [record_id, newT1Status, newT2Status, newT3Status, JSON.stringify(flow), user.email, JSON.stringify([JSON.parse(logMsg)])]
+          [record_id, JSON.stringify(flow), user.employee_id || user.email, JSON.stringify([JSON.parse(logMsg)])]
         );
       }
     } else if (action_id === 'ACT-REQUEST-05') {
       // Cancel
       const tzTimeStr = new Date().toISOString();
-      const logEntry = { timestamp: tzTimeStr, user: user.email, action: 'cancelled request' };
+      const logEntry = { timestamp: tzTimeStr, user: (user.employee_id || user.email), action: 'cancelled request' };
       await client.query(
         `UPDATE request SET sr_status = 'Cancelled', process_status = 'Cancelled', sr_close_date = CURRENT_TIMESTAMP, log = COALESCE(log, '[]'::jsonb) || $2::jsonb WHERE request_id = $1`,
         [record_id, JSON.stringify([logEntry])]
@@ -887,7 +907,7 @@ router.post('/execute', async (req, res) => {
     } else if (action_id === 'ACT-REQUEST-06') {
       // Closed — also saves rating if provided via req.body.data
       const tzTimeStr = new Date().toISOString();
-      const logEntry = { timestamp: tzTimeStr, user: user.email, action: 'closed request' };
+      const logEntry = { timestamp: tzTimeStr, user: (user.employee_id || user.email), action: 'closed request' };
       const closedData = req.body.data || {};
       const ratingVal = closedData.rating != null ? closedData.rating : null;
       await client.query(
@@ -899,7 +919,7 @@ router.post('/execute', async (req, res) => {
     } else if (action_id === 'ACT-REQUEST-07') {
       // Complete
       const tzTimeStr = new Date().toISOString();
-      const logEntry = { timestamp: tzTimeStr, user: user.email, action: 'completed request' };
+      const logEntry = { timestamp: tzTimeStr, user: (user.employee_id || user.email), action: 'completed request' };
       await client.query(
         `UPDATE request SET process_status = 'Completed', process_end_date = CURRENT_TIMESTAMP, log = COALESCE(log, '[]'::jsonb) || $2::jsonb WHERE request_id = $1`,
         [record_id, JSON.stringify([logEntry])]
@@ -907,7 +927,7 @@ router.post('/execute', async (req, res) => {
     } else if (action_id === 'ACT-REQUEST-08') {
       // Start
       const tzTimeStr = new Date().toISOString();
-      const logEntry = { timestamp: tzTimeStr, user: user.email, action: 'started processing request' };
+      const logEntry = { timestamp: tzTimeStr, user: (user.employee_id || user.email), action: 'started processing request' };
       await client.query(
         `UPDATE request SET process_status = 'Processing', process_start_date = CURRENT_TIMESTAMP, log = COALESCE(log, '[]'::jsonb) || $2::jsonb WHERE request_id = $1`,
         [record_id, JSON.stringify([logEntry])]
@@ -969,9 +989,6 @@ router.post('/execute', async (req, res) => {
         requester: user.email,
         description: desc,
         sr_status: 'Pending Approval',
-        tier_1_status: 'Pending Approval',
-        tier_2_status: 'Not started yet',
-        tier_3_status: 'Not started yet',
         process_status: 'Not started yet',
         created_by: user.email,
         updated_by: user.email
@@ -979,8 +996,8 @@ router.post('/execute', async (req, res) => {
 
       const tzTimeStr = new Date().toISOString();
       const logEntries = [
-        { timestamp: tzTimeStr, user: user.email, action: 'created request' },
-        { timestamp: tzTimeStr, user: user.email, action: 'submitted request' }
+        { timestamp: tzTimeStr, user: (user.employee_id || user.email), action: 'created request' },
+        { timestamp: tzTimeStr, user: (user.employee_id || user.email), action: 'submitted request' }
       ];
       requestData.log = JSON.stringify(logEntries);
 
@@ -998,8 +1015,8 @@ router.post('/execute', async (req, res) => {
       await client.query(`
         INSERT INTO request (
           request_id, request_type, sr_creater, requester, description, 
-          sr_status, tier_1_status, tier_2_status, tier_3_status, process_status, 
-          sr_submitted_date, sr_created_date, tier_1_approval, tier_2_approval, tier_3_approval, 
+          sr_status, process_status, 
+          sr_submitted_date, sr_created_date,  
           policy_lead, sr_owner, approval_flow, approval_level, log, 
           created_by, updated_by
         ) VALUES (
@@ -1016,13 +1033,7 @@ router.post('/execute', async (req, res) => {
         requestData.requester,
         requestData.description,
         requestData.sr_status,
-        requestData.tier_1_status,
-        requestData.tier_2_status,
-        requestData.tier_3_status,
         requestData.process_status,
-        requestData.tier_1_approval || null,
-        requestData.tier_2_approval || null,
-        requestData.tier_3_approval || null,
         requestData.policy_lead || null,
         requestData.sr_owner || null,
         requestData.approval_flow || null,
@@ -1110,7 +1121,7 @@ router.post('/execute', async (req, res) => {
         at: new Date().toISOString()
       };
       const tzTimeStr = new Date().toISOString();
-      const logEntry = { timestamp: tzTimeStr, user: user.email, action: `rated request: ${point} stars - ${comment}` };
+      const logEntry = { timestamp: tzTimeStr, user: (user.employee_id || user.email), action: `rated request: ${point} stars - ${comment}` };
       await client.query(
         `UPDATE ticket 
          SET rating = $2::jsonb, 
@@ -1122,7 +1133,7 @@ router.post('/execute', async (req, res) => {
       );
     } else if (action_id === 'ACT-TICKET-05') {
       const tzTimeStr = new Date().toISOString();
-      const logEntry = { timestamp: tzTimeStr, user: user.email, action: 'cancelled ticket' };
+      const logEntry = { timestamp: tzTimeStr, user: (user.employee_id || user.email), action: 'cancelled ticket' };
       await client.query(
         `UPDATE ticket SET sr_status = 'Cancelled', process_status = 'Cancelled', sr_close_date = CURRENT_TIMESTAMP, log = COALESCE(log, '[]'::jsonb) || $2::jsonb WHERE ticket_id = $1`,
         [record_id, JSON.stringify([logEntry])]
@@ -1143,10 +1154,10 @@ router.post('/execute', async (req, res) => {
           step.history = [];
         });
         if (!flow.audit_log) flow.audit_log = [];
-        logEntry = { timestamp: tzTimeStr, user: user.email, action: 'withdrew request' };
+        logEntry = { timestamp: tzTimeStr, user: (user.employee_id || user.email), action: 'withdrew request' };
         flow.audit_log.push(logEntry);
       } else {
-        logEntry = { timestamp: new Date().toISOString(), user: user.email, action: 'withdrew request' };
+        logEntry = { timestamp: new Date().toISOString(), user: (user.employee_id || user.email), action: 'withdrew request' };
       }
       await client.query(
         `UPDATE ticket SET process_status = 'Draft', processing_flow = $2, log = COALESCE(log, '[]'::jsonb) || $3::jsonb WHERE ticket_id = $1`,
