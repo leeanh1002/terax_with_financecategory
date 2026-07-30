@@ -411,6 +411,20 @@ function formatDateTime(val) {
  * This checks record-level BUSINESS RULES only (e.g. request status).
  * The RBAC permission gate is handled separately by isActionAllowed().
  */
+function fieldContainsEmail(value, email) {
+  const target = String(email || '').toLowerCase();
+  if (!target) return false;
+
+  if (Array.isArray(value)) {
+    return value.some(v => String(v || '').toLowerCase() === target);
+  }
+
+  return String(value || '')
+    .split(',')
+    .map(v => v.trim().replace(/^\[|\]$/g, '').toLowerCase())
+    .some(v => v === target);
+}
+
 function canUserEditRecord(moduleKey, record) {
   if (!authUser) return false;
   
@@ -451,7 +465,7 @@ function canUserEditRecord(moduleKey, record) {
     if (moduleKey === 'my_task' || moduleKey === 'my_team') {
       const isLeadOrOwner = (
         userEmail === (record.policy_lead || '').toLowerCase() ||
-        userEmail === (record.sr_owner || '').toLowerCase()
+        fieldContainsEmail(record.sr_owner, userEmail)
       );
       return isLeadOrOwner;
     }
@@ -464,7 +478,7 @@ function canUserEditRecord(moduleKey, record) {
     const isAuthorizedUser = (
       userEmail === (creator || '').toLowerCase() ||
       userEmail === (requester || '').toLowerCase() ||
-      userEmail === (record.sr_owner || '').toLowerCase() ||
+      fieldContainsEmail(record.sr_owner, userEmail) ||
       userEmail === (record.policy_lead || '').toLowerCase()
     );
     return isAuthorizedUser;
@@ -3289,6 +3303,7 @@ async function renderTableView(moduleKey, page = 1, skipFetch = false) {
                     <input type="checkbox" id="bulk-select-all" onclick="toggleSelectAllRows('${moduleKey}', this)">
                   </th>
                 ` : ''}
+                ${['my_request', 'my_approval', 'my_task', 'my_team'].includes(moduleKey) ? `<th style="width:36px; text-align:center;"></th>` : ''}
                 ${mod.hasRowActions ? '<th style="width:50px; text-align:center;"></th>' : ''}
                 ${mod.columns.filter(c => !c.hidden && isColumnAllowed(moduleKey, c.key)).map(c => `<th>${t(c.labelKey || ('col.' + c.key), c.label)}</th>`).join('')}
               </tr>
@@ -3339,6 +3354,7 @@ async function renderTableView(moduleKey, page = 1, skipFetch = false) {
                   <input type="checkbox" id="bulk-select-all" onclick="toggleSelectAllRows('${moduleKey}', this)">
                 </th>
               ` : ''}
+              ${['my_request', 'my_approval', 'my_task', 'my_team'].includes(moduleKey) ? `<th style="width:36px; text-align:center;"></th>` : ''}
               ${mod.hasRowActions ? '<th style="width:50px; text-align:center;"></th>' : ''}
               ${mod.columns.filter(c => !c.hidden && isColumnAllowed(moduleKey, c.key)).map(c => `<th>${t('col.' + c.key, c.label)}</th>`).join('')}
             </tr>
@@ -3641,11 +3657,23 @@ function buildSingleRowHTML(moduleKey, row, parentGroupId = '', visibleCols = nu
     </td>
   ` : '';
 
+  // Hamburger quick-action menu for my_request / my_approval / my_task / my_team
+  const isRequestView = ['my_request', 'my_approval', 'my_task', 'my_team'].includes(moduleKey);
+  const menuBtnHTML = isRequestView ? `
+    <td class="request-row-menu-cell" onclick="event.stopPropagation()">
+      <button class="row-action-menu-btn" title="Quick actions"
+        onclick="toggleRowActionMenu('${moduleKey}', '${pkVal}', this, event)">
+        <span class="material-symbols-rounded" style="font-size:18px; pointer-events:none;">menu</span>
+      </button>
+    </td>
+  ` : '';
+
   const clickHash = `${moduleKey}/${pkVal}`;
   const isDeleted = !!row.deleted_at;
   return `
     <tr data-search="${searchTerms.replace(/"/g, '&quot;')}" class="${parentClass} item-row ${statusClass} ${isDeleted ? 'soft-deleted-row' : ''}" data-parent-id="${parentGroupId}" onclick="window.location.hash = '${clickHash}'" style="cursor:pointer">
       ${checkboxHTML}
+      ${menuBtnHTML}
       ${mod.hasRowActions ? `
       <td data-label="" class="row-actions" style="width:70px; text-align:center;" onclick="event.stopPropagation()">
         ${moduleKey === 'request_activity_log' ? `
@@ -3663,6 +3691,208 @@ const debouncedFilterTable = debounce((moduleKey, query) => {
   moduleStates[moduleKey].search = currentSearch;
   applyAllFilters(moduleKey);
 }, 250);
+
+/* ============================================================
+   Row Quick-Action Menu — toggle & populate dropdown
+   ============================================================ */
+window.__rowActionDropdown = null; // tracks the active dropdown element
+
+function closeRowActionDropdown() {
+  if (window.__rowActionDropdown) {
+    window.__rowActionDropdown.remove();
+    window.__rowActionDropdown = null;
+  }
+}
+
+function findRowActionRecord(moduleKey, pkVal) {
+  const mod = MODULES[moduleKey] || {};
+  const pkKey = mod.pk || 'request_id';
+  const sources = [
+    currentData,
+    dashboardData,
+    selectCache[moduleKey],
+    mod.writeTable ? selectCache[mod.writeTable] : null,
+    ['my_request', 'my_approval', 'my_task', 'my_team'].includes(moduleKey) ? selectCache.request : null
+  ].filter(Array.isArray);
+
+  for (const source of sources) {
+    const record = source.find(r => String(r[pkKey] || r.request_id || r.id) === String(pkVal));
+    if (record) return record;
+  }
+
+  if (currentRecord && String(currentRecord[pkKey] || currentRecord.request_id || currentRecord.id) === String(pkVal)) {
+    return currentRecord;
+  }
+
+  return null;
+}
+
+async function ensureRowActionRecord(moduleKey, pkVal) {
+  let record = findRowActionRecord(moduleKey, pkVal);
+  if (!record) {
+    try {
+      record = await apiGet(getRecordEndpoint(moduleKey, pkVal));
+    } catch (e) {
+      console.warn('Unable to preload row action record:', e);
+    }
+  }
+
+  if (record) {
+    currentRecord = record;
+    const mod = MODULES[moduleKey] || {};
+    const pkKey = mod.pk || 'request_id';
+    const upsertRecord = (cacheKey) => {
+      if (!cacheKey) return;
+      if (!selectCache[cacheKey]) selectCache[cacheKey] = [];
+      const idx = selectCache[cacheKey].findIndex(r => String(r[pkKey] || r.request_id || r.id) === String(pkVal));
+      if (idx >= 0) selectCache[cacheKey][idx] = record;
+      else selectCache[cacheKey].push(record);
+    };
+    upsertRecord(moduleKey);
+    if (mod.writeTable) upsertRecord(mod.writeTable);
+    if (['my_request', 'my_approval', 'my_task', 'my_team'].includes(moduleKey)) upsertRecord('request');
+  }
+
+  return record;
+}
+
+window.executeRowAction = async function(actionId, moduleKey, pkVal) {
+  closeRowActionDropdown();
+  await ensureRowActionRecord(moduleKey, pkVal);
+  window.__rowActionContext = { moduleKey, view: currentView };
+  try {
+    return await executeAction(actionId, moduleKey, pkVal);
+  } finally {
+    window.__rowActionContext = null;
+  }
+};
+
+// Close when clicking outside
+document.addEventListener('click', function(e) {
+  if (window.__rowActionDropdown && !window.__rowActionDropdown.contains(e.target)) {
+    closeRowActionDropdown();
+  }
+}, true);
+
+window.toggleRowActionMenu = async function(moduleKey, pkVal, btn, event) {
+  event.stopPropagation();
+
+  // If the same button opened this dropdown, close it (toggle)
+  if (window.__rowActionDropdown && window.__rowActionDropdown.dataset.pk === pkVal) {
+    closeRowActionDropdown();
+    return;
+  }
+
+  // Close any previously opened dropdown
+  closeRowActionDropdown();
+
+  // Create dropdown shell with a loading indicator
+  const dropdown = document.createElement('div');
+  dropdown.className = 'row-action-dropdown';
+  dropdown.dataset.pk = pkVal;
+  dropdown.innerHTML = `
+    <div class="row-action-dropdown-loading">
+      <span class="material-symbols-rounded" style="font-size:14px; animation:spin 0.8s linear infinite;">sync</span>
+      <span>Loading…</span>
+    </div>
+  `;
+  document.body.appendChild(dropdown);
+  window.__rowActionDropdown = dropdown;
+
+  // Position the dropdown below/above the button
+  const btnRect = btn.getBoundingClientRect();
+  const dropW = 180;
+  let left = btnRect.left;
+  let top  = btnRect.bottom + 4;
+  // Flip up if too close to bottom
+  if (top + 200 > window.innerHeight) {
+    top = btnRect.top - 4;
+    dropdown.style.transform = 'translateY(-100%)';
+    dropdown.style.animation = 'none'; // skip animation when flipped
+  }
+  if (left + dropW > window.innerWidth) left = window.innerWidth - dropW - 8;
+  dropdown.style.left = left + 'px';
+  dropdown.style.top  = top  + 'px';
+
+  btn.classList.add('is-loading');
+
+  try {
+    // Resolve the view param (same logic as detail view)
+    const viewParam = moduleKey; // my_request, my_approval, my_task, my_team
+    const resolvedTable = 'request';
+
+    // Determine edit / delete permission
+    const mod  = MODULES[moduleKey];
+    const pkKey = mod ? mod.pk : 'request_id';
+    // Find the record from currentData (fast, no extra fetch)
+    const record = findRowActionRecord(moduleKey, pkVal);
+    const canEdit   = record && !record.deleted_at && canUserEditRecord(moduleKey, record) && isActionAllowed(viewParam, 'edit');
+    const canDelete = record && !record.deleted_at && canUserDeleteRecord(moduleKey, record) && isActionAllowed(viewParam, 'delete');
+
+    // Fetch dynamic workflow actions
+    let dynamicActions = [];
+    try {
+      dynamicActions = await apiGet(`/actions/${resolvedTable}/${pkVal}?view=${viewParam}`);
+    } catch(e) { /* ignore */ }
+
+    // Build dropdown content
+    const allItems = [];
+
+    if (canEdit) {
+      allItems.push(`
+        <button class="row-action-dropdown-item is-edit" onclick="closeRowActionDropdown(); openEditModal('${moduleKey}', '${pkVal}')">
+          <span class="material-symbols-rounded" style="font-size:15px;">edit</span>
+          <span>${(typeof t === 'function') ? t('detail.edit', 'Edit') : 'Edit'}</span>
+        </button>
+      `);
+    }
+
+    if (Array.isArray(dynamicActions)) {
+      dynamicActions.forEach(act => {
+        const actionId = act.action_id || act.id;
+        const label    = (typeof t === 'function') ? t('action.' + actionId, act.label || act.display_name || act.name) : (act.label || act.display_name || act.name);
+        const color    = (act.color || '').toLowerCase();
+        let itemClass  = 'row-action-dropdown-item';
+        if (color.includes('red'))   itemClass += ' is-danger';
+        else if (color.includes('green')) itemClass += ' is-success';
+        else if (actionId === 'withdraw') itemClass += ' is-withdraw';
+
+        const iconHTML = act.icon && act.icon.startsWith('<svg')
+          ? `<span style="width:15px;height:15px;display:inline-flex;">${act.icon}</span>`
+          : `<span class="material-symbols-rounded" style="font-size:15px;">${act.icon || 'play_circle'}</span>`;
+
+        allItems.push(`
+          <button class="${itemClass}" onclick="executeRowAction('${actionId}', '${moduleKey}', '${pkVal}')">
+            ${iconHTML}
+            <span>${label}</span>
+          </button>
+        `);
+      });
+    }
+
+    if (canDelete) {
+      const displayName = record ? (mod && mod.displayName ? mod.displayName(record) : pkVal) : pkVal;
+      allItems.push(`
+        <button class="row-action-dropdown-item is-danger" onclick="closeRowActionDropdown(); confirmDelete('${moduleKey}', '${pkVal}', '${String(displayName).replace(/'/g, "\\'")}')">
+          <span class="material-symbols-rounded" style="font-size:15px;">delete</span>
+          <span>Delete</span>
+        </button>
+      `);
+    }
+
+    if (allItems.length === 0) {
+      dropdown.innerHTML = `<div class="row-action-dropdown-empty">No actions available</div>`;
+    } else {
+      dropdown.innerHTML = allItems.join('');
+    }
+  } catch(err) {
+    dropdown.innerHTML = `<div class="row-action-dropdown-empty" style="color:#EF4444;">Failed to load</div>`;
+  } finally {
+    btn.classList.remove('is-loading');
+  }
+};
+
+window.closeRowActionDropdown = closeRowActionDropdown;
 
 function filterTable(moduleKey, query) {
   debouncedFilterTable(moduleKey, query);
@@ -4969,8 +5199,18 @@ window.executeAction = async function(actionId, moduleKey, pkVal) {
       });
     }
 
-    // Refresh the detail view to reflect updated state
-    await openDetailInternal(moduleKey, pkVal, true);
+    if (window.__rowActionContext && window.__rowActionContext.moduleKey === moduleKey) {
+      if (window.__rowActionContext.view === 'dashboard' && ['my_request', 'my_approval', 'my_task', 'my_team'].includes(moduleKey)) {
+        await loadDashboardView(moduleKey);
+      } else if (window.__rowActionContext.view === 'table') {
+        await refreshTableData(moduleKey, true);
+      } else {
+        await openDetailInternal(moduleKey, pkVal, true);
+      }
+    } else {
+      // Refresh the detail view to reflect updated state
+      await openDetailInternal(moduleKey, pkVal, true);
+    }
   } catch (err) {
     showToast(err.message, 'error');
   }
@@ -10392,6 +10632,7 @@ async function loadDashboardView(viewKey) {
     await Promise.all(promises);
     const res = await dataPromise;
     dashboardData = res.data || [];
+    currentData = dashboardData;
     dashboardFilters = {};
 
     // Pre-compute expensive resolved values once per record (major perf fix)
@@ -10755,7 +10996,8 @@ function buildRequestCards(viewKey, data) {
 
   if (data.length === 0) {
     if (isDashboard) {
-      return `<tr><td colspan="8" style="padding:40px; text-align:center; color:var(--text-muted);"><div class="empty-state"><div class="empty-icon material-symbols-rounded">inbox</div><div class="empty-title">No requests found</div></div></td></tr>`;
+      const emptyColspan = viewKey === 'my_request' ? 8 : 7;
+      return `<tr><td colspan="${emptyColspan}" style="padding:40px; text-align:center; color:var(--text-muted);"><div class="empty-state"><div class="empty-icon material-symbols-rounded">inbox</div><div class="empty-title">No requests found</div></div></td></tr>`;
     }
     return `<div class="empty-state" style="padding:40px;"><div class="empty-icon material-symbols-rounded">inbox</div><div class="empty-title">No requests found</div></div>`;
   }
@@ -10815,6 +11057,11 @@ function buildRequestCards(viewKey, data) {
       const isDeleted = !!r.deleted_at;
       return `
         <tr onclick="window.location.hash='${viewKey}/${requestId}'" class="${isDeleted ? 'soft-deleted-row' : ''}" style="height: 56px; border-bottom: 1px solid #F1F5F9; cursor: pointer; transition: background 0.2s ease;" onmouseover="this.style.background='#F8FAFC'" onmouseout="this.style.background='transparent'">
+          <td class="request-row-menu-cell" onclick="event.stopPropagation();">
+            <button class="row-action-menu-btn" title="Quick actions" onclick="toggleRowActionMenu('${viewKey}', '${requestId}', this, event)">
+              <span class="material-symbols-rounded" style="font-size:18px; pointer-events:none;">menu</span>
+            </button>
+          </td>
           <td style="padding: 12px 16px; font-size: 13px; font-weight: 400; color: #111827; font-family: 'Inter', sans-serif; max-width: 250px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="${escapeHTML(desc)}">
             ${isDeleted ? `<span class="material-symbols-rounded" style="font-size:16px; color:#EF4444; margin-right:6px; vertical-align:middle;" title="Soft Deleted">block</span>` : ''}${escapeHTML(desc)}
           </td>
@@ -10879,7 +11126,9 @@ function applyDashboardFilters(viewKey) {
       const requestId = (r.request_id || '').toLowerCase();
       const policyName = (r.policy_name || '').toLowerCase();
       const requester = (r.requester || '').toLowerCase();
-      const srOwner = (r.sr_owner || '').toLowerCase();
+      const srOwner = Array.isArray(r.sr_owner)
+        ? r.sr_owner.join(',').toLowerCase()
+        : (r.sr_owner || '').toLowerCase();
       const description = (r.description || '').toLowerCase();
       const requesterName = r._cache?.requesterName || '';
       const srOwnerName = r._cache?.srOwnerNameLc || '';
@@ -10942,7 +11191,7 @@ function applyDashboardFilters(viewKey) {
   // Render cards
   if (['my_request', 'my_approval', 'my_task', 'my_team'].includes(viewKey)) {
     const showRatingHeader = !['my_team', 'my_task', 'my_approval'].includes(viewKey);
-    const colspanVal = showRatingHeader ? 7 : 6;
+    const colspanVal = showRatingHeader ? 8 : 7;
     const ratingHeaderHTML = showRatingHeader ? `<th style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: left; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">${typeof t === 'function' ? t('col.rating', 'Rating') : 'Rating'}</th>` : '';
     const dateHeaderLabel = ['my_task', 'my_approval'].includes(viewKey) ? (typeof t === 'function' ? t('col.submit_date', 'Submit Date') : 'Submit Date') : (typeof t === 'function' ? t('col.created_date', 'Created Date') : 'Created Date');
 
@@ -10953,6 +11202,7 @@ function applyDashboardFilters(viewKey) {
         <table class="dv-table-container" style="width: 100%; border-collapse: collapse; background: #ffffff; font-family: 'Inter', sans-serif;">
           <thead>
             <tr style="height: 48px; border-bottom: 1px solid #E5E7EB; background: #F8FAFC;">
+              <th style="width: 44px; padding: 12px 6px; text-align: center; border-bottom: 1px solid #E5E7EB;"></th>
               <th style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: left; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">Description</th>
               <th style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: left; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">Type</th>
               <!-- <th style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: left; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">Requester</th> -->
@@ -12352,5 +12602,3 @@ window.releaseTenantUserSeat = async function(email) {
     showToast(err.message, 'error');
   }
 };
-
-
