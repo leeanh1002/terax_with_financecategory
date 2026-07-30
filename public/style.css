@@ -5376,3 +5376,137 @@ button[onclick*="openEditModal"].btn-custom-action {
   }
 }
 
+/* ============================================================
+   Row Quick-Action Menu (≡ hamburger in my_request / my_approval / my_task / my_team list)
+   ============================================================ */
+
+.row-action-menu-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid #E5E7EB;
+  border-radius: 6px;
+  background: #FFFFFF;
+  color: #6B7280;
+  cursor: pointer;
+  font-size: 18px;
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
+  flex-shrink: 0;
+  padding: 0;
+  line-height: 1;
+}
+
+.row-action-menu-btn:hover {
+  background: #F3F4F6;
+  border-color: #D1D5DB;
+  color: #374151;
+}
+
+.row-action-menu-btn.is-loading {
+  pointer-events: none;
+  opacity: 0.6;
+}
+
+/* Floating dropdown */
+.row-action-dropdown {
+  position: fixed;
+  z-index: 9999;
+  background: #FFFFFF;
+  border: 1px solid #E5E7EB;
+  border-radius: 10px;
+  box-shadow: 0 8px 24px rgba(0,0,0,0.12), 0 2px 8px rgba(0,0,0,0.06);
+  padding: 4px;
+  min-width: 160px;
+  max-width: 220px;
+  animation: rowDropdownIn 0.15s ease;
+  font-family: 'Inter', sans-serif;
+}
+
+@keyframes rowDropdownIn {
+  from { opacity: 0; transform: translateY(-6px) scale(0.97); }
+  to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes spin {
+  from { transform: rotate(0deg); }
+  to   { transform: rotate(360deg); }
+}
+
+.row-action-dropdown-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 10px;
+  border: none;
+  background: transparent;
+  border-radius: 7px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: #374151;
+  cursor: pointer;
+  text-align: left;
+  transition: background 0.1s;
+  font-family: inherit;
+  box-sizing: border-box;
+}
+
+.row-action-dropdown-item:hover {
+  background: #F3F4F6;
+}
+
+.row-action-dropdown-item.is-danger {
+  color: #DC2626;
+}
+.row-action-dropdown-item.is-danger:hover {
+  background: #FEF2F2;
+}
+
+.row-action-dropdown-item.is-success {
+  color: #047857;
+}
+.row-action-dropdown-item.is-success:hover {
+  background: #ECFDF5;
+}
+
+.row-action-dropdown-item.is-edit {
+  color: #2563EB;
+}
+.row-action-dropdown-item.is-edit:hover {
+  background: #EFF6FF;
+}
+
+.row-action-dropdown-item.is-withdraw {
+  color: #6B7280;
+}
+.row-action-dropdown-item.is-withdraw:hover {
+  background: #F9FAFB;
+}
+
+.row-action-dropdown-empty {
+  padding: 10px 12px;
+  font-size: 11.5px;
+  color: #9CA3AF;
+  text-align: center;
+  font-family: inherit;
+}
+
+.row-action-dropdown-loading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  font-size: 12px;
+  color: #6B7280;
+  font-family: inherit;
+}
+
+/* Compact first-column cell for the hamburger button */
+.request-row-menu-cell {
+  width: 36px !important;
+  padding: 4px 6px !important;
+  text-align: center !important;
+  vertical-align: middle !important;
+}
