@@ -1,0 +1,1267 @@
+const express = require('express');
+const router = express.Router();
+const pool = require('../db');
+const { broadcastSSE } = require('../helpers/sseHelper');
+const { triggerNotifications } = require('../helpers/notificationHelper');
+const RequestModel = require('../models/requestModel');
+const ALLOWED_TABLES = [
+  'account', 'action_rules',
+  'asset', 'department',
+  'employee', 'contract',
+  'customize', 'column_permissions',
+  'exception_rules', 'expense',
+  'company', 'invoice',
+  'mtr', 'my_product_and_service',
+  'operation_program', 'my_company',
+  'oppotunity', 'payment',
+  'permission_positions', 'permission_roles',
+  'policy_and_program', 'project',
+  'request', 'comment',
+  'service', 'permission_levels',
+  'contact', 'permission_exceptions',
+  'my_location', 'ticket',
+  'ticket_type', 'ticket_comment',
+  'v_finance', 'finance'
+];
+
+function isValidTable(tableName) {
+  return ALLOWED_TABLES.includes(tableName);
+}
+
+const { Pool } = require('pg');
+const HELPDESK_TABLES = ['ticket', 'ticket_comment', 'ticket_type'];
+let _helpdeskPool = null;
+function getHelpdeskPool() {
+  if (_helpdeskPool) return _helpdeskPool;
+  const mainDbUrl = process.env.DATABASE_URL || '';
+  let helpdeskDbUrl;
+  try {
+    const parsed = new URL(mainDbUrl);
+    parsed.pathname = '/crc_helpdesk_db';
+    helpdeskDbUrl = parsed.toString();
+  } catch (e) {
+    helpdeskDbUrl = mainDbUrl.substring(0, mainDbUrl.lastIndexOf('/')) + '/crc_helpdesk_db';
+  }
+  _helpdeskPool = new Pool({ connectionString: helpdeskDbUrl, max: 10 });
+  return _helpdeskPool;
+}
+function getPoolForTable(tableName) {
+  return HELPDESK_TABLES.includes(tableName) ? getHelpdeskPool() : pool;
+}
+
+// Normalize email helper to handle typos like mps-aisa.com instead of mps-asia.com
+const normalizeEmail = (email) => {
+  if (!email) return '';
+  return email.toLowerCase().trim().replace(/@mps-aisa\.com$/, '@mps-asia.com');
+};
+
+
+// Map of action logic definitions
+// 'when': A function that takes (record, user) and returns true if the business logic allows the action to appear
+const ACTION_LOGIC = {
+  // --- REQUEST ACTIONS ---
+  'change_sr_owner': {
+    label: 'Change SR Owner',
+    color: 'var(--accent)',
+    icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="19" height="19" fill="none" style="vertical-align: middle;"><circle cx="9" cy="6" r="3.5" fill="currentColor"></circle><path d="M2 15a7 7 0 0 1 14 0" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"></path><text x="9" y="21" font-size="6" font-family="-apple-system, BlinkMacSystemFont, \'Segoe UI\', Roboto, sans-serif" font-weight="bold" fill="currentColor" text-anchor="middle" style="stroke:none;">SR</text><path d="M18 3l3 3-7 7h-3v-3l7-7z" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"></path></svg>`,
+    when: (r, u) => {
+      // 1. Status khác Closed, Cancelled
+      const status = (r.sr_status || '').toLowerCase();
+      const isValidStatus = status !== 'closed' && status !== 'cancelled';
+
+      // 2. Người dùng là Policy Lead của yêu cầu hoặc Super Admin
+      const isPolicyLead = r.policy_lead && u && r.policy_lead.toLowerCase() === u.email.toLowerCase();
+      const isSuperAdmin = u && u.role && u.role.toUpperCase() === 'SUPER ADMIN';
+
+      return isValidStatus && (isPolicyLead || isSuperAdmin);
+    }
+  },
+  'ACT-REQUEST-02': { label: 'Elements', color: 'var(--accent)', icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="19" height="19" fill="none" style="vertical-align: middle;"><path d="M12 20h9" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><text x="10" y="14" font-size="8" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-weight="bold" fill="currentColor" style="stroke:none;">E</text></svg>`, when: (r) => (r.sr_status && r.sr_status.toLowerCase() !== 'draft') && ((r.process_status && (r.process_status.toLowerCase() === 'processing' || r.process_status.toLowerCase() === 'completed'))) },
+  'ACT-REQUEST-03': { label: 'Rating', color: 'var(--accent)', icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle;"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>`, when: (r) => (r.process_status && r.process_status.toLowerCase() === 'completed') && (r.rating == null) && (r.sr_status && r.sr_status.toLowerCase() !== 'closed') },
+  'ACT-REQUEST-03-RE': { label: 'Rate again', color: 'var(--accent)', icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle;"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>`, when: (r) => (r.process_status && r.process_status.toLowerCase() === 'completed') && (r.rating != null) && (r.sr_status && r.sr_status.toLowerCase() === 'closed') },
+  'ACT-REQUEST-04': { label: 'Re-update Process Status', color: 'var(--accent)', icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="19" height="19" fill="none" style="vertical-align: middle;"><path d="M12 20h9" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><text x="9" y="12" font-size="6" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-weight="bold" fill="currentColor" style="stroke:none;">PS</text></svg>`, when: (r) => (r.sr_status && r.sr_status.toLowerCase() === 'approved') && (r.process_status && r.process_status.toLowerCase() === 'completed') },
+  'ACT-REQUEST-05': { label: 'Request Cancel', color: 'var(--accent-red)', icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle;"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>`, when: (r) => (r.sr_status && r.sr_status.toLowerCase() === 'approved') && (r.process_status && ['processing', 'not started yet'].includes(r.process_status.toLowerCase())) },
+  'ACT-REQUEST-06': { label: 'Request Closed', color: 'var(--accent-red)', icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle;"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>`, when: (r) => (r.sr_status && r.sr_status.toLowerCase() === 'approved') && (r.process_status && r.process_status.toLowerCase() === 'completed') },
+  'ACT-REQUEST-07': { label: 'Request Complete', color: 'var(--accent-green)', icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle;"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>`, when: (r) => (r.sr_status && r.sr_status.toLowerCase() === 'approved') && (r.process_status && r.process_status.toLowerCase() === 'processing') },
+  'ACT-REQUEST-08': {
+    label: 'Request Start', color: 'var(--accent)', icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle;"><polygon points="5 3 19 12 5 21 5 3"/></svg>`, when: (r) => {
+      // Must be approved and not yet started
+      if (!r.sr_status || r.sr_status.toLowerCase() !== 'approved') return false;
+      return r.process_status && r.process_status.toLowerCase() === 'not started yet';
+    }
+  },
+  'ACT-REQUEST-09': {
+    label: 'Submit',
+    color: 'var(--accent-green)',
+    icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle;"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>`,
+    when: (r) => {
+      return r.sr_status && ['draft', 'rejected'].includes(r.sr_status.toLowerCase());
+    }
+  },
+  'withdraw_request': {
+    label: 'Withdraw', color: 'var(--accent-red)',
+    icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle;"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>`,
+    // Excel: Status khác Draft → hiển thị khi Pending Approval (không thể withdraw khi đã Approved/Closed)
+    when: (r) => r.sr_status && ['pending approval', 'submitted'].includes(r.sr_status.toLowerCase())
+  },
+  'approve_request': {
+    label: 'Approve', color: 'var(--accent-green)',
+    icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle;"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1" ry="1"/><polyline points="9 14 11 16 15 11"/></svg>`,
+    when: (r, u) => {
+      if (!r.sr_status || !['pending approval', 'submitted'].includes(r.sr_status.toLowerCase())) return false;
+      if (!r.approval_flow) return false;
+      let flow = null;
+      try {
+        flow = typeof r.approval_flow === 'string' ? JSON.parse(r.approval_flow) : r.approval_flow;
+      } catch (e) { return false; }
+      if (!flow || !flow.steps) return false;
+      const curLevel = flow.current_level;
+      if (curLevel > flow.total_levels) return false;
+      const curStep = flow.steps[curLevel - 1];
+      if (!curStep || (curStep.status && curStep.status.toLowerCase() !== 'pending approval')) return false;
+
+      let approvers = [null];
+      if (r.approval_flow && typeof r.approval_flow === 'string') {
+        try {
+          const fl = JSON.parse(r.approval_flow);
+          if (fl.steps) fl.steps.forEach(s => approvers[s.level] = s.approver);
+        } catch(e) {}
+      } else if (r.approval_flow && r.approval_flow.steps) {
+        r.approval_flow.steps.forEach(s => approvers[s.level] = s.approver);
+      }
+      const curApprover = approvers[curLevel];
+      return (curApprover && curApprover.toLowerCase() === u.email.toLowerCase()) || (u && u.role && u.role.toUpperCase() === 'SUPER ADMIN');
+    }
+  },
+  'reject_request': {
+    label: 'Reject', color: 'var(--accent-red)',
+    icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle;"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1" ry="1"/><line x1="10" y1="11" x2="14" y2="15"/><line x1="14" y1="11" x2="10" y2="15"/></svg>`,
+    when: (r, u) => {
+      if (!r.sr_status || !['pending approval', 'submitted'].includes(r.sr_status.toLowerCase())) return false;
+      if (!r.approval_flow) return false;
+      let flow = typeof r.approval_flow === 'string' ? JSON.parse(r.approval_flow) : r.approval_flow;
+      if (!flow || !flow.steps) return false;
+      const curLevel = flow.current_level;
+      if (curLevel > flow.total_levels) return false;
+      const curStep = flow.steps[curLevel - 1];
+      if (!curStep || (curStep.status && curStep.status.toLowerCase() !== 'pending approval')) return false;
+
+      let approvers = [null];
+      if (r.approval_flow && typeof r.approval_flow === 'string') {
+        try {
+          const fl = JSON.parse(r.approval_flow);
+          if (fl.steps) fl.steps.forEach(s => approvers[s.level] = s.approver);
+        } catch(e) {}
+      } else if (r.approval_flow && r.approval_flow.steps) {
+        r.approval_flow.steps.forEach(s => approvers[s.level] = s.approver);
+      }
+      const curApprover = approvers[curLevel];
+      return (curApprover && curApprover.toLowerCase() === u.email.toLowerCase()) || (u && u.role && u.role.toUpperCase() === 'SUPER ADMIN');
+    }
+  },
+  'ACT-REQUEST-016': {
+    label: 'View Main Request',
+    color: 'var(--accent)',
+    icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="19" height="19" fill="none" style="vertical-align: middle;"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="12" cy="12" r="3" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><text x="18" y="22" font-size="8" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-weight="bold" fill="currentColor" style="stroke:none;">Main</text></svg>`,
+    when: async (r) => {
+      if (!r.request_id) return false;
+      try {
+        const res = await pool.query(
+          `SELECT request FROM payment WHERE payment_request = $1
+           UNION
+           SELECT request FROM invoice WHERE invoice_request = $1`,
+          [r.request_id]
+        );
+        return res.rows.length > 0;
+      } catch (err) {
+        console.error('Error checking View Main Request condition:', err);
+        return false;
+      }
+    }
+  },
+
+  // --- TICKET / SUPPORT ACTIONS ---
+  'ACT-TICKET-03': {
+    label: 'Rating',
+    color: 'var(--accent)',
+    icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle;"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>`,
+    when: (r) => {
+      const status = (r.process_status || '').toLowerCase();
+      return ['completed', 'cancelled', 'cancel'].includes(status) && (r.rating == null);
+    }
+  },
+  'ACT-TICKET-03-RE': {
+    label: 'Rate again',
+    color: 'var(--accent)',
+    icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle;"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>`,
+    when: (r) => {
+      return (r.rating != null);
+    }
+  },
+  'ACT-TICKET-05': {
+    label: 'Cancel',
+    color: 'var(--accent-red)',
+    icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle;"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>`,
+    when: (r) => r.process_status && ['submitted', 'sending', 'processing', 'pending customer', 'pending engineer'].includes(r.process_status.toLowerCase())
+  },
+  'withdraw_ticket': {
+    label: 'Withdraw',
+    color: 'var(--accent-red)',
+    icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle;"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>`,
+    when: (r) => r.process_status && ['submitted', 'sending'].includes(r.process_status.toLowerCase())
+  },
+
+  // --- PAYMENT ACTIONS ---
+  // Outgoing: Hiện khi status = Draft (chưa Submit for payment)
+  'payment_req_outgoing': {
+    label: 'Submit for payment', color: 'var(--accent)',
+    icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle;"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/><path d="M12 15h4"/></svg>`,
+    when: (r) => (r.payment_type && r.payment_type.toLowerCase() === 'outgoing') &&
+      (r.payment_status && r.payment_status.toLowerCase() === 'draft')
+  },
+  // Paid: Luôn hiện với mọi status (trừ đã Paid), chỉ cho người quản lý account (finance_control)
+  // Visibility được kiểm tra qua action_rules + custom account check bên dưới
+  'payment_paid': {
+    label: 'Paid', color: 'var(--accent-green)',
+    icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle;"><path d="M12 1v22M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/><path d="M16 21l2 2 4-4" stroke="currentColor" stroke-width="3"/></svg>`,
+    when: async (r, u) => {
+      // Không hiện nếu đã Paid
+      if (r.payment_status && r.payment_status.toLowerCase() === 'paid') return false;
+      if (!u) return false;
+
+      // Super Admin luôn thấy
+      if (u.role && u.role.toUpperCase() === 'SUPER ADMIN') return true;
+
+      // Kiểm tra user có trong finance_control hoặc transaction_managed_by của account
+      // thuộc my_company của payment (lọc theo company_entity = my_company)
+      try {
+        const accRes = await pool.query(
+          `SELECT finance_control, transaction_managed_by FROM account WHERE company_entity = $1`,
+          [r.my_company]
+        );
+        const uEmailNormalized = normalizeEmail(u.email);
+        for (const row of accRes.rows) {
+          // Kiểm tra finance_control (comma-separated list of emails)
+          if (row.finance_control) {
+            const controls = row.finance_control.split(',').map(s => normalizeEmail(s.trim()));
+            if (controls.includes(uEmailNormalized)) return true;
+          }
+          // Kiểm tra transaction_managed_by (comma-separated)
+          if (row.transaction_managed_by) {
+            const managers = row.transaction_managed_by.split(',').map(s => normalizeEmail(s.trim()));
+            if (managers.includes(uEmailNormalized)) return true;
+          }
+        }
+      } catch (err) {
+        console.error('Error checking account access for payment_paid:', err);
+      }
+      return false;
+    }
+  },
+  'payment_ready': {
+    label: 'Ready for Payment', color: 'var(--accent)',
+    icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle;"><path d="M20 12V8H6a2 2 0 0 1-2-2c0-1.1.9-2 2-2h12v4"/><path d="M4 6v12a2 2 0 0 0 2 2h14v-4"/><path d="M18 12a2 2 0 0 0-2 2c0 1.1.9 2 2 2h4v-4h-4z"/><circle cx="12" cy="12" r="1"/></svg>`,
+    when: (r) => false // Chạy ngầm tự động, ẩn trên giao diện
+  }
+};
+
+function getBaseTable(tableName) {
+  const VIEW_MAP = {
+    'request': 'request',
+    'support': 'ticket',
+    'my_request': 'request',
+    'my_approval': 'request',
+    'my_task': 'request',
+    'my_team': 'request',
+    'my_payment': 'payment',
+    'my_invoice': 'invoice',
+    'my_asset': 'asset',
+    'my_contract': 'contract',
+    'my_opportunity': 'oppotunity',
+    'my_project': 'project',
+    'employee_active': 'employee'
+  };
+  return VIEW_MAP[tableName] || tableName;
+}
+
+router.get('/:tableName/:recordId', async (req, res) => {
+  let { tableName, recordId } = req.params;
+  tableName = getBaseTable(tableName);
+  if (!isValidTable(tableName)) {
+    return res.status(403).json({ error: `Access denied: table '${tableName}' is invalid or restricted.` });
+  }
+  const user = req.user;
+  if (!user) return res.status(401).json({ error: 'Unauthorized' });
+
+  try {
+    // Determine primary key column based on table name
+    let pkColumn = `${tableName}_id`;
+    if (tableName === 'employee') pkColumn = 'employee_id';
+    if (tableName === 'policy_and_program') pkColumn = 'policy_id';
+    if (['column_permissions', 'exception_rules', 'action_rules'].includes(tableName)) pkColumn = 'id';
+
+    // Fetch the record
+    const queryStr = tableName === 'employee'
+      ? `SELECT * FROM "employee" WHERE employee_id = $1 OR email = $1 OR username = $1`
+      : `SELECT * FROM "${tableName}" WHERE ${pkColumn} = $1`;
+    const recordResult = await getPoolForTable(tableName).query(queryStr, [recordId]);
+    if (recordResult.rows.length === 0) return res.status(404).json({ error: 'Record not found' });
+    const record = recordResult.rows[0];
+
+    // Fetch action rules for this table or view
+    const viewName = req.query.view || tableName;
+    const rulesResult = await getPoolForTable(tableName).query(`SELECT * FROM action_rules`);
+    const allowedTicketActions = ['ACT-TICKET-03', 'ACT-TICKET-03-RE', 'ACT-TICKET-05', 'withdraw_ticket'];
+    const rules = rulesResult.rows.filter(rule => {
+      if (rule.display === false || String(rule.display).toLowerCase() === 'false') return false;
+      // Exclude CRUD permission rules (add_*, edit_*, delete_*) — these control
+      // the toolbar Add/Edit/Delete buttons, NOT custom workflow action buttons.
+      if (/^(add|edit|delete)(_.*)?$/i.test(rule.action_id || '')) return false;
+      if (tableName === 'ticket' && !allowedTicketActions.includes(rule.action_id)) return false;
+      if (!rule.view_name) return true;
+      const views = rule.view_name.split(',').map(v => v.trim().replace(/^\[|\]$/g, '').toLowerCase());
+      return views.includes(viewName.toLowerCase()) || views.includes(tableName.toLowerCase());
+    });
+
+    // --- DOT NOTATION PREFETCH LOGIC ---
+    // Scan all rules to find if we need to prefetch any parent records like [request.sr_owner]
+    const parentRecords = {};
+    for (const rule of rules) {
+      const roles = rule.roles ? rule.roles.split(',').map(s => s.trim()) : [];
+      for (const r of roles) {
+        if (r.startsWith('[') && r.endsWith(']')) {
+          const roleStr = r.slice(1, -1).trim();
+          const parts = roleStr.split('.');
+          if (parts.length === 2) {
+            const refCol = parts[0].toLowerCase(); // e.g., 'request'
+            if (record[refCol] && typeof record[refCol] === 'string' && !parentRecords[refCol]) {
+              // Predict PK as table_id (e.g., request -> request_id)
+              const pk = `${refCol}_id`;
+              try {
+                const pRes = await getPoolForTable(refCol).query(`SELECT * FROM "${refCol}" WHERE "${pk}" = $1`, [record[refCol]]);
+                if (pRes.rows.length > 0) parentRecords[refCol] = pRes.rows[0];
+              } catch (err) {
+                console.log(`Dynamic dot notation fetch failed for ${refCol}:`, err.message);
+                parentRecords[refCol] = null; // Mark as failed to avoid re-querying
+              }
+            }
+          }
+        }
+      }
+    }
+
+    const availableActions = [];
+
+    for (const rule of rules) {
+      const actionId = rule.action_id;
+      let hasAccess = false;
+
+      if (user.role && user.role.toUpperCase() === 'SUPER ADMIN') {
+        hasAccess = true;
+      } else {
+        // 1. Check exceptions (Email)
+        const exceptions = rule.exceptions ? rule.exceptions.split(',').map(s => s.trim()) : [];
+        if (exceptions.includes(user.email)) hasAccess = true;
+      }
+
+      // 2. Check levels
+      const levels = rule.levels ? rule.levels.split(',').map(s => s.trim()) : [];
+      if (!hasAccess && levels.includes(String(user.employee_level))) hasAccess = true;
+
+      // 3. Check positions
+      const positions = rule.positions ? rule.positions.split(',').map(s => s.trim()) : [];
+      if (!hasAccess && positions.includes(user.position)) hasAccess = true;
+
+      // 4. Check roles (Static and Dynamic with Dot Notation)
+      if (!hasAccess) {
+        const roles = rule.roles ? rule.roles.split(',').map(s => s.trim()) : [];
+        for (const r of roles) {
+          if (!r) continue;
+          if (r.startsWith('[') && r.endsWith(']')) {
+            const roleStr = r.slice(1, -1).trim();
+            const parts = roleStr.split('.');
+
+            if (parts.length === 2) {
+              // DOT NOTATION: [request.sr_owner]
+              const refCol = parts[0].toLowerCase();
+              let targetField = parts[1].toLowerCase().replace(/\s+/g, '_');
+              if (targetField.endsWith('_approver')) targetField = targetField.replace('_approver', '_approval');
+
+              const pRec = parentRecords[refCol];
+              if (pRec && pRec[targetField]) {
+                // Handle TEXT[] fields like sr_owner
+                const fieldVal = pRec[targetField];
+                const valArr = Array.isArray(fieldVal) ? fieldVal.map(s => s.toLowerCase()) : [fieldVal.toLowerCase()];
+                if (valArr.includes(user.email.toLowerCase())) {
+                  hasAccess = true;
+                  break;
+                }
+              }
+            } else {
+              // NORMAL DYNAMIC ROLE: [sr_owner]
+              let targetField = roleStr.toLowerCase().replace(/\s+/g, '_');
+              if (targetField.endsWith('_approver')) targetField = targetField.replace('_approver', '_approval');
+
+              if (record[targetField]) {
+                // Handle TEXT[] fields like sr_owner
+                const fieldVal = record[targetField];
+                const valArr = Array.isArray(fieldVal) ? fieldVal.map(s => s.toLowerCase()) : [fieldVal.toLowerCase()];
+                if (valArr.includes(user.email.toLowerCase())) {
+                  hasAccess = true;
+                  break;
+                }
+              }
+            }
+          } else {
+            // Static role
+            if (r.toLowerCase().trim() === String(user.role).toLowerCase().trim()) {
+              hasAccess = true;
+              break;
+            }
+          }
+        }
+      }
+
+      // --- CUSTOM ACCOUNT FINANCE_CONTROL CHECK FOR PAYMENT PAID ---
+      // payment_paid hiện với mọi status (trừ Paid), chỉ cho người quản lý account
+      if (!hasAccess && tableName === 'payment' && actionId === 'payment_paid') {
+        try {
+          const accRes = await pool.query(
+            `SELECT finance_control, transaction_managed_by FROM account WHERE company_entity = $1`,
+            [record.my_company]
+          );
+          const uEmailNormalized = normalizeEmail(user.email);
+          for (const row of accRes.rows) {
+            if (row.finance_control) {
+              const controls = row.finance_control.split(',').map(s => normalizeEmail(s.trim()));
+              if (controls.includes(uEmailNormalized)) {
+                hasAccess = true;
+                break;
+              }
+            }
+            if (row.transaction_managed_by) {
+              const managers = row.transaction_managed_by.split(',').map(s => normalizeEmail(s.trim()));
+              if (managers.includes(uEmailNormalized)) {
+                hasAccess = true;
+                break;
+              }
+            }
+          }
+        } catch (err) {
+          console.error('Error checking account finance_control access for payment_paid:', err);
+        }
+      }
+
+      // If user has access based on action_rules, check business logic (When the action to be appeared)
+      if (hasAccess) {
+        const logic = ACTION_LOGIC[actionId];
+        // If logic is defined, evaluate it. If not defined, default to showing it for now (or false if we want strict mode).
+        const meetsCondition = logic ? await logic.when(record, user) : true;
+
+        if (meetsCondition) {
+          let label = (rule.display_name && rule.display_name.trim() !== '') ? rule.display_name.trim() : (logic ? logic.label : actionId);
+
+          // Append Tier dynamically if the action is approve_request or reject_request
+          if (actionId === 'approve_request' || actionId === 'reject_request') {
+            try {
+              const flow = typeof record.approval_flow === 'string' ? JSON.parse(record.approval_flow) : record.approval_flow;
+              if (flow && flow.current_level) {
+                if (actionId === 'approve_request') {
+                  const level = flow.current_level;
+                  let emails = [null];
+                  if (flow && flow.steps) {
+                    flow.steps.forEach(s => emails[s.level] = s.approver);
+                  }
+                  let checkLevel = level;
+                  let approvedCount = 0;
+                  while (checkLevel <= flow.total_levels) {
+                    const approverEmailForThisLevel = emails[checkLevel]?.toLowerCase();
+                    const isApprover = approverEmailForThisLevel === user.email.toLowerCase();
+                    const isSuperAdmin = user.role && user.role.toUpperCase() === 'SUPER ADMIN';
+                    if (isApprover || (isSuperAdmin && checkLevel === level)) {
+                      approvedCount++;
+                      if (!isApprover) {
+                        break;
+                      }
+                      checkLevel++;
+                    } else {
+                      break;
+                    }
+                  }
+                  if (approvedCount > 1) {
+                    label = (rule.display_name && rule.display_name.trim() !== '') ? rule.display_name.trim() : 'Approve';
+                  } else {
+                    label = `${label} (Tier ${level})`;
+                  }
+                } else {
+                  label = `${label} (Tier ${flow.current_level})`;
+                }
+              }
+            } catch (e) {
+              console.warn('Error parsing approval_flow for dynamic label:', e);
+            }
+          }
+
+          availableActions.push({
+            action_id: actionId,
+            label: label,
+            description: (rule.description && rule.description.trim() !== '') ? rule.description.trim() : '',
+            color: logic ? logic.color : 'var(--accent)',
+            icon: logic ? logic.icon : null
+          });
+        }
+      }
+    }
+
+    res.json(availableActions);
+  } catch (err) {
+    console.error('Error fetching actions:', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+router.post('/execute', async (req, res) => {
+  console.log('--- EXECUTE ACTION CALLED ---');
+  console.log('Body:', req.body);
+  let { action_id, table_name, record_id } = req.body;
+  table_name = getBaseTable(table_name);
+  if (!isValidTable(table_name)) {
+    return res.status(403).json({ error: `Access denied: table '${table_name}' is invalid or restricted.` });
+  }
+  const user = req.user;
+  if (!user) return res.status(401).json({ error: 'Unauthorized' });
+
+  // Add robust transaction logic
+  const client = await getPoolForTable(table_name).connect();
+  try {
+    await client.query('BEGIN');
+
+    // Determine primary key column
+    let pkColumn = `${table_name}_id`;
+    if (table_name === 'employee') pkColumn = 'employee_id';
+    if (table_name === 'policy_and_program') pkColumn = 'policy_id';
+    if (['column_permissions', 'exception_rules', 'action_rules'].includes(table_name)) pkColumn = 'id';
+
+    // Verify record exists
+    const queryStr = table_name === 'employee'
+      ? `SELECT * FROM "employee" WHERE employee_id = $1 OR email = $1 OR username = $1`
+      : `SELECT * FROM "${table_name}" WHERE ${pkColumn} = $1`;
+    const recordRes = await client.query(queryStr, [record_id]);
+    if (recordRes.rows.length === 0) throw new Error('Record not found');
+    const record = recordRes.rows[0];
+
+    // ✅ SECURITY: Only allow rating, cancel, and withdraw actions for tickets in App Dev client portal
+    const allowedTicketActions = ['ACT-TICKET-03', 'ACT-TICKET-03-RE', 'ACT-TICKET-05', 'withdraw_ticket'];
+    if (table_name === 'ticket' && !allowedTicketActions.includes(action_id)) {
+      throw new Error("Bạn không có quyền thực hiện hành động này tại trang khách hàng.");
+    }
+
+    // ✅ SECURITY: Re-verify action permission server-side.
+    // Do NOT trust that frontend called GET first. An attacker can call POST directly.
+    const actionIsSystemInternal = ['payment_ready'].includes(action_id);
+    if (!actionIsSystemInternal) {
+      const rulesResult = await client.query('SELECT * FROM action_rules WHERE action_id = $1', [action_id]);
+      const rules = rulesResult.rows.filter(rule =>
+        rule.display !== false && String(rule.display).toLowerCase() !== 'false'
+      );
+
+      if (rules.length > 0) { // If a rule exists, enforce it
+        let hasAccess = false;
+
+        if (user.role && user.role.toUpperCase() === 'SUPER ADMIN') {
+          hasAccess = true;
+        } else {
+          for (const rule of rules) {
+            const exceptions = rule.exceptions ? rule.exceptions.split(',').map(s => s.trim()) : [];
+            const levels = rule.levels ? rule.levels.split(',').map(s => s.trim()) : [];
+            const positions = rule.positions ? rule.positions.split(',').map(s => s.trim()) : [];
+            const roles = rule.roles ? rule.roles.split(',').map(s => s.trim()) : [];
+
+            if (exceptions.includes(user.email)) { hasAccess = true; break; }
+            if (roles.some(r => r.toLowerCase() === (user.role || '').toLowerCase())) { hasAccess = true; break; }
+            if (levels.includes(String(user.employee_level))) { hasAccess = true; break; }
+            if (positions.includes(user.position)) { hasAccess = true; break; }
+
+            // Dynamic role check: [sr_owner], [policy_lead], [tier_1_approval], etc.
+            for (const r of roles) {
+              if (r.startsWith('[') && r.endsWith(']')) {
+                const fieldName = r.slice(1, -1).trim().toLowerCase().replace(/\s+/g, '_')
+                  .replace(/_approver$/, '_approval');
+                if (record[fieldName]) {
+                  // Handle TEXT[] (e.g. sr_owner)
+                  const fieldVal = record[fieldName];
+                  const valArr = Array.isArray(fieldVal) ? fieldVal.map(s => s.toLowerCase()) : [fieldVal.toLowerCase()];
+                  if (valArr.includes(user.email.toLowerCase())) {
+                    hasAccess = true;
+                    break;
+                  }
+                }
+              }
+            }
+            if (hasAccess) break;
+          }
+        }
+
+        if (!hasAccess) {
+          await client.query('ROLLBACK');
+          return res.status(403).json({ error: 'Bạn không có quyền thực hiện hành động này.' });
+        }
+      }
+    }
+
+    // Execute logic based on action_id
+    if (action_id === 'ACT-REQUEST-01' || action_id === 'change_sr_owner') {
+      const { sr_owner } = req.body.data || {};
+      if (!sr_owner) throw new Error("Vui lòng cung cấp SR Owner mới");
+      // sr_owner from frontend is an array of emails
+      const newOwnerArr = Array.isArray(sr_owner) ? sr_owner : [sr_owner];
+      const oldOwnerArr = Array.isArray(record.sr_owner) ? record.sr_owner : (record.sr_owner ? [record.sr_owner] : []);
+      const tzTimeStr = new Date().toISOString();
+      const logEntry = {
+        timestamp: tzTimeStr,
+        user: (user.employee_id || user.email),
+        action: `changed SR Owner from [${oldOwnerArr.join(', ')}] to [${newOwnerArr.join(', ')}]`,
+        old_owner: oldOwnerArr,
+        new_owner: newOwnerArr,
+        changes: { sr_owner: { old: oldOwnerArr, new: newOwnerArr } }
+      };
+      await client.query(
+        `UPDATE request SET sr_owner = $2, log = COALESCE(log, '[]'::jsonb) || $3::jsonb WHERE request_id = $1`,
+        [record_id, newOwnerArr, JSON.stringify([logEntry])]
+      );
+    } else if (action_id === 'ACT-REQUEST-02') {
+      const { elements } = req.body.data || {};
+      if (!elements) throw new Error("Vui lòng cung cấp thành phần mới");
+      let elementArr = [];
+      if (Array.isArray(elements)) {
+        elementArr = elements;
+      } else if (typeof elements === 'string') {
+        elementArr = elements.split(',').map(s => s.trim().replace(/^\[|\]$/g, '')).filter(Boolean);
+      }
+      const tzTimeStr = new Date().toISOString();
+      const logEntry = { timestamp: tzTimeStr, user: (user.employee_id || user.email), action: 'updated Elements' };
+      await client.query(`UPDATE request SET elements = $2, log = COALESCE(log, '[]'::jsonb) || $3::jsonb WHERE request_id = $1`, [record_id, elementArr, JSON.stringify([logEntry])]);
+    } else if (action_id === 'ACT-REQUEST-03' || action_id === 'ACT-REQUEST-03-RE') {
+      const { rating } = req.body.data || {};
+      if (!rating || typeof rating !== 'object' || !rating.point) {
+        throw new Error("Vui lòng cung cấp đầy đủ thông tin Rating (điểm)");
+      }
+      const point = Number(rating.point);
+      const comment = rating.comment || '';
+      if (point < 3 && !comment.trim()) {
+        throw new Error("Vui lòng nhập lý do đánh giá thấp");
+      }
+      const ratingObj = {
+        point,
+        comment,
+        by: user.email,
+        at: new Date().toISOString()
+      };
+      const tzTimeStr = new Date().toISOString();
+      const logEntry = { timestamp: tzTimeStr, user: (user.employee_id || user.email), action: `rated request: ${point} stars - ${comment}` };
+      await client.query(
+        `UPDATE request 
+         SET rating = $2::jsonb, 
+             sr_status = 'Closed', 
+             sr_close_date = CURRENT_TIMESTAMP, 
+             log = COALESCE(log, '[]'::jsonb) || $3::jsonb 
+         WHERE request_id = $1`,
+        [record_id, JSON.stringify(ratingObj), JSON.stringify([logEntry])]
+      );
+    } else if (action_id === 'ACT-REQUEST-04') {
+      const { process_status } = req.body.data || {};
+      if (!process_status) throw new Error("Vui lòng cung cấp Process Status");
+      const tzTimeStr = new Date().toISOString();
+      const logEntry = { timestamp: tzTimeStr, user: (user.employee_id || user.email), action: `updated Process Status to ${process_status}` };
+      await client.query(`UPDATE request SET process_status = $2, log = COALESCE(log, '[]'::jsonb) || $3::jsonb WHERE request_id = $1`, [record_id, process_status, JSON.stringify([logEntry])]);
+    } else if (action_id === 'ACT-REQUEST-09') {
+      // Submit
+      let flow = null;
+      try {
+        flow = typeof record.approval_flow === 'string' ? JSON.parse(record.approval_flow) : record.approval_flow;
+      } catch (e) {
+        console.warn('Error parsing approval_flow:', e);
+      }
+      let logEntry = null;
+      if (flow && flow.steps && flow.steps.length > 0) {
+        flow.current_level = 1;
+        flow.steps.forEach((step, idx) => {
+          step.status = idx === 0 ? 'Pending Approval' : 'Not started yet';
+          step.action_by = null;
+          step.action_date = null;
+        });
+        const tzTimeStr = new Date().toISOString();
+        if (!flow.audit_log) flow.audit_log = [];
+        logEntry = { timestamp: tzTimeStr, user: (user.employee_id || user.email), action: 'submitted request' };
+        flow.audit_log.push(logEntry);
+      } else {
+        logEntry = { timestamp: new Date().toISOString(), user: (user.employee_id || user.email), action: 'submitted request' };
+      }
+      await client.query(
+        `UPDATE request SET sr_status = 'Pending Approval', sr_submitted_date = CURRENT_TIMESTAMP, approval_flow = $2, log = COALESCE(log, '[]'::jsonb) || $3::jsonb WHERE request_id = $1`,
+        [record_id, flow ? JSON.stringify(flow) : record.approval_flow, JSON.stringify([logEntry])]
+      );
+    } else if (action_id === 'withdraw_request') {
+      // Withdraw
+      let flow = null;
+      try {
+        flow = typeof record.approval_flow === 'string' ? JSON.parse(record.approval_flow) : record.approval_flow;
+      } catch (e) {
+        console.warn('Error parsing approval_flow:', e);
+      }
+      let logEntry = null;
+      if (flow && flow.steps && flow.steps.length > 0) {
+        flow.current_level = 1;
+        flow.steps.forEach(step => {
+          step.status = 'Not started yet';
+          step.action_by = null;
+          step.action_date = null;
+        });
+        const tzTimeStr = new Date().toISOString();
+        if (!flow.audit_log) flow.audit_log = [];
+        logEntry = { timestamp: tzTimeStr, user: (user.employee_id || user.email), action: 'withdrew request' };
+        flow.audit_log.push(logEntry);
+      } else {
+        logEntry = { timestamp: new Date().toISOString(), user: (user.employee_id || user.email), action: 'withdrew request' };
+      }
+      await client.query(
+        `UPDATE request SET sr_status = 'Draft', process_status = 'Not started yet',
+         
+         approval_flow = $2, log = COALESCE(log, '[]'::jsonb) || $3::jsonb WHERE request_id = $1`,
+        [record_id, flow ? JSON.stringify(flow) : record.approval_flow, JSON.stringify([logEntry])]
+      );
+    } else if (action_id === 'approve_request' || action_id === 'reject_request') {
+      let flow = null;
+      try {
+        flow = typeof record.approval_flow === 'string' ? JSON.parse(record.approval_flow) : record.approval_flow;
+      } catch (e) {
+        throw new Error("Approval Flow data is missing or invalid");
+      }
+      if (!flow) throw new Error("Approval Flow data is missing");
+      const level = flow.current_level;
+      const stepIdx = level - 1;
+
+      if (action_id === 'approve_request') {
+        let level = flow.current_level;
+        let emails = [null];
+        if (flow && flow.steps) {
+          flow.steps.forEach(s => emails[s.level] = s.approver);
+        }
+        let logUpdates = [];
+        let dateUpdates = [];
+        console.log(`[APPROVE] record_id=${record_id}, user=${user.email}, level=${level}, emails=${emails.join(',')}`);
+
+        const currentApproverEmail = emails[level]?.toLowerCase();
+        const isCurrentApprover = currentApproverEmail === user.email.toLowerCase();
+        const isSuperAdminUser = user.role && user.role.toUpperCase() === 'SUPER ADMIN';
+        if (!isCurrentApprover && !isSuperAdminUser) {
+          throw new Error(`You are not authorized to approve Tier ${level}`);
+        }
+
+        while (level <= flow.total_levels) {
+          const stepIdx = level - 1;
+          const approverEmailForThisLevel = emails[level]?.toLowerCase();
+          const isApprover = approverEmailForThisLevel === user.email.toLowerCase();
+          const isSuperAdmin = user.role && user.role.toUpperCase() === 'SUPER ADMIN';
+
+          console.log(`[APPROVE] Loop iteration for level ${level}. isApprover=${isApprover}, isSuperAdmin=${isSuperAdmin}, flow.current_level=${flow.current_level}`);
+
+          if (isApprover || (isSuperAdmin && level === flow.current_level)) {
+            const tzTimeStr = new Date().toISOString();
+
+            flow.steps[stepIdx].status = 'Approved';
+            flow.steps[stepIdx].action_by = user.email;
+            flow.steps[stepIdx].action_date = tzTimeStr;
+            const logMsg = JSON.stringify({ timestamp: tzTimeStr, user: (user.employee_id || user.email), action: `approved Tier ${level}` }, null, 2);
+            flow.audit_log.push(JSON.parse(logMsg));
+
+            logUpdates.push(logMsg);
+            
+            
+            
+
+            // If the user approved this level via override (i.e., not the designated approver),
+            // we must not cascade to subsequent levels.
+            if (!isApprover) {
+              level++;
+              break;
+            }
+            level++;
+          } else {
+            break;
+          }
+        }
+
+        flow.current_level = level;
+
+        console.log(`[APPROVE] Finished loop. new level=${level}, total=${flow.total_levels}`);
+        let finalSrStatus = null;
+        let finalProcessStatus = null;
+        if (level <= flow.total_levels) {
+          flow.steps[level - 1].status = 'Pending Approval';
+          if (level === 2) newT2Status = 'Pending Approval';
+          if (level === 3) newT3Status = 'Pending Approval';
+        } else {
+          // Final Approval
+          console.log(`[APPROVE] Final approval reached.`);
+          finalSrStatus = 'Approved';
+          finalProcessStatus = 'Not started yet';
+        }
+
+        // Safety fallback: if all steps in the flow are Approved, always set sr_status to Approved
+        if (!finalSrStatus) {
+          const allStepsApproved = flow.steps.length > 0 && flow.steps.every(s => s.status && s.status.toLowerCase() === 'approved');
+          if (allStepsApproved) {
+            console.log(`[APPROVE] Safety fallback: all steps approved, setting sr_status = Approved.`);
+            finalSrStatus = 'Approved';
+            finalProcessStatus = finalProcessStatus || 'Not started yet';
+          }
+        }
+
+        console.log(`[APPROVE] Executing final combined UPDATE with newT1Status=${newT1Status}, newT2Status=${newT2Status}, newT3Status=${newT3Status}`);
+
+        let updateClauses = [`approval_flow = $2`, `updated_by = $3`];
+        let values = [record_id, JSON.stringify(flow), user.employee_id || user.email];
+        let valIdx = 7;
+
+        if (finalSrStatus) {
+          updateClauses.push(`sr_status = $${valIdx++}`, `process_status = $${valIdx++}`);
+          values.push(finalSrStatus, finalProcessStatus);
+
+          // Automation: Update linked payment or invoice status when request is approved
+          const requestType = record.request_type;
+          if (requestType === '5') {
+            try {
+              await client.query(
+                `UPDATE "payment" SET payment_status = 'Ready for payment', updated_by = $2 WHERE payment_request = $1`,
+                [record.request_id, user.email]
+              );
+              console.log(`[Automation] Updated payment for request ${record.request_id} to Ready for payment`);
+            } catch (e) {
+              console.error('[Automation Error] Payment update failed:', e);
+            }
+          } else if (requestType === '12') {
+            try {
+              await client.query(
+                `UPDATE "invoice" SET invoice_status = 'Ready to issue', updated_by = $2 WHERE invoice_request = $1`,
+                [record.request_id, user.email]
+              );
+              console.log(`[Automation] Updated invoice for request ${record.request_id} to Ready to issue`);
+            } catch (e) {
+              console.error('[Automation Error] Invoice update failed:', e);
+            }
+          }
+        }
+
+        if (dateUpdates.length > 0) {
+          updateClauses.push(...dateUpdates);
+        }
+
+        if (logUpdates.length > 0) {
+          const parsedLogEntries = logUpdates.map(msg => JSON.parse(msg));
+          updateClauses.push(`log = COALESCE(log, '[]'::jsonb) || $${valIdx++}::jsonb`);
+          values.push(JSON.stringify(parsedLogEntries));
+        }
+
+        await client.query(`UPDATE request SET ${updateClauses.join(', ')} WHERE request_id = $1`, values);
+
+      } else { // Reject
+        const level = flow.current_level;
+        const stepIdx = level - 1;
+
+        const tzTimeStr = new Date().toISOString();
+
+        flow.steps[stepIdx].status = 'Rejected';
+        flow.steps[stepIdx].action_by = user.email;
+        flow.steps[stepIdx].action_date = tzTimeStr;
+        const logMsg = JSON.stringify({ timestamp: tzTimeStr, user: (user.employee_id || user.email), action: `rejected Tier ${level}` }, null, 2);
+        flow.audit_log.push(JSON.parse(logMsg));
+
+        let dateUpdates = [];
+        
+        
+        
+
+        let updateClauses = [
+          
+          `approval_flow = $2`, `sr_status = 'Rejected'`, `updated_by = $3`,
+          `log = COALESCE(log, '[]'::jsonb) || $7::jsonb`
+        ];
+        if (dateUpdates.length > 0) {
+          updateClauses.push(...dateUpdates);
+        }
+
+        await client.query(
+          `UPDATE request SET ${updateClauses.join(', ')} WHERE request_id = $1`,
+          [record_id, JSON.stringify(flow), user.employee_id || user.email, JSON.stringify([JSON.parse(logMsg)])]
+        );
+      }
+    } else if (action_id === 'ACT-REQUEST-05') {
+      // Cancel
+      const tzTimeStr = new Date().toISOString();
+      const logEntry = { timestamp: tzTimeStr, user: (user.employee_id || user.email), action: 'cancelled request' };
+      await client.query(
+        `UPDATE request SET sr_status = 'Cancelled', process_status = 'Cancelled', sr_close_date = CURRENT_TIMESTAMP, log = COALESCE(log, '[]'::jsonb) || $2::jsonb WHERE request_id = $1`,
+        [record_id, JSON.stringify([logEntry])]
+      );
+    } else if (action_id === 'ACT-REQUEST-06') {
+      // Closed — also saves rating if provided via req.body.data
+      const tzTimeStr = new Date().toISOString();
+      const logEntry = { timestamp: tzTimeStr, user: (user.employee_id || user.email), action: 'closed request' };
+      const closedData = req.body.data || {};
+      const ratingVal = closedData.rating != null ? closedData.rating : null;
+      await client.query(
+        `UPDATE request SET sr_status = 'Closed', sr_close_date = CURRENT_TIMESTAMP,
+         rating = COALESCE($3, rating),
+         log = COALESCE(log, '[]'::jsonb) || $2::jsonb WHERE request_id = $1`,
+        [record_id, JSON.stringify([logEntry]), ratingVal]
+      );
+    } else if (action_id === 'ACT-REQUEST-07') {
+      // Complete
+      const tzTimeStr = new Date().toISOString();
+      const logEntry = { timestamp: tzTimeStr, user: (user.employee_id || user.email), action: 'completed request' };
+      await client.query(
+        `UPDATE request SET process_status = 'Completed', process_end_date = CURRENT_TIMESTAMP, log = COALESCE(log, '[]'::jsonb) || $2::jsonb WHERE request_id = $1`,
+        [record_id, JSON.stringify([logEntry])]
+      );
+    } else if (action_id === 'ACT-REQUEST-08') {
+      // Start
+      const tzTimeStr = new Date().toISOString();
+      const logEntry = { timestamp: tzTimeStr, user: (user.employee_id || user.email), action: 'started processing request' };
+      await client.query(
+        `UPDATE request SET process_status = 'Processing', process_start_date = CURRENT_TIMESTAMP, log = COALESCE(log, '[]'::jsonb) || $2::jsonb WHERE request_id = $1`,
+        [record_id, JSON.stringify([logEntry])]
+      );
+
+      // AUTOMATION: If this request is a Payment Request (type '5') and it is started,
+      // update the corresponding payment's status to 'Ready for payment'
+      if (record.request_type === '5') {
+        try {
+          await client.query(
+            `UPDATE "payment" SET payment_status = 'Ready for payment', updated_by = $2 WHERE payment_request = $1`,
+            [record_id, user.email]
+          );
+          console.log(`[Automation] Started request ${record_id}: updated linked payment to Ready for payment`);
+        } catch (e) {
+          console.error('[Automation Error] Payment ready update failed:', e);
+        }
+      }
+
+    } else if (action_id === 'payment_req_outgoing') {
+      // Outgoing: Submit for payment → tạo request mới, update status = 'Submitted for payment'
+      const newPaymentStatus = 'Submitted for payment';
+      const newRequestType = '5'; // Payment Request type ID
+
+      // Count existing child requests (how many payments for this request have payment_request)
+      const countRes = await client.query(`
+        SELECT COUNT(*) as cnt 
+        FROM payment 
+        WHERE request = $1 AND payment_request IS NOT NULL AND payment_request != ''
+      `, [record.request]);
+
+      const childCount = parseInt(countRes.rows[0].cnt, 10);
+      const newPaymentReqId = `${record.request}-${childCount + 1}`;
+
+      // Update payment status và payment_request ID
+      await client.query(`
+        UPDATE payment 
+        SET payment_status = $1, payment_request = $2 
+        WHERE payment_id = $3
+      `, [newPaymentStatus, newPaymentReqId, record_id]);
+
+      // Tạo request mới cho payment này
+      let compName = record.company, empName = record.employee;
+      if (record.company) {
+        const cRes = await client.query(`SELECT company_fullname FROM company WHERE company_id = $1`, [record.company]);
+        if (cRes.rows.length > 0) compName = cRes.rows[0].company_fullname;
+      }
+      if (record.employee) {
+        const eRes = await client.query(`SELECT full_name as fname FROM employee WHERE email = $1`, [record.employee]);
+        if (eRes.rows.length > 0) empName = eRes.rows[0].fname;
+      }
+
+      const desc = `${record.payment_description || ''} | ${record.value || 0} ${record.currency || 'VND'} | ${compName || ''} ${empName || ''} | ${record.payment_type || ''} (${record.payment_id})`;
+
+      const requestData = {
+        request_id: newPaymentReqId,
+        request_type: newRequestType,
+        sr_creater: user.email,
+        requester: user.email,
+        description: desc,
+        sr_status: 'Pending Approval',
+        process_status: 'Not started yet',
+        created_by: user.email,
+        updated_by: user.email
+      };
+
+      const tzTimeStr = new Date().toISOString();
+      const logEntries = [
+        { timestamp: tzTimeStr, user: (user.employee_id || user.email), action: 'created request' },
+        { timestamp: tzTimeStr, user: (user.employee_id || user.email), action: 'submitted request' }
+      ];
+      requestData.log = JSON.stringify(logEntries);
+
+      await RequestModel.resolveApprovals(requestData, client);
+
+      // Normalize sr_owner if present
+      if (requestData.sr_owner !== undefined && requestData.sr_owner !== null) {
+        if (Array.isArray(requestData.sr_owner)) {
+          requestData.sr_owner = requestData.sr_owner.map(s => s.trim().replace(/^\[|\]$/g, '').toLowerCase()).filter(Boolean);
+        } else if (typeof requestData.sr_owner === 'string') {
+          requestData.sr_owner = requestData.sr_owner.split(',').map(s => s.trim().replace(/^\[|\]$/g, '').toLowerCase()).filter(Boolean);
+        }
+      }
+
+      await client.query(`
+        INSERT INTO request (
+          request_id, request_type, sr_creater, requester, description, 
+          sr_status, process_status, 
+          sr_submitted_date, sr_created_date,  
+          policy_lead, sr_owner, approval_flow, approval_level, log, 
+          created_by, updated_by
+        ) VALUES (
+          $1, $2, $3, $4, $5, 
+          $6, $7, $8, $9, $10, 
+          CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, $11, $12, $13, 
+          $14, $15, $16, $17, $18, 
+          $19, $20
+        )
+      `, [
+        requestData.request_id,
+        requestData.request_type,
+        requestData.sr_creater,
+        requestData.requester,
+        requestData.description,
+        requestData.sr_status,
+        requestData.process_status,
+        requestData.policy_lead || null,
+        requestData.sr_owner || null,
+        requestData.approval_flow || null,
+        requestData.approval_level || null,
+        requestData.log || null,
+        requestData.created_by,
+        requestData.updated_by
+      ]);
+
+    } else if (action_id === 'payment_paid') {
+      // Paid: nhập transaction_id, tự động lấy transaction_date làm payment_date (ưu tiên)
+      const { transaction_id, payment_date } = req.body.data || {};
+      if (!transaction_id) throw new Error("Vui lòng chọn MTR Transaction");
+
+      // Kiểm tra quyền đối với MTR transaction được chọn (chỉ check nếu không phải Super Admin)
+      const isSuperAdmin = user.role && user.role.toUpperCase() === 'SUPER ADMIN';
+      if (!isSuperAdmin) {
+        const checkRes = await client.query(
+          `SELECT a.finance_control, a.transaction_managed_by 
+           FROM mtr m
+           JOIN account a ON m.account = a.account_id
+           WHERE m.transaction_id = $1`,
+          [transaction_id]
+        );
+        if (checkRes.rows.length === 0) {
+          throw new Error("MTR Transaction không hợp lệ hoặc không tồn tại.");
+        }
+        const row = checkRes.rows[0];
+        const userEmailNormalized = normalizeEmail(user.email);
+        let hasAccess = false;
+
+        if (row.finance_control && userEmailNormalized) {
+          const controls = row.finance_control.split(',').map(s => normalizeEmail(s.trim()));
+          if (controls.includes(userEmailNormalized)) {
+            hasAccess = true;
+          }
+        }
+
+        if (row.transaction_managed_by && userEmailNormalized) {
+          const managers = row.transaction_managed_by.split(',').map(s => normalizeEmail(s.trim()));
+          if (managers.includes(userEmailNormalized)) {
+            hasAccess = true;
+          }
+        }
+
+        if (!hasAccess) {
+          throw new Error("Bạn không có quyền sử dụng MTR Transaction thuộc tài khoản này.");
+        }
+      }
+
+      // Lấy transaction_date từ MTR để gán vào payment_date (ưu tiên)
+      let finalPaymentDate = payment_date || null;
+      try {
+        const mtrRes = await client.query(
+          `SELECT transaction_date FROM mtr WHERE transaction_id = $1`,
+          [transaction_id]
+        );
+        if (mtrRes.rows.length > 0 && mtrRes.rows[0].transaction_date) {
+          finalPaymentDate = mtrRes.rows[0].transaction_date; // Ưu tiên transaction_date
+        }
+      } catch (mtrErr) {
+        console.error('[payment_paid] Error fetching MTR transaction_date:', mtrErr);
+      }
+
+      await client.query(
+        `UPDATE payment SET payment_status = 'Paid', transaction_id = $2, payment_date = $3 WHERE payment_id = $1`,
+        [record_id, transaction_id, finalPaymentDate]
+      );
+    } else if (action_id === 'payment_ready') {
+      await client.query(`UPDATE payment SET payment_status = 'Ready for payment' WHERE payment_id = $1`, [record_id]);
+    } else if (action_id === 'ACT-TICKET-03' || action_id === 'ACT-TICKET-03-RE') {
+      const { rating } = req.body.data || {};
+      if (!rating || typeof rating !== 'object' || !rating.point) {
+        throw new Error("Vui lòng cung cấp đầy đủ thông tin Rating (điểm)");
+      }
+      const point = Number(rating.point);
+      const comment = rating.comment || '';
+      if (point < 3 && !comment.trim()) {
+        throw new Error("Vui lòng nhập lý do đánh giá thấp");
+      }
+      const ratingObj = {
+        point,
+        comment,
+        by: user.email,
+        at: new Date().toISOString()
+      };
+      const tzTimeStr = new Date().toISOString();
+      const logEntry = { timestamp: tzTimeStr, user: (user.employee_id || user.email), action: `rated request: ${point} stars - ${comment}` };
+      await client.query(
+        `UPDATE ticket 
+         SET rating = $2::jsonb, 
+             sr_status = 'Closed', 
+             sr_close_date = CURRENT_TIMESTAMP, 
+             log = COALESCE(log, '[]'::jsonb) || $3::jsonb 
+         WHERE ticket_id = $1`,
+        [record_id, JSON.stringify(ratingObj), JSON.stringify([logEntry])]
+      );
+    } else if (action_id === 'ACT-TICKET-05') {
+      const tzTimeStr = new Date().toISOString();
+      const logEntry = { timestamp: tzTimeStr, user: (user.employee_id || user.email), action: 'cancelled ticket' };
+      await client.query(
+        `UPDATE ticket SET sr_status = 'Cancelled', process_status = 'Cancelled', sr_close_date = CURRENT_TIMESTAMP, log = COALESCE(log, '[]'::jsonb) || $2::jsonb WHERE ticket_id = $1`,
+        [record_id, JSON.stringify([logEntry])]
+      );
+    } else if (action_id === 'withdraw_ticket') {
+      let flow = null;
+      try {
+        flow = typeof record.processing_flow === 'string' ? JSON.parse(record.processing_flow) : record.processing_flow;
+      } catch (e) {
+        console.warn('Error parsing processing_flow:', e);
+      }
+      let logEntry = null;
+      const tzTimeStr = new Date().toISOString();
+      if (flow && flow.steps && flow.steps.length > 0) {
+        flow.current_level = 1;
+        flow.steps.forEach(step => {
+          step.status = 'Not started yet';
+          step.history = [];
+        });
+        if (!flow.audit_log) flow.audit_log = [];
+        logEntry = { timestamp: tzTimeStr, user: (user.employee_id || user.email), action: 'withdrew request' };
+        flow.audit_log.push(logEntry);
+      } else {
+        logEntry = { timestamp: new Date().toISOString(), user: (user.employee_id || user.email), action: 'withdrew request' };
+      }
+      await client.query(
+        `UPDATE ticket SET process_status = 'Draft', processing_flow = $2, log = COALESCE(log, '[]'::jsonb) || $3::jsonb WHERE ticket_id = $1`,
+        [record_id, flow ? JSON.stringify(flow) : record.processing_flow, JSON.stringify([logEntry])]
+      );
+    } else {
+      // Default: Log action or ignore if no logic yet
+      console.log(`Action ${action_id} executed with no specific handler`);
+    }
+
+    await client.query('COMMIT');
+
+    // Broadcast the updated record to all connected clients for real-time UI sync
+    try {
+      const queryStr = table_name === 'employee'
+        ? `SELECT * FROM "employee" WHERE employee_id = $1 OR email = $1 OR username = $1`
+        : `SELECT * FROM "${table_name}" WHERE ${pkColumn} = $1`;
+      const finalRes = await getPoolForTable(table_name).query(queryStr, [record_id]);
+      if (finalRes.rows.length > 0) {
+        broadcastSSE('db_change', { action: 'update', table: table_name, record: finalRes.rows[0] });
+        await triggerNotifications(table_name, record, finalRes.rows[0], 'update');
+      }
+    } catch (err) {
+      console.error('Failed to broadcast SSE for action update:', err);
+    }
+
+    res.json({ success: true, message: 'Action executed successfully' });
+  } catch (err) {
+    await client.query('ROLLBACK');
+    console.error('Action execution failed:', err);
+    res.status(500).json({ error: err.message });
+  } finally {
+    client.release();
+  }
+});
+
+// GET /api/actions/payment/:paymentId/mtrs
+// Trả về danh sách MTR thuộc account của payment (lọc theo my_company)
+// Dùng cho dropdown khi user nhấn action Paid
+router.get('/payment/:paymentId/mtrs', async (req, res) => {
+  const { paymentId } = req.params;
+  const user = req.user;
+  if (!user) return res.status(401).json({ error: 'Unauthorized' });
+
+  try {
+    // Lấy thông tin payment để biết my_company
+    const payRes = await pool.query(
+      `SELECT my_company FROM payment WHERE payment_id = $1`,
+      [paymentId]
+    );
+    if (payRes.rows.length === 0) return res.status(404).json({ error: 'Payment not found' });
+    const myCompany = payRes.rows[0].my_company;
+
+    // Lấy account thuộc my_company
+    const accRes = await pool.query(
+      `SELECT account_id, finance_control, transaction_managed_by FROM account WHERE company_entity = $1`,
+      [myCompany]
+    );
+
+    const userEmailNormalized = normalizeEmail(user.email);
+    const isSuperAdmin = user.role && user.role.toUpperCase() === 'SUPER ADMIN';
+
+    // Lọc danh sách account mà user được quyền quản lý (chỉ check nếu không phải Super Admin)
+    const allowedAccounts = accRes.rows.filter(row => {
+      if (isSuperAdmin) return true;
+      if (!userEmailNormalized) return false;
+
+      // Check finance_control (comma-separated list of emails)
+      if (row.finance_control) {
+        const controls = row.finance_control.split(',').map(s => normalizeEmail(s.trim()));
+        if (controls.includes(userEmailNormalized)) return true;
+      }
+
+      // Check transaction_managed_by (comma-separated list of emails)
+      if (row.transaction_managed_by) {
+        const managers = row.transaction_managed_by.split(',').map(s => normalizeEmail(s.trim()));
+        if (managers.includes(userEmailNormalized)) return true;
+      }
+
+      return false;
+    });
+
+    const accountIds = allowedAccounts.map(r => r.account_id);
+
+    if (accountIds.length === 0) {
+      return res.json({ data: [] });
+    }
+
+    // Lấy danh sách MTR thuộc các account được phân quyền đó
+    const mtrRes = await pool.query(
+      `SELECT m.transaction_id, m.account, m.description, m.amount, a.currency, m.transaction_date, m.status, m.transaction_type
+       FROM mtr m
+       LEFT JOIN account a ON m.account = a.account_id
+       WHERE m.account = ANY($1)
+       ORDER BY m.transaction_date DESC NULLS LAST
+       LIMIT 200`,
+      [accountIds]
+    );
+
+    res.json({ data: mtrRes.rows });
+  } catch (err) {
+    console.error('Error fetching MTRs for payment:', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+module.exports = router;
