@@ -445,9 +445,10 @@ router.get('/:tableName', async (req, res) => {
             LOWER("request"."sr_creater") = $${valIdx} OR
             $${valIdx} = ANY(SELECT LOWER(x) FROM UNNEST("request"."sr_owner") x) OR
             LOWER("request"."policy_lead") = $${valIdx} OR
-            LOWER(COALESCE("request"."tier_1_approval", '')) = $${valIdx} OR
-            LOWER(COALESCE("request"."tier_2_approval", '')) = $${valIdx} OR
-            LOWER(COALESCE("request"."tier_3_approval", '')) = $${valIdx} OR
+            EXISTS (
+              SELECT 1 FROM jsonb_array_elements(COALESCE("request"."approval_flow"->'steps', '[]'::jsonb)) step
+              WHERE LOWER(COALESCE(step->>'action_by', step->>'approver', '')) = $${valIdx}
+            ) OR
             EXISTS (SELECT 1 FROM "employee" mgr WHERE LOWER(mgr.email) = $${valIdx} AND LOWER(mgr.email) = (SELECT LOWER(emp.direct_manager) FROM "employee" emp WHERE LOWER(emp.email) = ANY(SELECT LOWER(x) FROM UNNEST("request"."sr_owner") x) LIMIT 1))
           )`);
         } else if (tableName === 'mtr') {
@@ -465,9 +466,10 @@ router.get('/:tableName', async (req, res) => {
                 LOWER(sr_creater) = $${valIdx} OR
                 $${valIdx} = ANY(SELECT LOWER(x) FROM UNNEST(sr_owner) x) OR
                 LOWER(policy_lead) = $${valIdx} OR
-                LOWER(COALESCE(tier_1_approval, '')) = $${valIdx} OR
-                LOWER(COALESCE(tier_2_approval, '')) = $${valIdx} OR
-                LOWER(COALESCE(tier_3_approval, '')) = $${valIdx} OR
+                EXISTS (
+                  SELECT 1 FROM jsonb_array_elements(COALESCE(approval_flow->'steps', '[]'::jsonb)) step
+                  WHERE LOWER(COALESCE(step->>'action_by', step->>'approver', '')) = $${valIdx}
+                ) OR
                 EXISTS (SELECT 1 FROM "employee" mgr WHERE LOWER(mgr.email) = $${valIdx} AND LOWER(mgr.email) = (SELECT LOWER(emp.direct_manager) FROM "employee" emp WHERE LOWER(emp.email) = ANY(SELECT LOWER(x) FROM UNNEST(sr_owner) x) LIMIT 1))
             ) OR EXISTS (
               SELECT 1 FROM "account" acc
@@ -492,9 +494,10 @@ router.get('/:tableName', async (req, res) => {
                 LOWER(sr_creater) = $${valIdx} OR
                 $${valIdx} = ANY(SELECT LOWER(x) FROM UNNEST(sr_owner) x) OR
                 LOWER(policy_lead) = $${valIdx} OR
-                LOWER(COALESCE(tier_1_approval, '')) = $${valIdx} OR
-                LOWER(COALESCE(tier_2_approval, '')) = $${valIdx} OR
-                LOWER(COALESCE(tier_3_approval, '')) = $${valIdx} OR
+                EXISTS (
+                  SELECT 1 FROM jsonb_array_elements(COALESCE(approval_flow->'steps', '[]'::jsonb)) step
+                  WHERE LOWER(COALESCE(step->>'action_by', step->>'approver', '')) = $${valIdx}
+                ) OR
                 EXISTS (SELECT 1 FROM "employee" mgr WHERE LOWER(mgr.email) = $${valIdx} AND LOWER(mgr.email) = (SELECT LOWER(emp.direct_manager) FROM "employee" emp WHERE LOWER(emp.email) = ANY(SELECT LOWER(x) FROM UNNEST(sr_owner) x) LIMIT 1))
             )${extraStr}
           )`);
@@ -612,19 +615,11 @@ router.get('/:tableName', async (req, res) => {
     const totalRecords = parseInt(resultCount.rows[0].count, 10);
     let orderBy = dbCols.includes('created_date') ? 'created_date DESC NULLS LAST' : '1 DESC';
 
-    if (tableName === 'payment') {
-      orderBy = 'due_date DESC NULLS LAST';
-    } else if (tableName === 'expense') {
-      orderBy = 'created_date DESC NULLS LAST';
-    } else if (tableName === 'invoice') {
+    if (!dbCols.includes('created_date') && tableName === 'invoice') {
       orderBy = 'invoice_date DESC NULLS LAST';
-    } else if (tableName === 'service') {
-      orderBy = 'end_date DESC NULLS LAST';
-    } else if (tableName === 'asset') {
-      orderBy = 'purchase_date DESC NULLS LAST';
-    } else if (tableName === 'mtr') {
+    } else if (!dbCols.includes('created_date') && tableName === 'mtr') {
       orderBy = 'transaction_date DESC NULLS LAST';
-    } else if (tableName === 'account') {
+    } else if (!dbCols.includes('created_date') && tableName === 'account') {
       orderBy = 'latest_transaction_date DESC NULLS LAST';
     }
     const dataQuery = `SELECT * FROM ${baseTableOrCTE} ${whereStr} ORDER BY ${orderBy} LIMIT $${valIdx} OFFSET $${valIdx + 1}`;
@@ -958,16 +953,20 @@ router.get('/:tableName/:id', async (req, res) => {
             ? targetRequest.sr_owner.map(s => s.toLowerCase())
             : (targetRequest.sr_owner ? [targetRequest.sr_owner.toLowerCase()] : []);
           const policyLead = (targetRequest.policy_lead || '').toLowerCase();
-          const tier1 = (targetRequest.tier_1_approval || '').toLowerCase();
-          const tier2 = (targetRequest.tier_2_approval || '').toLowerCase();
-          const tier3 = (targetRequest.tier_3_approval || '').toLowerCase();
+          let approvalFlow = targetRequest.approval_flow || {};
+          if (typeof approvalFlow === 'string') {
+            try { approvalFlow = JSON.parse(approvalFlow); } catch (_) { approvalFlow = {}; }
+          }
+          const approvalEmails = Array.isArray(approvalFlow.steps)
+            ? approvalFlow.steps
+                .map(step => (step.action_by || step.approver || '').toLowerCase())
+                .filter(Boolean)
+            : [];
           
           const isDirectlyInvolved = (
             userEmail === requester || userEmail === creator ||
             srOwnerArr.includes(userEmail) || userEmail === policyLead ||
-            (tier1 && userEmail === tier1) ||
-            (tier2 && userEmail === tier2) ||
-            (tier3 && userEmail === tier3)
+            approvalEmails.includes(userEmail)
           );
           
           let isManager = false;
@@ -1181,7 +1180,7 @@ router.post('/:tableName', async (req, res) => {
           data.payment_status = 'Draft';
         }
       }
-      const requestChildren = ['expense', 'payment', 'invoice', 'mtr', 'service', 'asset'];
+      const requestChildren = ['expense', 'payment', 'invoice', 'mtr', 'service', 'asset', 'contract'];
       if (requestChildren.includes(tableName)) {
         const userRole = req.user && req.user.role ? req.user.role : '';
         const reqId = data.request;
@@ -1341,7 +1340,7 @@ router.put('/:tableName/:id', async (req, res) => {
   // Fetch old record for logging and permission check
   let oldRecord = null;
   let oldLog = '';
-  const requestChildren = ['expense', 'payment', 'invoice', 'mtr', 'service', 'asset'];
+  const requestChildren = ['expense', 'payment', 'invoice', 'mtr', 'service', 'asset', 'contract'];
   if (colLog || colUpdatedBy || requestChildren.includes(tableName) || tableName === 'request') {
     try {
       let query = `SELECT * FROM "${tableName}" WHERE (${pk} = $1`;
@@ -1641,7 +1640,7 @@ router.delete('/:tableName/:id', async (req, res) => {
         }
       }
     }
-    const requestChildren = ['expense', 'payment', 'invoice', 'mtr', 'service', 'asset'];
+    const requestChildren = ['expense', 'payment', 'invoice', 'mtr', 'service', 'asset', 'contract'];
     if (requestChildren.includes(tableName)) {
       let selectQuery = `SELECT request FROM "${tableName}" WHERE (${pk} = $1`;
       if (hasIdCol && pk !== 'id') {
@@ -1824,7 +1823,7 @@ async function validateRequestTypeRestrictions(requesterEmail, requestType, clie
 }
 
 async function validateRequestChildPermissions(tableName, requestId, userEmail, userRole, client = pool) {
-  const requestChildren = ['expense', 'payment', 'invoice', 'mtr', 'service', 'asset'];
+  const requestChildren = ['expense', 'payment', 'invoice', 'mtr', 'service', 'asset', 'contract'];
   if (!requestChildren.includes(tableName)) return;
 
   if (userRole && userRole.toUpperCase() === 'SUPER ADMIN') return;

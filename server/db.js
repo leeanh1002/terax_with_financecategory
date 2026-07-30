@@ -387,13 +387,14 @@ pool.query(`
     'add_payment', 'edit_payment', 'delete_payment',
     'add_service', 'edit_service', 'delete_service',
     'add_asset', 'edit_asset', 'delete_asset',
+    'add_contract', 'edit_contract', 'delete_contract',
     'add_mtr', 'edit_mtr', 'delete_mtr',
     'add_invoice', 'edit_invoice', 'delete_invoice'
   ) AND view_name = 'request'
     AND EXISTS (
       SELECT 1 FROM action_rules ar 
       WHERE ar.action_id = action_rules.action_id 
-        AND ar.view_name IN ('expense', 'payment', 'service', 'asset', 'mtr', 'invoice')
+        AND ar.view_name IN ('expense', 'payment', 'service', 'asset', 'contract', 'mtr', 'invoice')
     );
 
   UPDATE action_rules
@@ -403,9 +404,10 @@ pool.query(`
     'add_payment', 'edit_payment', 'delete_payment',
     'add_service', 'edit_service', 'delete_service',
     'add_asset', 'edit_asset', 'delete_asset',
+    'add_contract', 'edit_contract', 'delete_contract',
     'add_mtr', 'edit_mtr', 'delete_mtr',
     'add_invoice', 'edit_invoice', 'delete_invoice'
-  ) AND view_name IN ('expense', 'payment', 'service', 'asset', 'mtr', 'invoice');
+  ) AND view_name IN ('expense', 'payment', 'service', 'asset', 'contract', 'mtr', 'invoice');
 
   DELETE FROM action_rules WHERE action_id IN ('edit_support', 'delete_support', 'ACT-SUPPORT-03', 'ACT-SUPPORT-03-RE');
 
@@ -446,6 +448,10 @@ pool.query(`
     ('add_asset', 'request', NULL, 'Add Asset', 'Add new asset records'),
     ('edit_asset', 'request', NULL, 'Edit Asset', 'Edit asset records'),
     ('delete_asset', 'request', NULL, 'Delete Asset', 'Delete asset records'),
+
+    ('add_contract', 'request', NULL, 'Add Contract', 'Add new contract records'),
+    ('edit_contract', 'request', NULL, 'Edit Contract', 'Edit contract records'),
+    ('delete_contract', 'request', NULL, 'Delete Contract', 'Delete contract records'),
 
     ('add_mtr', 'request', NULL, 'Add Transaction', 'Add new money transaction records'),
     ('edit_mtr', 'request', NULL, 'Edit Transaction', 'Edit money transaction records'),
@@ -559,9 +565,12 @@ pool.query(`
   CREATE INDEX IF NOT EXISTS idx_request_sr_submitted_date ON request (sr_submitted_date DESC NULLS LAST);
   CREATE INDEX IF NOT EXISTS idx_request_sr_creater ON request (sr_creater);
   CREATE INDEX IF NOT EXISTS idx_request_policy_lead ON request (policy_lead);
-  CREATE INDEX IF NOT EXISTS idx_request_tier_1_approval ON request (tier_1_approval);
-  CREATE INDEX IF NOT EXISTS idx_request_tier_2_approval ON request (tier_2_approval);
-  CREATE INDEX IF NOT EXISTS idx_request_tier_3_approval ON request (tier_3_approval);
+  DROP INDEX IF EXISTS idx_request_tier_1_approval;
+  DROP INDEX IF EXISTS idx_request_tier_2_approval;
+  DROP INDEX IF EXISTS idx_request_tier_3_approval;
+  CREATE INDEX IF NOT EXISTS idx_request_tier_1_approval ON request ((LOWER(COALESCE(approval_flow->'steps'->0->>'action_by', approval_flow->'steps'->0->>'approver', ''))));
+  CREATE INDEX IF NOT EXISTS idx_request_tier_2_approval ON request ((LOWER(COALESCE(approval_flow->'steps'->1->>'action_by', approval_flow->'steps'->1->>'approver', ''))));
+  CREATE INDEX IF NOT EXISTS idx_request_tier_3_approval ON request ((LOWER(COALESCE(approval_flow->'steps'->2->>'action_by', approval_flow->'steps'->2->>'approver', ''))));
 
   -- Create safe JSONB parsing function if not exists
   CREATE OR REPLACE FUNCTION safe_parse_jsonb(val text)

@@ -1472,7 +1472,9 @@ function handleHashChange() {
 
       // Only Module -> Load Table View
       if (currentModule !== moduleKey || currentView !== 'table') {
-        const isReturningToSameModuleList = (currentModule === moduleKey && currentView === 'detail' && currentData.length > 0 && (!urlPage || urlPage === currentTablePage));
+        const shouldForceReportReload = !!(window.reportReloadNeeded && window.reportReloadNeeded[moduleKey]);
+        if (shouldForceReportReload) delete window.reportReloadNeeded[moduleKey];
+        const isReturningToSameModuleList = !shouldForceReportReload && (currentModule === moduleKey && currentView === 'detail' && currentData.length > 0 && (!urlPage || urlPage === currentTablePage));
         loadModule(moduleKey, isReturningToSameModuleList);
       } else if (urlPage && urlPage !== currentTablePage) {
         renderTableView(moduleKey, urlPage, false);
@@ -1597,6 +1599,66 @@ function resolveCompanyForRecord(rowData) {
   }
   return 'N/A';
 }
+
+function getTableDropdownValue(moduleKey, row, key) {
+  if (!row) return 'N/A';
+  if (moduleKey === 'employee' || moduleKey === 'employee_active') {
+    if (key === 'my_company') return row.company_shortname || 'N/A';
+    if (key === 'department_name') return row.department_name || 'N/A';
+    if (key === 'status') return row.status || 'Inactive';
+  }
+  if (moduleKey === 'payment') {
+    if (key === 'my_company') return resolveCompanyForRecord(row);
+    if (key === 'payment_type') return row.payment_type || 'N/A';
+    if (key === 'payment_status') return row.payment_status || 'N/A';
+    if (key === 'payment_method') return row.payment_method || 'N/A';
+    if (key === 'fy') return getFiscalYear(row.created_date);
+  }
+  if (moduleKey === 'expense') {
+    if (key === 'my_company') return resolveCompanyForRecord(row);
+    if (key === 'fy') return getFiscalYear(row.created_date);
+    if (key === 'expense_type') return row.expense_type || 'N/A';
+  }
+  if (['my_request', 'my_approval', 'my_task', 'my_team', 'request'].includes(moduleKey)) {
+    if (key === 'policy_name') return row.policy_name || resolveLookupValue(moduleKey, 'request_type', row.request_type) || 'N/A';
+    if (key === 'status') return moduleKey === 'my_task' ? (row.process_status || 'N/A') : (row.sr_status || 'N/A');
+    if (key === 'sr_status') return row.sr_status || 'N/A';
+    if (key === 'process_status') return row.process_status || 'N/A';
+    if (key === 'approval_status') return row.approval_status || getApprovalStatusForUser(row) || 'N/A';
+    if (key === 'request_type') return resolveLookupValue(moduleKey, 'request_type', row.request_type) || row.request_type || 'N/A';
+  }
+  if (key === 'my_company') return resolveCompanyForRecord(row);
+  if (key === 'fy') return row.fy || getFiscalYear(row.created_date || row.sr_submitted_date || row.log_time);
+  if (key === 'month' && row.log_time) return String(new Date(row.log_time).getMonth() + 1).padStart(2, '0');
+  if (key === 'year' && row.log_time) return String(new Date(row.log_time).getFullYear());
+  return resolveLookupValue(moduleKey, key, row[key]) || row[key] || 'N/A';
+}
+
+function rowMatchesTableFilters(moduleKey, row, { search = '', colFilters = {}, dropdownFilters = {}, excludeFilterKey = null } = {}) {
+  if (search) {
+    let rowText = '';
+    for (const k in row) {
+      rowText += ' ' + String(row[k] || '');
+      const resolved = resolveLookupValue(moduleKey, k, row[k]);
+      if (resolved && resolved !== row[k]) rowText += ' ' + String(resolved);
+    }
+    if (!rowText.toLowerCase().includes(search)) return false;
+  }
+
+  for (const [key, filterVal] of Object.entries(colFilters || {})) {
+    if (!filterVal) continue;
+    const val = resolveLookupValue(moduleKey, key, row[key]);
+    if (!String(val || '').toLowerCase().includes(filterVal)) return false;
+  }
+
+  for (const [key, filterValues] of Object.entries(dropdownFilters || {})) {
+    if (key === excludeFilterKey || !(filterValues instanceof Set) || filterValues.size === 0) continue;
+    const rowVal = getTableDropdownValue(moduleKey, row, key);
+    if (!filterValues.has(String(rowVal))) return false;
+  }
+
+  return true;
+}
 // ============================================================
 // CHILD TABLE CLIENT-SIDE PAGINATION (DOM post-processing)
 // Runs after child table HTML is injected.
@@ -1629,9 +1691,35 @@ function applyChildTablePagination(container, childKey, tabPane = null) {
     const info = footerParent.querySelector('.ct-page-info');
     const prev = footerParent.querySelector('.ct-prev-btn');
     const next = footerParent.querySelector('.ct-next-btn');
-    if (info) info.textContent = 'Page ' + currentPage + ' / ' + totalPages + '  (' + total + ' rows)';
+    const pageButtons = footerParent.querySelector('.ct-page-buttons');
+    const startRecord = (currentPage - 1) * PAGE_SIZE + 1;
+    const endRecord = Math.min(currentPage * PAGE_SIZE, total);
+    if (info) {
+      info.innerHTML = `Showing <strong style="color:#111827;">${startRecord}-${endRecord}</strong> of <strong style="color:#111827;">${total}</strong> records`;
+    }
     if (prev) prev.disabled = currentPage <= 1;
     if (next) next.disabled = currentPage >= totalPages;
+    if (pageButtons) {
+      pageButtons.innerHTML = buildChildPageButtonsHTML();
+      pageButtons.querySelectorAll('.ct-page-btn').forEach(btn => {
+        btn.addEventListener('click', () => renderPage(parseInt(btn.dataset.page, 10)));
+      });
+    }
+  }
+
+  function buildChildPageButtonsHTML() {
+    if (totalPages <= 1) return '';
+    return Array.from({ length: totalPages }).map((_, i) => {
+      const pageNum = i + 1;
+      const isActive = pageNum === currentPage;
+      if (totalPages > 5 && pageNum !== 1 && pageNum !== totalPages && Math.abs(pageNum - currentPage) > 1) {
+        if (pageNum === 2 || pageNum === totalPages - 1) {
+          return `<span style="color:#9CA3AF;padding:0 4px;">...</span>`;
+        }
+        return '';
+      }
+      return `<button class="btn pagination-page-btn ct-page-btn${isActive ? ' is-active' : ''}" data-page="${pageNum}" style="height:28px !important;width:28px !important;min-width:28px !important;padding:0 !important;display:inline-flex !important;align-items:center !important;justify-content:center !important;font-size:12px !important;border:1px solid ${isActive ? '#F97316' : '#E5E7EB'} !important;border-radius:6px !important;background:${isActive ? '#FFF7ED' : '#FFFFFF'} !important;color:${isActive ? '#EA580C' : '#374151'} !important;font-weight:${isActive ? '600' : '500'} !important;cursor:pointer;transition:all 0.2s ease;">${pageNum}</button>`;
+    }).join('');
   }
 
   // ── Restore container scroll (undo any previous override) ────────────
@@ -1650,34 +1738,29 @@ function applyChildTablePagination(container, childKey, tabPane = null) {
   // ── Detect style context ───────────────────────────────────────────────
   const isLight = container.closest('[style*="background: transparent"]') !== null ||
                   container.closest('[style*="background:transparent"]') !== null;
-  const footerBg  = isLight ? '#F8FAFC'     : 'var(--bg-hover)';
   const footerBrd = isLight ? '#E2E8F0'     : 'var(--border)';
-  const btnBg     = isLight ? '#ffffff'     : 'var(--bg-card)';
-  const btnColor  = isLight ? '#374151'     : 'var(--text-primary)';
-  const infoColor = isLight ? '#64748B'     : 'var(--text-muted)';
 
   const footer = document.createElement('div');
-  footer.className = 'ct-pager-footer';
+  footer.className = 'ct-pager-footer pagination-container';
   footer.style.cssText =
-    `display:flex;align-items:center;gap:8px;margin-top:auto;padding:8px 14px;flex-shrink:0;width:100%;z-index:10;` +
-    `background:${footerBg};border-top:1px solid ${footerBrd};` +
+    `display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:auto;padding:8px 12px;flex-shrink:0;width:100%;z-index:10;` +
+    `background:#FFFFFF;border-top:1px solid ${footerBrd};` +
     `font-family:Inter,sans-serif;`;
 
   const btnStyle =
-    `display:inline-flex;align-items:center;gap:4px;padding:4px 12px;` +
-    `border:1px solid ${footerBrd};border-radius:6px;background:${btnBg};color:${btnColor};` +
-    `font-size:11px;font-weight:500;cursor:pointer;font-family:inherit;line-height:1.5;`;
+    `height:28px !important;display:inline-flex;align-items:center;gap:4px;padding:4px 10px !important;` +
+    `border:1px solid #E5E7EB !important;border-radius:6px;background:#FFFFFF !important;color:#374151 !important;` +
+    `font-size:12px;font-weight:500;cursor:pointer;font-family:inherit;line-height:1.5;`;
 
   footer.innerHTML =
-    `<span class="ct-page-info" style="font-size:11px;flex:1;color:${infoColor};">` +
-      `Page 1 / ${totalPages}  (${total} rows)</span>` +
+    `<div class="ct-page-info" style="font-size:12px;font-weight:500;color:#6B7280;font-family:'Inter',sans-serif;">` +
+      `Showing <strong style="color:#111827;">1-${Math.min(PAGE_SIZE, total)}</strong> of <strong style="color:#111827;">${total}</strong> records</div>` +
     (totalPages > 1
-      ? `<button class="ct-prev-btn" style="${btnStyle}">` +
-          `<span class="material-symbols-rounded" style="font-size:13px;">chevron_left</span>Prev` +
-        `</button>` +
-        `<button class="ct-next-btn" style="${btnStyle}">` +
-          `Next<span class="material-symbols-rounded" style="font-size:13px;">chevron_right</span>` +
-        `</button>`
+      ? `<div class="pagination-controls" style="display:flex;gap:6px;align-items:center;height:32px;">` +
+          `<button class="btn ct-prev-btn" style="${btnStyle}">${t('table.prev', 'Prev')}</button>` +
+          `<span class="ct-page-buttons" style="display:flex;gap:6px;align-items:center;">${buildChildPageButtonsHTML()}</span>` +
+          `<button class="btn ct-next-btn" style="${btnStyle}">${t('table.next', 'Next')}</button>` +
+        `</div>`
       : '');
 
   if (totalPages > 1) {
@@ -3939,46 +4022,24 @@ function applyAllFilters(moduleKey) {
   if (isGlobalFetch || isClientSide) {
       const filterInputs = document.querySelectorAll(`#view-${moduleKey} .dv-filter-option input`);
       if (filterInputs.length > 0) {
-          // For client-side modules (my_company, department, etc.), use original data for counts
-          // so they don't zero-out when a filter is active
-          const isClientSide = !serverFilteredModules.includes(moduleKey);
-          const countSource = (isClientSide && originalClientData[moduleKey]) ? originalClientData[moduleKey] : filteredData;
-          
-          const counts = {};
-          countSource.forEach(row => {
-              if (moduleKey === 'employee' || moduleKey === 'employee_active') {
-                  counts['my_company_' + (row.company_shortname || 'N/A')] = (counts['my_company_' + (row.company_shortname || 'N/A')] || 0) + 1;
-                  counts['department_name_' + (row.department_name || 'N/A')] = (counts['department_name_' + (row.department_name || 'N/A')] || 0) + 1;
-                  counts['status_' + (row.status || 'Inactive')] = (counts['status_' + (row.status || 'Inactive')] || 0) + 1;
-              } else if (moduleKey === 'payment') {
-                  counts['my_company_' + resolveCompanyForRecord(row)] = (counts['my_company_' + resolveCompanyForRecord(row)] || 0) + 1;
-                  counts['payment_type_' + (row.payment_type || 'N/A')] = (counts['payment_type_' + (row.payment_type || 'N/A')] || 0) + 1;
-                  counts['payment_status_' + (row.payment_status || 'N/A')] = (counts['payment_status_' + (row.payment_status || 'N/A')] || 0) + 1;
-              } else if (moduleKey === 'expense') {
-                  counts['my_company_' + resolveCompanyForRecord(row)] = (counts['my_company_' + resolveCompanyForRecord(row)] || 0) + 1;
-                  counts['fy_' + getFiscalYear(row.created_date)] = (counts['fy_' + getFiscalYear(row.created_date)] || 0) + 1;
-                  counts['expense_type_' + (row.expense_type || 'N/A')] = (counts['expense_type_' + (row.expense_type || 'N/A')] || 0) + 1;
-              } else if (['my_request', 'my_approval', 'my_task', 'my_team', 'request'].includes(moduleKey)) {
-                  const valPolicy = row.policy_name || resolveLookupValue(moduleKey, 'request_type', row.request_type) || 'N/A';
-                  counts['policy_name_' + valPolicy] = (counts['policy_name_' + valPolicy] || 0) + 1;
-                  const valStatus = (moduleKey === 'my_task') ? (row.process_status || 'N/A') : (row.sr_status || 'N/A');
-                  counts['status_' + valStatus] = (counts['status_' + valStatus] || 0) + 1;
-              } else if (isClientSide) {
-                  // Generic groupBy-based modules (my_company, department, company, contact, policy, etc.)
-                  const mod = MODULES[moduleKey];
-                  const groupKeys = mod && mod.groupBy ? (Array.isArray(mod.groupBy) ? mod.groupBy : [mod.groupBy]) : [];
-                  for (const gKey of groupKeys) {
-                      let val = row[gKey];
-                      val = resolveLookupValue(moduleKey, gKey, val) || 'N/A';
-                      counts[gKey + '_' + val] = (counts[gKey + '_' + val] || 0) + 1;
-                  }
-              }
+          const baseCountSource = (isClientSide && originalClientData[moduleKey]) ? originalClientData[moduleKey] : currentData;
+          const countsByFilterKey = {};
+          const filterKeys = [...new Set(Array.from(filterInputs).map(input => input.dataset.filterKey).filter(Boolean))];
+
+          filterKeys.forEach(filterKey => {
+              const counts = {};
+              baseCountSource.forEach(row => {
+                  if (!rowMatchesTableFilters(moduleKey, row, { search, colFilters, dropdownFilters, excludeFilterKey: filterKey })) return;
+                  const val = String(getTableDropdownValue(moduleKey, row, filterKey));
+                  counts[val] = (counts[val] || 0) + 1;
+              });
+              countsByFilterKey[filterKey] = counts;
           });
-          
+
           filterInputs.forEach(input => {
              const key = input.dataset.filterKey;
              const val = input.dataset.filterValue;
-             const newCount = counts[key + '_' + val] || 0;
+             const newCount = countsByFilterKey[key]?.[String(val)] || 0;
              const countEl = input.parentElement.querySelector('.dv-filter-count');
              if (countEl) countEl.textContent = formatNumber(newCount);
           });
@@ -5195,6 +5256,7 @@ function buildDetailViewHTML(moduleKey, record) {
           if (childKey === 'payment') return activeElements.includes('PAYMENT');
           if (childKey === 'service') return activeElements.includes('SERVICE');
           if (childKey === 'asset') return activeElements.includes('ASSET');
+          if (childKey === 'contract') return activeElements.includes('CONTRACT');
           if (childKey === 'invoice') return activeElements.includes('CONTRACT');
           if (childKey === 'mtr') return activeElements.includes('CONTRACT');
         }
@@ -6288,12 +6350,71 @@ window.filterChildTableSearch = function(childKey, parentKey, parentPkVal, query
   loadChildTable(childKey, parentKey, parentPkVal, filteredData);
 };
 
+const REQUEST_CHILD_RELOAD_MODULES = ['expense', 'service', 'payment', 'asset', 'comment', 'contract'];
+
+function getActiveHashModule() {
+  return (window.location.hash || '').replace('#', '').split('/')[0] || currentModule;
+}
+
+function normalizeRequestParentKey(parentKey) {
+  return ['my_request', 'my_approval', 'my_task', 'my_team'].includes(parentKey) ? 'my_request' : parentKey;
+}
+
+function getChildSortTime(row) {
+  const candidates = [
+    row.created_date,
+    row.comment_date,
+    row.updated_date,
+    row.payment_date,
+    row.due_date,
+    row.purchase_date,
+    row.start_date,
+    row.end_date,
+    row.contract_signed_date
+  ];
+  for (const value of candidates) {
+    if (!value) continue;
+    const time = new Date(value).getTime();
+    if (!Number.isNaN(time)) return time;
+  }
+  return 0;
+}
+
+function sortChildRowsNewestFirst(childKey, rows) {
+  if (!REQUEST_CHILD_RELOAD_MODULES.includes(childKey) || !Array.isArray(rows)) return rows;
+  return rows.sort((a, b) => getChildSortTime(b) - getChildSortTime(a));
+}
+
+function markReportPanesDirty(moduleKeys = []) {
+  const keys = new Set(['request', 'my_request', 'my_approval', 'my_task', 'my_team', ...moduleKeys]);
+  window.reportReloadNeeded = window.reportReloadNeeded || {};
+  keys.forEach(key => {
+    window.reportReloadNeeded[key] = true;
+    const pane = document.getElementById('pane-' + key);
+    if (pane) pane.dataset.dirty = 'true';
+  });
+}
+
+function clearChildTableCache(childKey, parentKey, parentPkVal) {
+  if (!window.childTableRawData || !childKey || !parentPkVal) return;
+  const keys = [
+    `${parentKey}_${parentPkVal}_${childKey}`,
+    `${normalizeRequestParentKey(parentKey)}_${parentPkVal}_${childKey}`,
+    `request_${parentPkVal}_${childKey}`,
+    `my_request_${parentPkVal}_${childKey}`,
+    `my_task_${parentPkVal}_${childKey}`,
+    `my_approval_${parentPkVal}_${childKey}`,
+    `my_team_${parentPkVal}_${childKey}`
+  ];
+  keys.forEach(key => delete window.childTableRawData[key]);
+}
+
 async function loadChildTable(childKey, parentKey, parentPkVal, customData) {
   const hashModule = window.location.hash.replace('#', '').split('/')[0];
   if (['my_request', 'my_approval', 'my_task', 'my_team'].includes(hashModule) && parentKey === 'request') {
     parentKey = hashModule;
   }
-  const normalizedParentKey = ['my_request', 'my_approval', 'my_task', 'my_team'].includes(parentKey) ? 'my_request' : parentKey;
+  const normalizedParentKey = normalizeRequestParentKey(parentKey);
   const mod = MODULES[childKey];
   const targetPath = parentPkVal ? `${parentKey}/${parentPkVal}` : parentKey;
   const targetPaneId = 'pane-' + targetPath.replace(/[^a-zA-Z0-9_-]/g, '-');
@@ -6710,7 +6831,7 @@ async function loadChildTable(childKey, parentKey, parentPkVal, customData) {
     let lastRes = null;
     const cacheKey = `${parentKey}_${parentPkVal}_${childKey}`;
     if (customData && Array.isArray(customData)) {
-      data = customData;
+      data = sortChildRowsNewestFirst(childKey, [...customData]);
       empOpts = selectCache['employee'] || [];
     } else {
       if (parentKey === 'payment' && childKey === 'mtr' && (!fkVal || fkVal === 'null')) {
@@ -6730,7 +6851,7 @@ async function loadChildTable(childKey, parentKey, parentPkVal, customData) {
           : `${mod.endpoint}?slice=${normalizedParentKey}&summary=false&limit=1000`;
         const res = await apiGet(url);
         lastRes = res;
-        data = res.data && Array.isArray(res.data) ? res.data : (Array.isArray(res) ? res : []);
+        data = sortChildRowsNewestFirst(childKey, res.data && Array.isArray(res.data) ? res.data : (Array.isArray(res) ? res : []));
         // Use cached employees immediately if available
         empOpts = selectCache['employee'] || [];
         // Kick off employee fetch in background if not cached
@@ -6750,7 +6871,7 @@ async function loadChildTable(childKey, parentKey, parentPkVal, customData) {
           : `${mod.endpoint}?slice=${normalizedParentKey}&summary=false&limit=1000`;
         const res = await apiGet(url);
         lastRes = res;
-        data = res.data && Array.isArray(res.data) ? res.data : (Array.isArray(res) ? res : []);
+        data = sortChildRowsNewestFirst(childKey, res.data && Array.isArray(res.data) ? res.data : (Array.isArray(res) ? res : []));
       }
       window.childTableRawData = window.childTableRawData || {};
       window.childTableRawData[cacheKey] = data;
@@ -6832,8 +6953,7 @@ async function loadChildTable(childKey, parentKey, parentPkVal, customData) {
       const empMap = {};
       empOpts.forEach(o => { if (o.email) empMap[o.email] = o.full_name || o.email.split('@')[0]; });
 
-      // Sort newest first (reverse chronological order)
-      data.sort((a,b) => new Date(b.created_date || b.comment_date) - new Date(a.created_date || a.comment_date));
+      sortChildRowsNewestFirst(childKey, data);
 
       let html = `
         <style>
@@ -7350,6 +7470,8 @@ window.submitInlineComment = async function(btn, parentKey, parentPkVal, childKe
      window.renderSelectedTags(commentBox);
      
      // Reload the child table in the correct pane
+     clearChildTableCache(childKey, parentKey, parentPkVal);
+     markReportPanesDirty([childKey, getActiveHashModule()]);
      loadChildTable(childKey, parentKey, parentPkVal);
   } catch (err) {
      showToast(err.message, 'error');
@@ -8654,6 +8776,14 @@ function getCompanyAbbreviation(shortName) {
 async function submitAdd(moduleKey) {
   const mod = MODULES[moduleKey];
   const data = collectFormData(moduleKey);
+  const activeHashModule = getActiveHashModule();
+  const isRequestChildAdd = REQUEST_CHILD_RELOAD_MODULES.includes(moduleKey) && currentView === 'detail' && currentModule && currentRecord;
+  const parentModuleKeyForAdd = isRequestChildAdd ? currentModule : null;
+  const parentPkFieldForAdd = parentModuleKeyForAdd && MODULES[parentModuleKeyForAdd] ? MODULES[parentModuleKeyForAdd].pk : null;
+  const parentPkValForAdd = parentPkFieldForAdd && currentRecord ? currentRecord[parentPkFieldForAdd] : null;
+  const parentViewKeyForAdd = ['my_request', 'my_approval', 'my_task', 'my_team'].includes(activeHashModule)
+    ? activeHashModule
+    : parentModuleKeyForAdd;
 
   if (moduleKey === 'payment' && !data.payment_status) {
     data.payment_status = 'Draft';
@@ -8722,6 +8852,11 @@ async function submitAdd(moduleKey) {
     closeModal('form-modal');
     showToast(`${getModuleMeta(moduleKey).title} ${t('toast.record_added', 'record added successfully!')}`, 'success');
     delete selectCache[moduleKey]; // Clear only current module cache
+    markReportPanesDirty([moduleKey]);
+    if (isRequestChildAdd && parentPkValForAdd) {
+      clearChildTableCache(moduleKey, parentViewKeyForAdd || parentModuleKeyForAdd, parentPkValForAdd);
+      markReportPanesDirty([moduleKey, activeHashModule]);
+    }
     lastCurrencyCache = { key: null, value: 'VND' };
     if (['permissions', 'exception_rules', 'action_rules'].includes(moduleKey)) {
       await applyMenuPermissions();
@@ -8730,7 +8865,14 @@ async function submitAdd(moduleKey) {
     if (currentView === 'detail' && currentModule && moduleKey !== currentModule) {
       // Added a child record from parent detail: refresh parent detail view in-place
       const parentPkField = MODULES[currentModule].pk;
-      await openDetailInternal(currentModule, currentRecord[parentPkField], true, true);
+      const parentPkVal = currentRecord[parentPkField];
+      await openDetailInternal(currentModule, parentPkVal, true, true);
+      if (REQUEST_CHILD_RELOAD_MODULES.includes(moduleKey)) {
+        setTimeout(() => {
+          window.switchTab(moduleKey);
+          loadChildTable(moduleKey, parentViewKeyForAdd || currentModule, parentPkVal);
+        }, 150);
+      }
     } else {
       // Added a top-level record: navigate to it or refresh table
       if (['permissions', 'exception_rules', 'action_rules'].includes(moduleKey)) {
@@ -9437,7 +9579,7 @@ window.isChildTableActionAllowed = function(childKey, actionId, parentKey = curr
     return isActionAllowedWithContext(childKey, actionId, normalizedParentKey);
   }
 
-  const requestChildren = ['expense', 'payment', 'invoice', 'mtr', 'service', 'asset'];
+  const requestChildren = ['expense', 'payment', 'invoice', 'mtr', 'service', 'asset', 'contract'];
   if (!requestChildren.includes(childKey)) {
     return isActionAllowedWithContext(childKey, actionId, normalizedParentKey);
   }
@@ -10755,6 +10897,55 @@ function buildFilterSidebar(viewKey, data) {
   return html;
 }
 
+function getDashboardFilterValue(viewKey, row, filterKey) {
+  if (filterKey === 'fy') return row._cache?.fy || getFiscalYear(row.sr_submitted_date || row.created_date);
+  if (filterKey === 'sr_status') return row.sr_status || 'Unknown';
+  if (filterKey === 'process_status') return row.process_status || 'Unknown';
+  if (filterKey === 'approval_status') return row._cache?.approvalStatus || getApprovalStatusForUser(row);
+  if (filterKey === 'rating_status') {
+    return row._cache?.ratingStatus || ((row.rating && typeof row.rating === 'object' && row.rating.point !== undefined && row.rating.point !== null) ? 'Rated' : 'Pending Rating');
+  }
+  if (filterKey === 'sr_owner') {
+    let owners = [];
+    if (Array.isArray(row.sr_owner)) {
+      owners = row.sr_owner;
+    } else if (typeof row.sr_owner === 'string') {
+      owners = row.sr_owner.split(',').map(s => s.trim().replace(/^\[|\]$/g, '')).filter(Boolean);
+    }
+    const ownerNames = owners.map(email => resolveEmployeeName(email) || email || 'Unknown');
+    return ownerNames.length > 0 ? ownerNames : ['Unknown'];
+  }
+  return row[filterKey] || 'Unknown';
+}
+
+function rowMatchesDashboardFilters(viewKey, row, { searchQuery = '', excludeFilterKey = null } = {}) {
+  if (searchQuery) {
+    const requestId = (row.request_id || '').toLowerCase();
+    const policyName = (row.policy_name || '').toLowerCase();
+    const requester = (row.requester || '').toLowerCase();
+    const srOwner = Array.isArray(row.sr_owner) ? row.sr_owner.join(', ').toLowerCase() : (row.sr_owner || '').toLowerCase();
+    const description = (row.description || '').toLowerCase();
+    const requesterName = row._cache?.requesterName || '';
+    const srOwnerName = row._cache?.srOwnerNameLc || '';
+    const matches = requestId.includes(searchQuery) ||
+                    policyName.includes(searchQuery) ||
+                    requester.includes(searchQuery) ||
+                    srOwner.includes(searchQuery) ||
+                    description.includes(searchQuery) ||
+                    requesterName.includes(searchQuery) ||
+                    srOwnerName.includes(searchQuery);
+    if (!matches) return false;
+  }
+
+  for (const [filterKey, filterValues] of Object.entries(dashboardFilters)) {
+    if (filterKey === excludeFilterKey || !(filterValues instanceof Set) || filterValues.size === 0) continue;
+    const value = getDashboardFilterValue(viewKey, row, filterKey);
+    const values = Array.isArray(value) ? value : [value];
+    if (!values.some(v => filterValues.has(String(v)))) return false;
+  }
+  return true;
+}
+
 function getCurrentStep(r) {
   if (r.process_status === 'Completed' || r.sr_status === 'Closed') {
     if (r.process_status === 'Completed') return 'Completed';
@@ -10912,63 +11103,7 @@ function applyDashboardFilters(viewKey) {
 
   const searchQuery = (moduleStates[viewKey]?.search || '').toLowerCase().trim();
 
-  // Filter data
-  const filteredData = dashboardData.filter(r => {
-    // Apply local search filter
-    if (searchQuery) {
-      const requestId = (r.request_id || '').toLowerCase();
-      const policyName = (r.policy_name || '').toLowerCase();
-      const requester = (r.requester || '').toLowerCase();
-      const srOwner = (r.sr_owner || '').toLowerCase();
-      const description = (r.description || '').toLowerCase();
-      const requesterName = r._cache?.requesterName || '';
-      const srOwnerName = r._cache?.srOwnerNameLc || '';
-
-      const matches = requestId.includes(searchQuery) ||
-                      policyName.includes(searchQuery) ||
-                      requester.includes(searchQuery) ||
-                      srOwner.includes(searchQuery) ||
-                      description.includes(searchQuery) ||
-                      requesterName.includes(searchQuery) ||
-                      srOwnerName.includes(searchQuery);
-      if (!matches) return false;
-    }
-
-    const fy = r._cache?.fy || getFiscalYear(r.sr_submitted_date || r.created_date);
-    const sr_status = r.sr_status || 'Unknown';
-    const process_status = r.process_status || 'Unknown';
-    const approval_status = r._cache?.approvalStatus || getApprovalStatusForUser(r);
-    const sr_owner = r._cache?.srOwnerName || resolveEmployeeName(r.sr_owner) || 'Unknown';
-    const isRated = (r.rating && typeof r.rating === 'object' && r.rating.point !== undefined && r.rating.point !== null);
-    const rating_status = isRated ? 'Rated' : 'Pending Rating';
-
-    for (const [filterKey, filterValues] of Object.entries(dashboardFilters)) {
-      if (filterValues.size === 0) continue;
-
-      if (filterKey === 'sr_owner') {
-        let owners = [];
-        if (Array.isArray(r.sr_owner)) {
-          owners = r.sr_owner;
-        } else if (typeof r.sr_owner === 'string') {
-          owners = r.sr_owner.split(',').map(s => s.trim().replace(/^\[|\]$/g, '')).filter(Boolean);
-        }
-        const ownerNames = owners.map(email => resolveEmployeeName(email) || email || 'Unknown');
-        if (owners.length === 0) ownerNames.push('Unknown');
-        const hasMatch = ownerNames.some(name => filterValues.has(name));
-        if (!hasMatch) return false;
-      } else {
-        let cardValue = '';
-        if (filterKey === 'fy') cardValue = fy;
-        else if (filterKey === 'sr_status') cardValue = sr_status;
-        else if (filterKey === 'process_status') cardValue = process_status;
-        else if (filterKey === 'approval_status') cardValue = approval_status;
-        else if (filterKey === 'rating_status') cardValue = rating_status;
-
-        if (!filterValues.has(cardValue)) return false;
-      }
-    }
-    return true;
-  });
+  const filteredData = dashboardData.filter(r => rowMatchesDashboardFilters(viewKey, r, { searchQuery }));
 
   // Paginate
   const total = filteredData.length;
@@ -11071,46 +11206,26 @@ function applyDashboardFilters(viewKey) {
   // Faceted Search: Update Dropdown Filter counts dynamically
   const filterInputs = document.querySelectorAll(`#view-${viewKey} .dv-filter-option input`);
   if (filterInputs.length > 0) {
-      const counts = {};
-      filteredData.forEach(r => {
-         const fy = r._cache?.fy || getFiscalYear(r.sr_submitted_date || r.created_date);
-         const sr_status = r.sr_status || 'Unknown';
-         const process_status = r.process_status || 'Unknown';
-         const approval_status = r._cache?.approvalStatus || getApprovalStatusForUser(r);
-         const rating_status = r._cache?.ratingStatus || ((r.rating !== null && r.rating !== undefined) ? 'Rated' : 'Pending Rating');
-         
-         counts['fy_' + fy] = (counts['fy_' + fy] || 0) + 1;
-         if (viewKey === 'my_request') {
-             counts['sr_status_' + sr_status] = (counts['sr_status_' + sr_status] || 0) + 1;
-             counts['process_status_' + process_status] = (counts['process_status_' + process_status] || 0) + 1;
-             counts['rating_status_' + rating_status] = (counts['rating_status_' + rating_status] || 0) + 1;
-         } else if (viewKey === 'my_approval') {
-             counts['approval_status_' + approval_status] = (counts['approval_status_' + approval_status] || 0) + 1;
-             counts['process_status_' + process_status] = (counts['process_status_' + process_status] || 0) + 1;
-         } else if (viewKey === 'my_task') {
-             counts['process_status_' + process_status] = (counts['process_status_' + process_status] || 0) + 1;
-             counts['approval_status_' + approval_status] = (counts['approval_status_' + approval_status] || 0) + 1;
-         } else if (viewKey === 'my_team') {
-             let owners = [];
-             if (Array.isArray(r.sr_owner)) {
-                 owners = r.sr_owner;
-             } else if (typeof r.sr_owner === 'string') {
-                 owners = r.sr_owner.split(',').map(s => s.trim().replace(/^\[|\]$/g, '')).filter(Boolean);
-             }
-             const ownerNames = owners.map(email => resolveEmployeeName(email) || email || 'Unknown');
-             if (owners.length === 0) ownerNames.push('Unknown');
-             
-             ownerNames.forEach(name => {
-                 counts['sr_owner_' + name] = (counts['sr_owner_' + name] || 0) + 1;
-             });
-             counts['process_status_' + process_status] = (counts['process_status_' + process_status] || 0) + 1;
-         }
+      const countsByFilterKey = {};
+      const filterKeys = [...new Set(Array.from(filterInputs).map(input => input.dataset.filterKey).filter(Boolean))];
+      filterKeys.forEach(filterKey => {
+        const counts = {};
+        dashboardData.forEach(r => {
+          if (!rowMatchesDashboardFilters(viewKey, r, { searchQuery, excludeFilterKey: filterKey })) return;
+          const value = getDashboardFilterValue(viewKey, r, filterKey);
+          const values = Array.isArray(value) ? value : [value];
+          values.forEach(v => {
+            const key = String(v);
+            counts[key] = (counts[key] || 0) + 1;
+          });
+        });
+        countsByFilterKey[filterKey] = counts;
       });
-      
+
       filterInputs.forEach(input => {
          const key = input.dataset.filterKey;
          const val = input.dataset.filterValue;
-         const newCount = counts[key + '_' + val] || 0;
+         const newCount = countsByFilterKey[key]?.[String(val)] || 0;
          const countEl = input.parentElement.querySelector('.dv-filter-count');
          if (countEl) countEl.textContent = formatNumber(newCount);
       });

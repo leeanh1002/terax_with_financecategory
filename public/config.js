@@ -425,7 +425,7 @@ const MODULES = {
     endpoint: '/table/request',
     pk: 'request_id',
     icon: '🛠️',
-    children: ['comment', 'expense', 'payment', 'invoice', 'mtr', 'service', 'asset', 'logs'],
+    children: ['comment', 'expense', 'payment', 'invoice', 'mtr', 'service', 'asset', 'contract', 'logs'],
     columns: [
       { key: 'request_id', label: 'ID', hidden: true },
       { key: 'request_type', label: 'Process Type', labelKey: 'col.process_type', optionsFrom: 'policy', optionValue: 'policy_id', optionLabel: 'policy_name' },
@@ -1022,6 +1022,61 @@ const MODULES = {
     displayName: (r) => r.office_asset_id || r.asset_name,
   },
 
+  contract: {
+    label: 'Contracts',
+    subtitle: 'Manage request contracts',
+    endpoint: '/table/contract',
+    pk: 'contract_id',
+    icon: 'description',
+    columns: [
+      { key: 'contract_id', label: 'Contract ID', hidden: true },
+      { key: 'contract_name_or_description', label: 'Description' },
+      { key: 'type', label: 'Type' },
+      { key: 'contract_owner', label: 'Owner', optionsFrom: 'employee', optionValue: 'email', optionLabel: 'full_name' },
+      { key: 'contract_signed_date', label: 'Signed Date' },
+      { key: 'value_before_vat', label: 'Value' },
+      { key: 'currency', label: 'Currency' },
+      { key: 'request', label: 'Request', optionsFrom: 'request', optionValue: 'request_id', optionLabel: 'description' }
+    ],
+    fields: [
+      { section: 'contract summary' },
+      { key: 'contract_id', label: 'CONTRACT ID', type: 'text', editReadonly: true },
+      { key: 'request', label: 'REQUEST', type: 'select', optionsFrom: 'request', optionValue: 'request_id', optionLabel: 'description', hidden: true },
+      { key: 'my_company', label: 'MY COMPANY', type: 'select', optionsFrom: 'my_company', optionValue: 'my_company_id', optionLabel: 'company_shortname', required: true },
+      { key: 'contract_owner', label: 'CONTRACT OWNER', type: 'select', optionsFrom: 'employee', optionValue: 'email', optionLabel: 'full_name', required: true },
+      { key: 'type', label: 'TYPE', type: 'select', options: ['Service Agreement', 'Purchase Contract', 'NDA', 'SOW', 'Other'], required: true },
+      { key: 'contract_name_or_description', label: 'DESCRIPTION', type: 'textarea', full: true, required: true },
+      { section: 'commercial' },
+      { key: 'contractor', label: 'CONTRACTOR', type: 'select', optionsFrom: 'company', optionValue: 'company_id', optionLabel: 'company_shortname' },
+      { key: 'project', label: 'PROJECT', type: 'text' },
+      { key: 'contractspood_no', label: 'CONTRACT/SPOOD NO', type: 'text' },
+      { key: 'contract_signed_date', label: 'SIGNED DATE', type: 'date', required: true },
+      { key: 'value_before_vat', label: 'VALUE BEFORE VAT', type: 'text', required: true },
+      { key: 'vat_value', label: 'VAT VALUE', type: 'text' },
+      { key: 'currency', label: 'CURRENCY', type: 'select', options: ['VND', 'USD', 'EUR', 'MMK', 'SGD', 'THB'], required: true },
+      { key: 'exchance_rate', label: 'EXCHANGE RATE', type: 'text' }
+    ],
+    detailFields: [
+      { section: 'contract summary' },
+      { key: 'contract_id', label: 'CONTRACT ID' },
+      { key: 'type', label: 'TYPE' },
+      { key: 'contract_owner', label: 'CONTRACT OWNER' },
+      { key: 'contract_name_or_description', label: 'DESCRIPTION' },
+      { section: 'commercial' },
+      { key: 'my_company', label: 'MY COMPANY' },
+      { key: 'contractor', label: 'CONTRACTOR' },
+      { key: 'project', label: 'PROJECT' },
+      { key: 'contractspood_no', label: 'CONTRACT/SPOOD NO' },
+      { key: 'contract_signed_date', label: 'SIGNED DATE' },
+      { key: 'value_before_vat', label: 'VALUE BEFORE VAT' },
+      { key: 'vat_value', label: 'VAT VALUE' },
+      { key: 'currency', label: 'CURRENCY' },
+      { key: 'exchance_rate', label: 'EXCHANGE RATE' },
+      { key: 'request', label: 'REQUEST' }
+    ],
+    displayName: (r) => r.contract_name_or_description || r.contract_id,
+  },
+
   exception_rules: {
     label: 'Menu',
     subtitle: 'Manage slice and automation access',
@@ -1072,7 +1127,7 @@ const MODULES = {
         // My Views
         'my_request', 'my_approval', 'my_task', 'my_team',
         // Request process tables
-        'request', 'comment', 'expense', 'payment', 'invoice', 'mtr', 'service', 'asset',
+        'request', 'comment', 'expense', 'payment', 'invoice', 'mtr', 'service', 'asset', 'contract',
         // Organization
         'my_company', 'department', 'employee', 'employee_active',
         // Process & configuration

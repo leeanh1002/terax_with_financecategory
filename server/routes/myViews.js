@@ -211,11 +211,24 @@ router.get('/:viewType', async (req, res) => {
   try {
     let query = '';
     let values = [];
+    const approverRaw = (idx) => `COALESCE(r.approval_flow->'steps'->${idx}->>'action_by', r.approval_flow->'steps'->${idx}->>'approver')`;
+    const approverEmail = (idx) => `COALESCE((SELECT emp_ref.email FROM employee emp_ref WHERE emp_ref.employee_id = ${approverRaw(idx)} OR LOWER(emp_ref.email) = LOWER(${approverRaw(idx)}) LIMIT 1), ${approverRaw(idx)})`;
+    const approvalSelect = `
+        ${approverEmail(0)} AS tier_1_approval,
+        r.approval_flow->'steps'->0->>'status' AS tier_1_status,
+        r.approval_flow->'steps'->0->>'action_date' AS tier_1_update_date,
+        ${approverEmail(1)} AS tier_2_approval,
+        r.approval_flow->'steps'->1->>'status' AS tier_2_status,
+        r.approval_flow->'steps'->1->>'action_date' AS tier_2_update_date,
+        ${approverEmail(2)} AS tier_3_approval,
+        r.approval_flow->'steps'->2->>'status' AS tier_3_status,
+        r.approval_flow->'steps'->2->>'action_date' AS tier_3_update_date
+    `;
 
     if (viewType === 'my-request') {
       // Requests where user is sr_creater or requester
       query = `
-        SELECT r.*, mc.company_shortname as company_id, p.policy_name 
+        SELECT r.*, mc.company_shortname as company_id, p.policy_name, ${approvalSelect}
         FROM request r
         LEFT JOIN employee e ON r.requester = e.email
         LEFT JOIN my_company mc ON e.company_id = mc.my_company_id
@@ -230,7 +243,7 @@ router.get('/:viewType', async (req, res) => {
       // Requests where user is one of the tier approvers
       // Exclude requests where a preceding tier has already rejected
       query = `
-        SELECT r.*, mc.company_shortname as company_id, p.policy_name 
+        SELECT r.*, mc.company_shortname as company_id, p.policy_name, ${approvalSelect}
         FROM request r
         LEFT JOIN employee e ON r.requester = e.email
         LEFT JOIN my_company mc ON e.company_id = mc.my_company_id
@@ -238,9 +251,16 @@ router.get('/:viewType', async (req, res) => {
         WHERE r.sr_status != 'Draft'
           ${isSuperAdmin ? '' : 'AND r.deleted_at IS NULL'}
           AND (
-            r.tier_1_approval = $1
-            OR (r.tier_2_approval = $1 AND COALESCE(LOWER(r.tier_1_status), '') != 'rejected')
-            OR (r.tier_3_approval = $1 AND COALESCE(LOWER(r.tier_1_status), '') != 'rejected' AND COALESCE(LOWER(r.tier_2_status), '') != 'rejected')
+            LOWER(COALESCE(${approverEmail(0)}, '')) = $1
+            OR (
+              LOWER(COALESCE(${approverEmail(1)}, '')) = $1
+              AND COALESCE(LOWER(r.approval_flow->'steps'->0->>'status'), '') != 'rejected'
+            )
+            OR (
+              LOWER(COALESCE(${approverEmail(2)}, '')) = $1
+              AND COALESCE(LOWER(r.approval_flow->'steps'->0->>'status'), '') != 'rejected'
+              AND COALESCE(LOWER(r.approval_flow->'steps'->1->>'status'), '') != 'rejected'
+            )
           )
         ORDER BY r.created_date DESC NULLS LAST
         LIMIT 1000
@@ -249,7 +269,7 @@ router.get('/:viewType', async (req, res) => {
     } else if (viewType === 'my-task') {
       // Requests where user is sr_owner
       query = `
-        SELECT r.*, mc.company_shortname as company_id, p.policy_name 
+        SELECT r.*, mc.company_shortname as company_id, p.policy_name, ${approvalSelect}
         FROM request r
         LEFT JOIN employee e ON r.requester = e.email
         LEFT JOIN my_company mc ON e.company_id = mc.my_company_id
@@ -264,16 +284,25 @@ router.get('/:viewType', async (req, res) => {
       // Requests where user is policy_lead OR the manager of the sr_owner
       // AND sr_status = 'Approved'
       query = `
-        SELECT DISTINCT ON (r.created_date, r.request_id) r.*, mc.company_shortname as company_id, p.policy_name, emp.full_name as sr_owner_fullname, emp.direct_manager
+        SELECT DISTINCT ON (r.created_date, r.request_id) r.*, mc.company_shortname as company_id, p.policy_name, emp.full_name as sr_owner_fullname, emp.direct_manager, ${approvalSelect}
         FROM request r
         LEFT JOIN employee e ON r.requester = e.email
         LEFT JOIN my_company mc ON e.company_id = mc.my_company_id
         LEFT JOIN policy_and_program p ON r.request_type = p.policy_id::text
         LEFT JOIN employee emp ON emp.email = ANY(r.sr_owner)
         WHERE (r.policy_lead = $1 OR emp.direct_manager = $1)
-          AND (r.tier_1_approval IS NULL OR r.tier_1_approval = '' OR r.tier_1_status IN ('Approved', 'approved'))
-          AND (r.tier_2_approval IS NULL OR r.tier_2_approval = '' OR r.tier_2_status IN ('Approved', 'approved'))
-          AND (r.tier_3_approval IS NULL OR r.tier_3_approval = '' OR r.tier_3_status IN ('Approved', 'approved'))
+          AND (
+            COALESCE(${approverEmail(0)}, '') = ''
+            OR r.approval_flow->'steps'->0->>'status' IN ('Approved', 'approved')
+          )
+          AND (
+            COALESCE(${approverEmail(1)}, '') = ''
+            OR r.approval_flow->'steps'->1->>'status' IN ('Approved', 'approved')
+          )
+          AND (
+            COALESCE(${approverEmail(2)}, '') = ''
+            OR r.approval_flow->'steps'->2->>'status' IN ('Approved', 'approved')
+          )
           AND r.sr_status NOT IN ('Draft', 'Rejected', 'Cancelled')
           ${isSuperAdmin ? '' : 'AND r.deleted_at IS NULL'}
         ORDER BY r.created_date DESC NULLS LAST, r.request_id

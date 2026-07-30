@@ -47,6 +47,28 @@ class RequestModel {
     if (!data.request_type || !data.requester) return;
 
     try {
+      const resolveEmployeeRef = async (value) => {
+        if (!value || typeof value !== 'string') return value;
+        const trimmed = value.trim();
+        if (!trimmed) return trimmed;
+        if (trimmed.includes('@')) return trimmed.toLowerCase();
+        const empRes = await client.query(
+          'SELECT email FROM employee WHERE employee_id = $1 OR email = $1',
+          [trimmed]
+        );
+        return empRes.rows[0]?.email ? empRes.rows[0].email.toLowerCase() : trimmed;
+      };
+
+      const resolveEmployeeRefs = async (value) => {
+        if (!value || typeof value !== 'string') return value;
+        const refs = value.split(',').map(s => s.trim()).filter(Boolean);
+        const resolved = [];
+        for (const ref of refs) {
+          resolved.push(await resolveEmployeeRef(ref));
+        }
+        return resolved.join(',');
+      };
+
       // 1. Find the matching Policy by policy_id (request_type holds the policy_id)
       const policyRes = await client.query(
         'SELECT tier1_approval, tier2_approval, tier3_approval, policy_lead, sr_owner, approval_level FROM policy_and_program WHERE policy_id = $1 OR policy_name = $1',
@@ -57,11 +79,12 @@ class RequestModel {
       const policy = policyRes.rows[0];
       const t1Config = policy.tier1_approval;
 
-      // Map tier 2, 3, policy_lead, sr_owner directly (all now store emails)
-      if (policy.tier2_approval) data.tier_2_approval = policy.tier2_approval;
-      if (policy.tier3_approval) data.tier_3_approval = policy.tier3_approval;
-      if (policy.policy_lead) data.policy_lead = policy.policy_lead;
-      if (policy.sr_owner) data.sr_owner = policy.sr_owner;
+      // Policy data may contain either employee emails or legacy EMP-* ids.
+      // Normalize to emails because approval/task views match against user.email.
+      if (policy.tier2_approval) data.tier_2_approval = await resolveEmployeeRef(policy.tier2_approval);
+      if (policy.tier3_approval) data.tier_3_approval = await resolveEmployeeRef(policy.tier3_approval);
+      if (policy.policy_lead) data.policy_lead = await resolveEmployeeRef(policy.policy_lead);
+      if (policy.sr_owner) data.sr_owner = await resolveEmployeeRefs(policy.sr_owner);
 
       if (t1Config) {
         if (t1Config.toLowerCase() === 'direct manager') {
@@ -71,11 +94,10 @@ class RequestModel {
             [data.requester]
           );
           if (empRes.rows.length > 0 && empRes.rows[0].direct_manager) {
-            data.tier_1_approval = empRes.rows[0].direct_manager; // already an email
+            data.tier_1_approval = await resolveEmployeeRef(empRes.rows[0].direct_manager);
           }
         } else {
-          // 3. Specific email stored directly in policy (since migration, all are emails)
-          data.tier_1_approval = t1Config;
+          data.tier_1_approval = await resolveEmployeeRef(t1Config);
         }
       }
 
@@ -116,7 +138,7 @@ class RequestModel {
       }
 
       // --- SETUP JSONB APPROVAL FLOW ---
-      let max_tiers = 3; 
+      let max_tiers = totalConfiguredTiers || 0;
       
       const reqApprovalLevel = (data.approval_level || 'Standard').toLowerCase();
       
@@ -138,11 +160,17 @@ class RequestModel {
       }
 
       const steps = [];
+      const approversByLevel = [
+        data.tier_1_approval || null,
+        data.tier_2_approval || null,
+        data.tier_3_approval || null
+      ];
       for (let i = 1; i <= max_tiers; i++) {
         steps.push({
           level: i,
           status: 'Not started yet',
-          action_by: null,
+          approver: approversByLevel[i - 1],
+          action_by: approversByLevel[i - 1],
           action_date: null
         });
       }
