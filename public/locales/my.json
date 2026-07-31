@@ -299,7 +299,7 @@
   "col.reply_to": "အကြောင်းပြန်ရန်",
   "col.owner_name": "ပိုင်ရှင်အမည်",
   "col.manager_name": "မန်နေဂျာအမည်",
-  "col.manager_email": "မန်နေဂျာအီးမေးလ်",
+  "col.manager_email": "Manager NAME",
   "col.employee": "ဝန်ထမ်း",
   "col.employee_id": "ဝန်ထမ်း ID",
   "col.policy_name": "မူဝါဒအမည်",

@@ -308,7 +308,7 @@
   "col.reply_to": "回复至",
   "col.owner_name": "拥有者姓名",
   "col.manager_name": "经理姓名",
-  "col.manager_email": "经理邮箱",
+  "col.manager_email": "Manager NAME",
   "col.employee": "员工",
   "col.employee_id": "员工ID",
   "col.policy_lead": "政策负责人",

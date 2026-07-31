@@ -569,7 +569,7 @@ router.get('/:tableName', async (req, res) => {
       ) as "${tableName}"`;
     } else if (tableName === 'expense') {
       baseTableOrCTE = `(
-        SELECT ex.*, mc.company_shortname as company_id, e.full_name as requester,
+        SELECT ex.*, COALESCE(ex.my_company, mc.company_shortname) as company_id, COALESCE(ex.my_company, mc.company_shortname) as my_company, e.full_name as requester,
           ROUND(COALESCE(ex.value_before_vat, 0) * COALESCE(ex.exchange_rate, 1)) as value_in_vnd,
           ROUND(COALESCE(ex.vat_value, 0) * COALESCE(ex.exchange_rate, 1)) as vat_value_in_vnd,
           (COALESCE(ex.value_before_vat, 0) + COALESCE(ex.vat_value, 0)) as total_value,
