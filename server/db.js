@@ -155,6 +155,12 @@ pool.query(`
       EXECUTE 'ALTER TABLE "invoice" ADD COLUMN notification_logs JSONB DEFAULT ''[]''::jsonb';
     END IF;
 
+    -- Add my_company to expense table and populate it
+    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'expense' AND column_name = 'my_company') THEN
+      EXECUTE 'ALTER TABLE "expense" ADD COLUMN my_company TEXT';
+      EXECUTE 'UPDATE "expense" ex SET my_company = mc.company_shortname FROM "request" r JOIN "employee" e ON r.requester = e.employee_id JOIN "my_company" mc ON e.company_id = mc.my_company_id WHERE ex.request = r.request_id';
+    END IF;
+
     -- Migrate cms_tenant_info domain if it exists
     IF EXISTS (SELECT FROM pg_tables WHERE schemaname = current_schema() AND tablename = 'cms_tenant_info') THEN
       UPDATE cms_tenant_info 

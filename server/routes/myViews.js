@@ -240,7 +240,6 @@ router.get('/:viewType', async (req, res) => {
       values = [empId];
     } else if (viewType === 'my-approval') {
       // Requests where user is one of the tier approvers
-      // Exclude requests where a preceding tier has already rejected
       query = `
         SELECT r.*, mc.company_shortname as company_id, p.policy_name 
         FROM request r
@@ -249,13 +248,18 @@ router.get('/:viewType', async (req, res) => {
         LEFT JOIN policy_and_program p ON r.request_type = p.policy_id::text
         WHERE r.sr_status != 'Draft'
           ${isSuperAdmin ? '' : 'AND r.deleted_at IS NULL'}
-          AND EXISTS (SELECT 1 FROM jsonb_array_elements(r.approval_flow->'steps') AS step WHERE LOWER(step->>'approver') = LOWER($1))
+          AND (
+            LOWER(r.tier_1_approval) = LOWER($1) OR LOWER(r.tier_1_approval) = LOWER($2) OR
+            LOWER(r.tier_2_approval) = LOWER($1) OR LOWER(r.tier_2_approval) = LOWER($2) OR
+            LOWER(r.tier_3_approval) = LOWER($1) OR LOWER(r.tier_3_approval) = LOWER($2) OR
+            EXISTS (SELECT 1 FROM jsonb_array_elements(r.approval_flow->'steps') AS step WHERE LOWER(step->>'approver') = LOWER($1) OR LOWER(step->>'approver') = LOWER($2))
+          )
         ORDER BY r.created_date DESC NULLS LAST
         LIMIT 1000
       `;
-      values = [empId];
+      values = [empId, user.email || ''];
     } else if (viewType === 'my-task') {
-      // Requests where user is sr_owner
+      // Requests where user is sr_owner and SR status is ready for task handling
       query = `
         SELECT r.*, mc.company_shortname as company_id, p.policy_name 
         FROM request r
@@ -263,6 +267,7 @@ router.get('/:viewType', async (req, res) => {
         LEFT JOIN my_company mc ON e.company_id = mc.my_company_id
         LEFT JOIN policy_and_program p ON r.request_type = p.policy_id::text
         WHERE LOWER($1) = ANY(SELECT LOWER(unnest) FROM unnest(r.sr_owner))
+          AND LOWER(r.sr_status) IN ('approved', 'closed')
           ${isSuperAdmin ? '' : 'AND r.deleted_at IS NULL'}
         ORDER BY r.created_date DESC NULLS LAST
         LIMIT 1000

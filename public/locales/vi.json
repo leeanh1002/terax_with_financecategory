@@ -366,7 +366,7 @@
   "col.reply_to": "Trả lời đến",
   "col.owner_name": "Tên chủ sở hữu",
   "col.manager_name": "Tên quản lý",
-  "col.manager_email": "Email quản lý",
+  "col.manager_email": "Manager NAME",
   "col.employee": "Nhân viên",
   "col.employee_id": "Mã nhân viên",
   "col.policy_name": "Tên chính sách",
