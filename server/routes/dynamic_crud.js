@@ -1110,12 +1110,14 @@ router.post('/:tableName', async (req, res) => {
       await validateRequestTypeRestrictions(data.requester, data.request_type, client);
 
       // Default statuses like AppSheet
-      if (data.sr_status === 'Submit' || data.sr_status === 'Submitted') data.sr_status = 'Pending Approval';
+      if (data.sr_status === 'Submit') data.sr_status = 'Submitted';
       if (!data.sr_status) data.sr_status = 'Draft';
 
-      if (data.sr_status === 'Pending Approval') {
-        
-        data.sr_submitted_date = new Date();
+      const isSubmittedStatus = ['Submitted', 'Pending Approval'].includes(data.sr_status);
+      if (isSubmittedStatus) {
+        const submitDate = new Date();
+        data.sr_submitted_date = submitDate;
+        data.tier_1_status = 'Pending Approval';
       } else {
         
       }
@@ -1126,7 +1128,7 @@ router.post('/:tableName', async (req, res) => {
       // Setup audit log column
       const tzTimeStr = new Date().toISOString();
       const logEntries = [{ timestamp: tzTimeStr, user: userEmployeeId, action: 'created request' }];
-      if (data.sr_status === 'Pending Approval') {
+      if (isSubmittedStatus) {
         logEntries.push({ timestamp: tzTimeStr, user: userEmployeeId, action: 'submitted request' });
       }
       data.log = JSON.stringify(logEntries);
@@ -1477,17 +1479,22 @@ router.put('/:tableName/:id', async (req, res) => {
   }
 
   if (tableName === 'request' && oldRecord) {
-    if (data.sr_status === 'Submit' || data.sr_status === 'Submitted') {
-      data.sr_status = 'Pending Approval';
+    if (data.sr_status === 'Submit') {
+      data.sr_status = 'Submitted';
     }
     const oldStatus = (oldRecord.sr_status || 'Draft').toLowerCase();
     const newStatus = (data.sr_status || '').toLowerCase();
+    if (newStatus === 'submitted') {
+      data.sr_status = 'Submitted';
+      data.tier_1_status = 'Pending Approval';
+    }
     if (['draft', 'rejected'].includes(oldStatus)) {
-      if (newStatus === 'pending approval') {
-        
+      if (['submitted', 'pending approval'].includes(newStatus)) {
+        const submitDate = new Date();
+        data.tier_1_status = 'Pending Approval';
         data.tier_2_status = 'Not started yet';
         data.tier_3_status = 'Not started yet';
-        data.sr_submitted_date = new Date();
+        data.sr_submitted_date = submitDate;
 
         const tzTimeStr = new Date().toISOString();
         const submitLog = { timestamp: tzTimeStr, user: userEmployeeId, action: 'submitted request' };
