@@ -431,22 +431,18 @@ function canUserEditRecord(moduleKey, record) {
   const actualModule = ['my_request', 'my_approval', 'my_task', 'my_team', 'request'].includes(moduleKey) ? 'request' : moduleKey;
 
   if (actualModule === 'request') {
-    const status = record.sr_status || 'Draft';
+    const tier1Status = (record.tier_1_status || '').toLowerCase().trim();
+    const isTier1Approved = tier1Status.startsWith('approved');
+    const srStatus = (record.sr_status || 'Draft').toLowerCase().trim();
+    const isLockedStatus = ['completed', 'closed', 'cancelled'].includes(srStatus);
+
+    // Hide edit button ONLY IF Tier 1 has approved, OR request is completed/closed/cancelled
+    if (isTier1Approved || isLockedStatus) {
+      return false;
+    }
+
     const creator = record.sr_creater;
     const requester = record.requester;
-    const tier1Status = record.tier_1_status || 'Not started yet';
-    const statusLower = status.toLowerCase();
-
-    // 1. Check status first - must be draft, rejected, or pending approval (with tier 1 not approved)
-    const isDraftOrRejected = ['draft', 'rejected'].includes(statusLower);
-    const isPendingApproval = ['submit', 'submitted', 'pending approval'].includes(statusLower);
-    const tier1Lower = (tier1Status || '').toLowerCase();
-    const isTier1Approved = tier1Lower.startsWith('approved');
-    const isEditableStatus = isDraftOrRejected || (isPendingApproval && !isTier1Approved);
-
-    if (!isEditableStatus) {
-      return false; // NO ONE (even Super Admin) can edit if it's not in editable status
-    }
 
     // 2. Super Admin can edit if the status itself is editable
     if (authUser.role && authUser.role.toUpperCase() === 'SUPER ADMIN') return true;
@@ -539,10 +535,27 @@ function canUserEditRecord(moduleKey, record) {
 
 function canUserDeleteRecord(moduleKey, record) {
   if (!authUser) return false;
-  if (authUser.role && authUser.role.toUpperCase() === 'SUPER ADMIN') return true;
 
-  if (['my_request', 'my_approval', 'my_task', 'my_team', 'request'].includes(moduleKey)) {
-    return ['draft', 'cancelled'].includes((record.sr_status || '').toLowerCase());
+  const actualModule = ['my_request', 'my_approval', 'my_task', 'my_team', 'request'].includes(moduleKey) ? 'request' : moduleKey;
+
+  if (actualModule === 'request') {
+    const tier1Status = (record.tier_1_status || '').toLowerCase().trim();
+    const isTier1Approved = tier1Status.startsWith('approved');
+    const srStatus = (record.sr_status || 'Draft').toLowerCase().trim();
+    const isLockedStatus = ['completed', 'closed', 'cancelled'].includes(srStatus);
+
+    // Hide delete button ONLY IF Tier 1 has approved, OR request is completed/closed/cancelled
+    if (isTier1Approved || isLockedStatus) {
+      return false;
+    }
+
+    if (authUser.role && authUser.role.toUpperCase() === 'SUPER ADMIN') return true;
+
+    const userEmail = (authUser.email || '').toLowerCase();
+    const creator = (record.sr_creater || '').toLowerCase();
+    const requester = (record.requester || '').toLowerCase();
+
+    return userEmail === creator || userEmail === requester;
   }
 
   const childModules = ['expense', 'payment', 'invoice', 'mtr', 'service', 'asset'];
@@ -3530,7 +3543,7 @@ async function renderTableView(moduleKey, page = 1, skipFetch = false) {
 
     const dropdownFiltersHTML = buildDropdownFiltersHTML(moduleKey);
     const isSidebarModule = (moduleKey === 'employee' || moduleKey === 'employee_active' || moduleKey === 'payment' || moduleKey === 'expense' || moduleKey === 'invoice' || moduleKey === 'request' || moduleKey === 'service' || moduleKey === 'asset' || moduleKey === 'mtr' || moduleKey === 'account' || moduleKey === 'my_company' || moduleKey === 'request_activity_log' || !!(mod && mod.groupBy));
-    const noAddButtonModules = new Set(['my_company', 'employee', 'employee_active', 'payment', 'expense', 'invoice', 'account', 'service', 'asset', 'policy']);
+    const noAddButtonModules = new Set(['my_company', 'employee', 'employee_active', 'payment', 'expense', 'invoice', 'account', 'service', 'asset', 'policy', 'my_approval', 'my_task', 'my_team']);
 
     const actionsHTML = `
       ${await buildActionButtons(moduleKey)}
@@ -7619,7 +7632,6 @@ async function loadChildTable(childKey, parentKey, parentPkVal, customData) {
                    <table class="table modern-table" style="width: 100%; min-width: max-content; border-collapse: collapse; margin: 0;">
                      <thead>
                        <tr style="border-bottom: 1px solid #E2E8F0; background: #F8FAFC;">
-                         <th style="padding: 12px 8px; width: 36px;"></th>
                          ${cols.map(c => `<th style="padding: 12px 14px; text-align: left; font-size:11px; font-weight: 600; text-transform: uppercase; color: #64748B; letter-spacing: 0.5px; white-space: nowrap;">${escapeHTML(t(c.labelKey || ('col.' + c.key), c.label))}</th>`).join('')}
                        </tr>
                      </thead>
@@ -7632,14 +7644,6 @@ async function loadChildTable(childKey, parentKey, parentPkVal, customData) {
                          });
                          
                          const rowClickTarget = childKey === 'opportunity_list' ? 'policy' : childKey;
-                         const canAddChild = isChildTableActionAllowed(childKey, 'add', parentKey);
-                         const rowActionsHtml = canAddChild ? `
-                           <td style="padding: 6px 8px; width: 36px; text-align: center; white-space: nowrap;" onclick="event.stopPropagation()">
-                             <div style="display:flex; justify-content:center; align-items:center;">
-                               <button class="btn-table-action" style="background:transparent; border:none; color:#64748B; cursor:pointer;" title="${typeof t === 'function' ? t('table.duplicate', 'Duplicate') : 'Duplicate'}" onclick="event.stopPropagation(); duplicateRecord('${childKey}', '${pkVal}')"><span class="material-symbols-rounded" style="font-size:16px;">content_copy</span></button>
-                             </div>
-                           </td>` : '<td style="padding:6px 8px; width:36px;"></td>';
-                         
                          return `
                            <tr onclick="window.location.hash = '${rowClickTarget}/${pkVal}'" style="cursor: pointer; border-bottom: 1px solid #F1F5F9; transition: background 0.15s;" class="child-table-row">
                              ${rowActionsHtml}
@@ -7693,7 +7697,6 @@ async function loadChildTable(childKey, parentKey, parentPkVal, customData) {
                    <table class="table modern-table" style="width: 100%; border-collapse: collapse; margin: 0;">
                      <thead>
                        <tr style="border-bottom: 1px solid var(--border);">
-                         <th style="padding: 10px 8px; width: 36px;"></th>
                          ${cols.map(c => `<th style="padding: 10px 14px; text-align: left; font-size:10px; font-weight: 600; text-transform: uppercase; color: var(--text-muted); letter-spacing: 0.5px; white-space: nowrap;">${escapeHTML(t('col.' + c.key, c.label))}</th>`).join('')}
                        </tr>
                      </thead>
@@ -7706,13 +7709,6 @@ async function loadChildTable(childKey, parentKey, parentPkVal, customData) {
                          });
                          
                          const rowClickTarget = childKey === 'opportunity_list' ? 'policy' : childKey;
-                         const canAddChild = isChildTableActionAllowed(childKey, 'add', parentKey);
-                         const rowActionsHtml = canAddChild ? `
-                           <td style="padding: 6px 8px; width: 36px; text-align: center; white-space: nowrap;" onclick="event.stopPropagation()">
-                             <div style="display:flex; justify-content:center; align-items:center;">
-                               <button class="btn-table-action" title="${typeof t === 'function' ? t('table.duplicate', 'Duplicate') : 'Duplicate'}" onclick="event.stopPropagation(); duplicateRecord('${childKey}', '${pkVal}')"><span class="material-symbols-rounded">content_copy</span></button>
-                             </div>
-                           </td>` : '<td style="padding:6px 8px; width:36px;"></td>';
                          
                          return `
                            <tr onclick="window.location.hash = '${rowClickTarget}/${pkVal}'" style="cursor: pointer; border-bottom: 1px solid var(--border-light); transition: background 0.15s;" class="child-table-row">
@@ -9250,8 +9246,18 @@ async function submitAdd(moduleKey) {
     ? activeHashModule
     : parentModuleKeyForAdd;
 
-  if (moduleKey === 'payment' && !data.payment_status) {
-    data.payment_status = 'Draft';
+  if (moduleKey === 'payment') {
+    if (!data.payment_status) {
+      data.payment_status = 'Draft';
+    }
+    if (data.due_date) {
+      const dueStr = String(data.due_date).split('T')[0];
+      const todayStr = new Date().toISOString().split('T')[0];
+      if (dueStr < todayStr) {
+        showToast(typeof t === 'function' ? t('msg.due_date_past', 'Due Date cannot be in the past. Please select today or a future date.') : 'Due Date cannot be in the past. Please select today or a future date.', 'error');
+        return;
+      }
+    }
   }
 
   if (moduleKey === 'asset' && (!data.office_asset_id || data.office_asset_id.trim() === '')) {
@@ -9366,6 +9372,16 @@ async function submitAdd(moduleKey) {
 async function submitEdit(moduleKey, pkVal) {
   const mod = MODULES[moduleKey];
   const data = collectFormData(moduleKey);
+
+  if (moduleKey === 'payment' && data.due_date) {
+    const dueStr = String(data.due_date).split('T')[0];
+    const todayStr = new Date().toISOString().split('T')[0];
+    if (dueStr < todayStr) {
+      showToast(typeof t === 'function' ? t('msg.due_date_past', 'Due Date cannot be in the past. Please select today or a future date.') : 'Due Date cannot be in the past. Please select today or a future date.', 'error');
+      return;
+    }
+  }
+
   let endpointPath = `${getWriteEndpoint(mod)}/${pkVal}${mod.pk ? '?pk=' + mod.pk : ''}`;
   if (currentView === 'detail' && moduleKey !== currentModule && currentModule) {
     const sep = endpointPath.includes('?') ? '&' : '?';
@@ -10040,7 +10056,11 @@ window.isActionAllowedWithContext = function(childKey, actionId, parentKey) {
 window.isChildTableActionAllowed = function(childKey, actionId, parentKey = currentModule) {
   let normalizedParentKey = parentKey;
 
-  if (normalizedParentKey === 'my_company' && actionId === 'add' && (childKey === 'employee' || childKey === 'policy')) {
+  const hashModule = window.location.hash.replace('#', '').split('/')[0];
+  const isMyRequestView = hashModule === 'my_request' || normalizedParentKey === 'my_request' || currentModule === 'my_request';
+
+  // For my_request menu: ALWAYS hide all child table 'add' buttons in detail view for all users
+  if (actionId === 'add' && isMyRequestView) {
     return false;
   }
 
@@ -11092,7 +11112,7 @@ function renderDashboardView(viewKey, data) {
         <!-- Table Actions Inline -->
         <div class="table-actions-wrapper" id="table-actions-${viewKey}" style="display:flex; gap:8px; align-items:center;">
           <button class="btn dashboard-filter-toggle" id="dashboard-filter-toggle-${viewKey}" type="button" aria-expanded="${!window.dashboardFilterSidebarHidden[viewKey]}" onclick="toggleDashboardFilterSidebar('${viewKey}')"><span class="material-symbols-rounded">filter_list</span><span class="dashboard-filter-toggle-label">${window.dashboardFilterSidebarHidden[viewKey] ? 'Hiện filter' : 'Ẩn filter'}</span></button>
-          ${isActionAllowed(viewKey, 'add') ? 
+          ${isActionAllowed(viewKey, 'add') && !['my_approval', 'my_task', 'my_team'].includes(viewKey) ? 
             `<button class="btn" onclick="openAddModal('request')" style="background:#FF6A00 !important; color:#ffffff !important; border:none !important; border-radius:8px !important; padding:8px 24px !important; font-weight:600 !important; font-size:13px !important; height:40px !important; display:inline-flex !important; align-items:center !important; justify-content:center !important; box-shadow: 0 4px 12px rgba(255, 106, 0, 0.15) !important; transition: all 0.2s ease !important;" onmouseover="this.style.background='#ea580c !important'" onmouseout="this.style.background='#FF6A00 !important'">+ Add</button>` : ''
           }
         </div>
@@ -11549,7 +11569,6 @@ function buildRequestCards(viewKey, data) {
           </td>
           ${ratingCellHTML}
           <td style="padding: 12px 16px; font-size: 13px; font-weight: 400; color: #6B7280; font-family: 'Inter', sans-serif; white-space: nowrap;">${escapeHTML(createdDateOnly)}</td>
-          ${actionCellHTML}
         </tr>
       `;
     }
@@ -11598,8 +11617,7 @@ function applyDashboardFilters(viewKey) {
   // Render cards
   if (['my_request', 'my_approval', 'my_task', 'my_team'].includes(viewKey)) {
     const showRatingHeader = !['my_team', 'my_task', 'my_approval'].includes(viewKey);
-    const showDashboardActions = !['my_approval', 'my_task'].includes(viewKey);
-    const colspanVal = showRatingHeader ? 8 : (showDashboardActions ? 7 : 5);
+    const colspanVal = showRatingHeader ? 7 : 6;
     const ratingHeaderHTML = showRatingHeader ? `<th style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: left; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">${typeof t === 'function' ? t('col.rating', 'Rating') : 'Rating'}</th>` : '';
     const actionMenuHeaderHTML = showDashboardActions ? `<th style="width: 44px; padding: 12px 6px; text-align: center; border-bottom: 1px solid #E5E7EB;"></th>` : '';
     const actionHeaderHTML = showDashboardActions ? `<th style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: center; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">Actions</th>` : '';
@@ -11620,7 +11638,6 @@ function applyDashboardFilters(viewKey) {
               <th style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: left; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">SR Status</th>
               ${ratingHeaderHTML}
               <th style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: left; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">${dateHeaderLabel}</th>
-              ${actionHeaderHTML}
             </tr>
           </thead>
           <tbody>

@@ -457,9 +457,9 @@ const MODULES = {
       { key: 'process_type_description', label: 'PROCESS TYPE DESCRIPTION', type: 'textarea', createReadonly: true, editReadonly: true, full: true },
       { key: 'description', label: 'DESCRIPTION', type: 'textarea', full: true, required: true },
       { section: 'request detail' },
+      { key: 'elements', label: 'ELEMENTS', type: 'multiselect', options: ['Expense', 'Payment', 'Invoice', 'MTR', 'Service', 'Asset', 'Contract'], createHidden: true, full: true },
       { key: 'comment', label: 'COMMENT', type: 'textarea', full: true },
       { key: 'file', label: 'FILE', type: 'file', full: true },
-      { key: 'elements', label: 'Elements', type: 'multiselect', options: ['CONTRACT', 'EXPENSE', 'PAYMENT', 'SERVICE', 'ASSET'], full: true },
     ],
     detailFields: [
       { section: 'request information' },
@@ -719,7 +719,7 @@ const MODULES = {
       { key: 'exchange_rate', label: 'EXCHANGE RATE', type: 'text', onchange: 'handlePaymentValueChange()', required: true },
       { key: 'value_in_vnd', label: 'VALUE IN VND', type: 'text', createReadonly: true, editReadonly: true },
       { key: 'payment_method', label: 'PAYMENT METHOD', type: 'segmented', options: ['Bank TT', 'Cash', 'Other'], defaultValue: 'Bank TT', required: true },
-      { key: 'due_date', label: 'DUE DATE', type: 'date', required: true },
+      { key: 'due_date', label: 'DUE DATE', type: 'date', minDate: 'today', required: true },
       { section: 'payment information' },
       { key: 'payment_type', label: 'PAYMENT TYPE', type: 'segmented', options: ['Outgoing', 'Incoming'], defaultValue: 'Outgoing', onchange: 'handlePaymentTypeChange()', required: true },
       { key: 'payment_description', label: 'PAYMENT DESCRIPTION', type: 'textarea', full: true, required: true },
@@ -1196,7 +1196,7 @@ MODULES.my_request = {
   endpoint: '/my-views/my-request',
   writeTable: 'request',
   icon: 'check_box',
-  fields: MODULES.request.fields.map(f => f.key === 'elements' ? { ...f, hidden: true } : f)
+  fields: MODULES.request.fields
 };
 
 MODULES.my_approval = {
