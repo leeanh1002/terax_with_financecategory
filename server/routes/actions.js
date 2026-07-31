@@ -731,7 +731,13 @@ router.post('/execute', async (req, res) => {
         logEntry = { timestamp: new Date().toISOString(), user: (user.employee_id || user.email), action: 'submitted request' };
       }
       await client.query(
-        `UPDATE request SET sr_status = 'Pending Approval', sr_submitted_date = CURRENT_TIMESTAMP, approval_flow = $2, log = COALESCE(log, '[]'::jsonb) || $3::jsonb WHERE request_id = $1`,
+        `UPDATE request
+         SET sr_status = 'Submitted',
+             tier_1_status = 'Pending Approval',
+             sr_submitted_date = CURRENT_TIMESTAMP,
+             approval_flow = $2,
+             log = COALESCE(log, '[]'::jsonb) || $3::jsonb
+         WHERE request_id = $1`,
         [record_id, flow ? JSON.stringify(flow) : record.approval_flow, JSON.stringify([logEntry])]
       );
     } else if (action_id === 'withdraw_request') {
@@ -804,6 +810,7 @@ router.post('/execute', async (req, res) => {
 
           if (isApprover || (isSuperAdmin && level === flow.current_level)) {
             const tzTimeStr = new Date().toISOString();
+            const approvedLevel = level;
 
             flow.steps[stepIdx].status = 'Approved';
             flow.steps[stepIdx].action_by = user.email || user.employee_id;
@@ -812,9 +819,9 @@ router.post('/execute', async (req, res) => {
             flow.audit_log.push(JSON.parse(logMsg));
 
             logUpdates.push(logMsg);
-            
-            
-            
+            if (approvedLevel >= 1 && approvedLevel <= 3) {
+              dateUpdates.push(`tier_${approvedLevel}_update_date = CURRENT_TIMESTAMP`);
+            }
 
             // If the user approved this level via override (i.e., not the designated approver),
             // we must not cascade to subsequent levels.
@@ -923,9 +930,9 @@ router.post('/execute', async (req, res) => {
         flow.audit_log.push(JSON.parse(logMsg));
 
         let dateUpdates = [];
-        
-        
-        
+        if (level >= 1 && level <= 3) {
+          dateUpdates.push(`tier_${level}_update_date = CURRENT_TIMESTAMP`);
+        }
 
         let updateClauses = [
           `approval_flow = $2`, `sr_status = 'Rejected'`, `updated_by = $3`,
