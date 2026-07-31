@@ -3392,7 +3392,7 @@ async function renderTableView(moduleKey, page = 1, skipFetch = false) {
 
     const dropdownFiltersHTML = buildDropdownFiltersHTML(moduleKey);
     const isSidebarModule = (moduleKey === 'employee' || moduleKey === 'employee_active' || moduleKey === 'payment' || moduleKey === 'expense' || moduleKey === 'invoice' || moduleKey === 'request' || moduleKey === 'service' || moduleKey === 'asset' || moduleKey === 'mtr' || moduleKey === 'account' || moduleKey === 'my_company' || moduleKey === 'request_activity_log' || !!(mod && mod.groupBy));
-    const noAddButtonModules = new Set(['my_company', 'employee', 'employee_active', 'payment', 'expense', 'invoice', 'account', 'service', 'asset', 'policy']);
+    const noAddButtonModules = new Set(['my_company', 'employee', 'employee_active', 'payment', 'expense', 'invoice', 'account', 'service', 'asset', 'policy', 'my_approval', 'my_task', 'my_team']);
 
     const actionsHTML = `
       ${await buildActionButtons(moduleKey)}
@@ -10894,7 +10894,7 @@ function renderDashboardView(viewKey, data) {
         <!-- Table Actions Inline -->
         <div class="table-actions-wrapper" id="table-actions-${viewKey}" style="display:flex; gap:8px; align-items:center;">
           <button class="btn dashboard-filter-toggle" id="dashboard-filter-toggle-${viewKey}" type="button" aria-expanded="${!window.dashboardFilterSidebarHidden[viewKey]}" onclick="toggleDashboardFilterSidebar('${viewKey}')"><span class="material-symbols-rounded">filter_list</span><span class="dashboard-filter-toggle-label">${window.dashboardFilterSidebarHidden[viewKey] ? 'Hiện filter' : 'Ẩn filter'}</span></button>
-          ${isActionAllowed(viewKey, 'add') ? 
+          ${isActionAllowed(viewKey, 'add') && !['my_approval', 'my_task', 'my_team'].includes(viewKey) ? 
             `<button class="btn" onclick="openAddModal('request')" style="background:#FF6A00 !important; color:#ffffff !important; border:none !important; border-radius:8px !important; padding:8px 24px !important; font-weight:600 !important; font-size:13px !important; height:40px !important; display:inline-flex !important; align-items:center !important; justify-content:center !important; box-shadow: 0 4px 12px rgba(255, 106, 0, 0.15) !important; transition: all 0.2s ease !important;" onmouseover="this.style.background='#ea580c !important'" onmouseout="this.style.background='#FF6A00 !important'">+ Add</button>` : ''
           }
         </div>
