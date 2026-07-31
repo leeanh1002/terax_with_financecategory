@@ -71,12 +71,12 @@ const MODULES = {
     columns: [
       { key: 'department_id', label: 'ID', hidden: true },
       { key: 'department_name', label: 'Department Name' },
-      { key: 'manager_email', label: 'Manager Name', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name' },
-      { key: 'company_shortname', label: 'My Company', labelKey: 'col.my_company' },
+      { key: 'manager_email', label: 'Manager NAME', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name' },
+      { key: 'company_shortname', label: 'My Company', labelKey: 'col.my_company', hidden: true },
     ],
     fields: [
       { key: 'department_name', label: 'Department Name', type: 'text' },
-      { key: 'manager_email', label: 'Manager Email', type: 'select', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name' },
+      { key: 'manager_email', label: 'Manager NAME', type: 'select', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name' },
       { key: 'company_id', label: 'MY COMPANY', labelKey: 'col.my_company', type: 'select', optionsFrom: 'my_company', optionValue: 'my_company_id', optionLabel: 'company_fullname' },
       { key: 'company_shortname', label: 'Comp Name', hidden: true },
     ],
@@ -323,14 +323,14 @@ const MODULES = {
       { key: 'policy_name', label: 'Policy Name' },
       { key: 'policy_type', label: 'Policy Type' },
       { key: 'description', label: 'Description' },
-      { key: 'request_count', label: 'Request', type: 'child_count' },
+      { key: 'request_count', label: 'NO OF REQUEST', type: 'child_count' },
       { key: 'policy_lead', label: 'Policy Lead', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name' },
       { key: 'sr_owner', label: 'SR Owner', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name' },
       { key: 'tier1_approval', label: 'Tier 1', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name' },
       { key: 'tier2_approval', label: 'Tier 2', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name' },
       { key: 'tier3_approval', label: 'Tier 3', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name' },
       { key: 'approval_level', label: 'Approval Level' },
-      { key: 'company_id', label: 'My company shortname', optionsFrom: 'my_company', optionValue: 'my_company_id', optionLabel: 'company_shortname' },
+      { key: 'company_id', label: 'My company shortname', optionsFrom: 'my_company', optionValue: 'my_company_id', optionLabel: 'company_shortname', hidden: true },
       { key: 'department_id', label: 'Department', optionsFrom: 'department', optionValue: 'department_id', optionLabel: 'department_name' },
       { key: 'procedure_link', label: 'Procedure Link' },
       { key: 'procedure_file', label: 'Procedure File' },
@@ -457,9 +457,9 @@ const MODULES = {
       { key: 'process_type_description', label: 'PROCESS TYPE DESCRIPTION', type: 'textarea', createReadonly: true, editReadonly: true, full: true },
       { key: 'description', label: 'DESCRIPTION', type: 'textarea', full: true, required: true },
       { section: 'request detail' },
+      { key: 'elements', label: 'ELEMENTS', type: 'multiselect', options: ['Expense', 'Payment', 'Invoice', 'MTR', 'Service', 'Asset', 'Contract'], createHidden: true, full: true },
       { key: 'comment', label: 'COMMENT', type: 'textarea', full: true },
       { key: 'file', label: 'FILE', type: 'file', full: true },
-      { key: 'elements', label: 'Elements', type: 'multiselect', options: ['CONTRACT', 'EXPENSE', 'PAYMENT', 'SERVICE', 'ASSET'], full: true },
     ],
     detailFields: [
       { section: 'request information' },
@@ -719,7 +719,7 @@ const MODULES = {
       { key: 'exchange_rate', label: 'EXCHANGE RATE', type: 'text', onchange: 'handlePaymentValueChange()', required: true },
       { key: 'value_in_vnd', label: 'VALUE IN VND', type: 'text', createReadonly: true, editReadonly: true },
       { key: 'payment_method', label: 'PAYMENT METHOD', type: 'segmented', options: ['Bank TT', 'Cash', 'Other'], defaultValue: 'Bank TT', required: true },
-      { key: 'due_date', label: 'DUE DATE', type: 'date', required: true },
+      { key: 'due_date', label: 'DUE DATE', type: 'date', minDate: 'today', required: true },
       { section: 'payment information' },
       { key: 'payment_type', label: 'PAYMENT TYPE', type: 'segmented', options: ['Outgoing', 'Incoming'], defaultValue: 'Outgoing', onchange: 'handlePaymentTypeChange()', required: true },
       { key: 'payment_description', label: 'PAYMENT DESCRIPTION', type: 'textarea', full: true, required: true },
@@ -869,7 +869,7 @@ const MODULES = {
       { key: 'balance_in_vnd', label: 'Balance in Base Currency' },
       { key: 'bank_name', label: 'Bank Name' },
       { key: 'account_number', label: 'Account No.' },
-      { key: 'company_entity', label: 'My Company', labelKey: 'col.my_company', optionsFrom: 'my_company', optionValue: 'my_company_id', optionLabel: 'company_shortname' },
+      { key: 'company_entity', label: 'My Company', labelKey: 'col.my_company', optionsFrom: 'my_company', optionValue: 'my_company_id', optionLabel: 'company_shortname', hidden: true },
       { key: 'transaction_managed_by', label: 'Transaction Managed By', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name' },
       { key: 'finance_control', label: 'Finance Control', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name' },
       { key: 'account_infor', label: 'Account Info' }
@@ -1196,7 +1196,7 @@ MODULES.my_request = {
   endpoint: '/my-views/my-request',
   writeTable: 'request',
   icon: 'check_box',
-  fields: MODULES.request.fields.map(f => f.key === 'elements' ? { ...f, hidden: true } : f)
+  fields: MODULES.request.fields
 };
 
 MODULES.my_approval = {
