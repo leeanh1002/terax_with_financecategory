@@ -808,16 +808,34 @@ ALTER TABLE public.expense OWNER TO teraxadmin;
 -- Name: finance; Type: TABLE; Schema: public; Owner: teraxadmin
 --
 
+CREATE SEQUENCE public.finance_fcid_seq
+    START WITH 1
+    INCREMENT BY 1;
+
 CREATE TABLE public.finance (
-    id bigint NOT NULL,
-    account_code character varying(50) NOT NULL,
-    account_type character varying(100),
-    account_name character varying(255) NOT NULL,
-    description text,
-    example text,
-    deleted_at timestamp without time zone
+    fcid VARCHAR(20) PRIMARY KEY
+        DEFAULT (
+            'FC-' || LPAD(
+                nextval('public.finance_fcid_seq')::TEXT,
+                3,
+                '0'
+            )
+        ),
+
+    finance_account_number VARCHAR(50) NOT NULL,
+    finance_account_name VARCHAR(255) NOT NULL,
+    finance_type VARCHAR(50),
+    english_name VARCHAR(255),
+    description TEXT,
+    example TEXT,
+    status VARCHAR(50),
+    department VARCHAR(100),
+    finance_account_standard VARCHAR(100),
+    operation_type VARCHAR(100)
 );
 
+ALTER SEQUENCE public.finance_fcid_seq
+OWNED BY public.finance.fcid;
 
 ALTER TABLE public.finance OWNER TO teraxadmin;
 

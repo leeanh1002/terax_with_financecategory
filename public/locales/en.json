@@ -330,7 +330,7 @@
   "col.reply_to": "Reply To",
   "col.owner_name": "Owner Name",
   "col.manager_name": "Manager Name",
-  "col.manager_email": "Manager Email",
+  "col.manager_email": "Manager NAME",
   "col.employee": "Employee",
   "col.employee_id": "Employee ID",
   "col.policy_name": "Policy Name",
