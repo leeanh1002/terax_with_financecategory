@@ -942,11 +942,21 @@ async function getSelectOptions(moduleKey) {
 // ============================================================
 async function prefetchLookups(moduleKey, dataArr = typeof currentData !== 'undefined' ? currentData : null) {
   const mod = MODULES[moduleKey];
-  if (!mod || !mod.fields) return;
+  if (!mod) return;
   const promises = [];
   const smallTables = ['employee', 'department', 'my_company', 'policy', 'company', 'operation_program', 'account', 'v_finance', 'finance'];
   
-  for (const f of mod.fields) {
+  const allFields = [...(mod.fields || []), ...(mod.columns || [])];
+  const uniqueFields = [];
+  const seenKeys = new Set();
+  for (const f of allFields) {
+    if (f.key && !seenKeys.has(f.key)) {
+      seenKeys.add(f.key);
+      uniqueFields.push(f);
+    }
+  }
+  
+  for (const f of uniqueFields) {
     if (f.optionsFrom) {
       if (smallTables.includes(f.optionsFrom)) {
         if (!selectCache[f.optionsFrom] || !selectCache[f.optionsFrom].isFullList) {
@@ -1006,6 +1016,23 @@ async function prefetchLookups(moduleKey, dataArr = typeof currentData !== 'unde
 
 function resolveLookupValue(moduleKey, fieldKey, val) {
   if (val === null || val === undefined || val === '') return val;
+
+  if (fieldKey === 'tier1_approval' && typeof val === 'string' && val.trim().toLowerCase() === 'direct manager') {
+    return 'Direct Manager';
+  }
+
+  // Handle arrays or string representations of arrays (e.g., [123, 456])
+  if (typeof val === 'string' && val.startsWith('[') && val.endsWith(']')) {
+    try {
+      const parsed = JSON.parse(val);
+      if (Array.isArray(parsed)) {
+        return parsed.map(v => resolveLookupValue(moduleKey, fieldKey, v)).filter(Boolean).join(', ');
+      }
+    } catch (e) {
+      // Fallback if not valid JSON
+    }
+    val = val.slice(1, -1);
+  }
 
   if (fieldKey === 'roles') {
     if (typeof val === 'string') {
@@ -1164,6 +1191,16 @@ function resolveLookupValue(moduleKey, fieldKey, val) {
     
     const idxMap = selectCache[`${refModKey}_index_${valKey}`];
     let match = idxMap.get(String(val));
+
+    // Fallback for employee module to search by employee_id, email, or username if direct match fails
+    if (!match && refModKey === 'employee') {
+      const valStr = String(val).toLowerCase();
+      match = optionArr.find(x => 
+        (x.employee_id && String(x.employee_id).toLowerCase() === valStr) ||
+        (x.email && String(x.email).toLowerCase() === valStr) ||
+        (x.username && String(x.username).toLowerCase() === valStr)
+      );
+    }
 
     // Mismatched configuration fallback: if match not found, try primary key index fallback
     if (!match && refMod && refMod.pk && valKey !== refMod.pk) {
@@ -6105,8 +6142,8 @@ function buildDetailViewHTML(moduleKey, record) {
         let foreignKey = ['my_request', 'my_approval', 'my_task', 'my_team', 'request'].includes(moduleKey) ? 'request' : moduleKey;
         if (childKey === 'ticket_comment') foreignKey = 'ticket';
         let foreignVal = pkVal;
-        if (moduleKey === 'my_company' && childMod && childMod.fields) {
-          const compField = childMod.fields.find(f => f.optionsFrom === 'my_company' || f.key === 'my_company' || f.key === 'company_id' || f.key === 'company_entity');
+        if ((moduleKey === 'my_company' || moduleKey === 'company') && childMod && childMod.fields) {
+          const compField = childMod.fields.find(f => f.optionsFrom === 'my_company' || f.optionsFrom === 'company' || f.key === 'my_company' || f.key === 'company_id' || f.key === 'company_entity');
           if (compField) {
             foreignKey = compField.key;
             if (compField.optionValue && record && record[compField.optionValue] !== undefined && record[compField.optionValue] !== null) {
@@ -6115,7 +6152,7 @@ function buildDetailViewHTML(moduleKey, record) {
           }
         }
         const initialObj = { [foreignKey]: foreignVal };
-        if (moduleKey === 'my_company') {
+        if (moduleKey === 'my_company' || moduleKey === 'company') {
           initialObj._lock_company = true;
         }
         const initialDataStr = encodeURI(JSON.stringify(initialObj));
@@ -7117,10 +7154,9 @@ async function loadChildTable(childKey, parentKey, parentPkVal, customData) {
       window.childTableRawData[cacheKey] = data;
     }
 
-    // Fire-and-forget: start prefetching lookups but don't block rendering
-    // Child tabs render immediately; lookups resolve in background
+    // Block rendering until lookups are prefetched to avoid showing raw IDs
     if (!customData) {
-      prefetchLookups(childKey, data).catch(e => console.warn('Prefetch warn:', e));
+      await prefetchLookups(childKey, data).catch(e => console.warn('Prefetch warn:', e));
     }
     
     // Update count in tab header button and sum span
@@ -7853,11 +7889,11 @@ async function openAddModal(moduleKey, initialData = null) {
 
   if (!initialData) initialData = {};
 
-  // Auto-inject and lock company field when adding child records under My Company
-  if (initialData._lock_company || (window.location.hash && window.location.hash.startsWith('#my_company/'))) {
+  // Auto-inject and lock company field when adding child records under My Company or Company
+  if (initialData._lock_company || (window.location.hash && (window.location.hash.startsWith('#my_company/') || window.location.hash.startsWith('#company/')))) {
     initialData._lock_company = true;
     if (mod && mod.fields) {
-      const compField = mod.fields.find(f => f.optionsFrom === 'my_company' || f.key === 'company_id' || f.key === 'my_company' || f.key === 'company_entity');
+      const compField = mod.fields.find(f => f.optionsFrom === 'my_company' || f.optionsFrom === 'company' || f.key === 'company_id' || f.key === 'my_company' || f.key === 'company_entity');
       if (compField) {
         let valToSet = initialData[compField.key] || initialData.my_company || initialData.company_id || initialData.company_entity;
         if (compField.optionValue === 'company_shortname' && valToSet && !isNaN(valToSet)) {
@@ -8052,7 +8088,7 @@ async function openEditModal(moduleKey, pkVal) {
     }
   }
 
-  if (window.location.hash && window.location.hash.startsWith('#my_company/')) {
+  if (window.location.hash && (window.location.hash.startsWith('#my_company/') || window.location.hash.startsWith('#company/'))) {
     if (record) record._lock_company = true;
   }
 
@@ -8105,7 +8141,7 @@ async function renderFieldHTML(moduleKey, field, record) {
   const isFull = field.full || ['description', 'payment_description', 'address', 'full_name', 'company_fullname', 'process_type_description', 'bank_info', 'sow', 'comment'].includes(field.key);
   const fullClass = isFull ? ' full' : '';
   let disabledAttr = '';
-  const isProtected = (!record && field.createReadonly) || (record && field.editReadonly) || (record && record._lock_company && (field.key === 'company_id' || field.key === 'my_company' || field.key === 'company_entity' || field.optionsFrom === 'my_company'));
+  const isProtected = (!record && field.createReadonly) || (record && field.editReadonly) || (record && record._lock_company && (field.key === 'company_id' || field.key === 'my_company' || field.key === 'company_entity' || field.optionsFrom === 'my_company' || field.optionsFrom === 'company'));
   if (isProtected) {
     if (field.type === 'select' || field.type === 'multiselect' || field.type === 'schema_table') {
       disabledAttr = 'disabled style="background:var(--bg-hover); opacity:0.8; pointer-events:none; cursor:not-allowed; background-image:none !important; padding-right:14px !important;"';
@@ -9821,6 +9857,10 @@ window.isActionAllowedWithContext = function(childKey, actionId, parentKey) {
 
 window.isChildTableActionAllowed = function(childKey, actionId, parentKey = currentModule) {
   let normalizedParentKey = parentKey;
+
+  if (normalizedParentKey === 'my_company' && actionId === 'add' && (childKey === 'employee' || childKey === 'policy')) {
+    return false;
+  }
 
   if (authUser.role && authUser.role.toUpperCase() === 'SUPER ADMIN') {
     return isActionAllowedWithContext(childKey, actionId, normalizedParentKey);
