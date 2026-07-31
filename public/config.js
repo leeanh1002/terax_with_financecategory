@@ -323,7 +323,7 @@ const MODULES = {
       { key: 'policy_name', label: 'Policy Name' },
       { key: 'policy_type', label: 'Policy Type' },
       { key: 'description', label: 'Description' },
-      { key: 'request_count', label: 'NO OF REQUEST', type: 'child_count' },
+      { key: 'request_count', label: 'NO OF REQUEST', type: 'child_count', display: 'number' },
       { key: 'policy_lead', label: 'Policy Lead', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name' },
       { key: 'sr_owner', label: 'SR Owner', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name' },
       { key: 'tier1_approval', label: 'Tier 1', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name' },
