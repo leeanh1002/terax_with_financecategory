@@ -255,7 +255,7 @@ router.get('/:viewType', async (req, res) => {
       `;
       values = [empId];
     } else if (viewType === 'my-task') {
-      // Requests where user is sr_owner
+      // Requests where user is sr_owner and SR status is ready for task handling
       query = `
         SELECT r.*, mc.company_shortname as company_id, p.policy_name 
         FROM request r
@@ -263,6 +263,7 @@ router.get('/:viewType', async (req, res) => {
         LEFT JOIN my_company mc ON e.company_id = mc.my_company_id
         LEFT JOIN policy_and_program p ON r.request_type = p.policy_id::text
         WHERE LOWER($1) = ANY(SELECT LOWER(unnest) FROM unnest(r.sr_owner))
+          AND LOWER(r.sr_status) IN ('approved', 'closed')
           ${isSuperAdmin ? '' : 'AND r.deleted_at IS NULL'}
         ORDER BY r.created_date DESC NULLS LAST
         LIMIT 1000

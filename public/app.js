@@ -920,7 +920,7 @@ async function getSelectOptions(moduleKey) {
     data.isFullList = true;
     if (moduleKey === 'finance') {
       data.forEach(r => {
-        r.finance_label = [r.account_code, r.account_type, r.account_name, r.example]
+        r.finance_label = [r.account_code, r.account_name, r.account_type, r.description]
           .map(s => String(s || '').trim())
           .filter(Boolean)
           .join(' | ');
@@ -936,6 +936,120 @@ async function getSelectOptions(moduleKey) {
 
   return inFlightSelectRequests[moduleKey];
 }
+
+function getFinanceOptionLabel(row) {
+  if (!row || typeof row !== 'object') return '';
+  return [
+    row.finance_account_number || row.account_code,
+    row.finance_account_name || row.account_name,
+    row.finance_type || row.account_type,
+    row.description
+  ].map(s => String(s || '').trim()).filter(Boolean).join(' | ');
+}
+
+function getFinanceOptionExample(row) {
+  if (!row || typeof row !== 'object') return '';
+  return String(row.example || '').trim();
+}
+
+let financeTooltipTimer = null;
+
+function closeFinanceSelectDropdowns(exceptContainer) {
+  document.querySelectorAll('.finance-select-container.is-open').forEach(container => {
+    if (container !== exceptContainer) {
+      container.classList.remove('is-open');
+      const list = container.querySelector('.finance-select-list');
+      if (list) list.style.display = 'none';
+    }
+  });
+  hideFinanceOptionTooltip();
+}
+
+function hideFinanceOptionTooltip() {
+  if (financeTooltipTimer) {
+    clearTimeout(financeTooltipTimer);
+    financeTooltipTimer = null;
+  }
+  const tip = document.getElementById('finance-option-tooltip');
+  if (tip) tip.remove();
+}
+
+function showFinanceOptionTooltip(target, text) {
+  hideFinanceOptionTooltip();
+  if (!text || !target) return;
+  financeTooltipTimer = setTimeout(() => {
+    const tip = document.createElement('div');
+    tip.id = 'finance-option-tooltip';
+    tip.className = 'finance-option-tooltip';
+    tip.innerHTML = `<div class="finance-option-tooltip-title">Example</div><div>${escapeHTML(text)}</div>`;
+    document.body.appendChild(tip);
+
+    const rect = target.getBoundingClientRect();
+    const gap = 10;
+    const viewportPadding = 12;
+    const hasRightSpace = rect.right + gap + tip.offsetWidth <= window.innerWidth - viewportPadding;
+    const left = hasRightSpace
+      ? rect.right + window.scrollX + gap
+      : Math.max(viewportPadding, rect.left + window.scrollX - tip.offsetWidth - gap);
+    const top = Math.min(
+      window.scrollY + window.innerHeight - tip.offsetHeight - viewportPadding,
+      Math.max(window.scrollY + viewportPadding, rect.top + window.scrollY)
+    );
+    tip.style.top = `${top}px`;
+    tip.style.left = `${left}px`;
+  }, 500);
+}
+
+function selectFinanceOption(fieldKey, value, label) {
+  const container = document.getElementById(`finance-select-${fieldKey}`);
+  if (!container) return;
+  const hidden = document.getElementById(`f-${fieldKey}`);
+  const search = container.querySelector('.finance-select-search');
+  const list = container.querySelector('.finance-select-list');
+  if (hidden) hidden.value = value || '';
+  if (search) search.value = label || '';
+  if (list) list.style.display = 'none';
+  container.classList.remove('is-open');
+  hideFinanceOptionTooltip();
+  const nativeChange = new Event('change', { bubbles: true });
+  if (hidden) hidden.dispatchEvent(nativeChange);
+}
+
+function filterFinanceOptions(fieldKey) {
+  const container = document.getElementById(`finance-select-${fieldKey}`);
+  if (!container) return;
+  const search = container.querySelector('.finance-select-search');
+  const list = container.querySelector('.finance-select-list');
+  if (!search || !list) return;
+  const term = search.value.trim().toLowerCase();
+  list.querySelectorAll('.finance-select-option').forEach(option => {
+    const text = (option.dataset.search || option.textContent || '').toLowerCase();
+    option.style.display = !term || text.includes(term) ? 'block' : 'none';
+  });
+}
+
+function showAllFinanceOptions(fieldKey) {
+  const container = document.getElementById(`finance-select-${fieldKey}`);
+  if (!container) return;
+  const list = container.querySelector('.finance-select-list');
+  if (!list) return;
+  list.querySelectorAll('.finance-select-option').forEach(option => {
+    option.style.display = 'block';
+  });
+}
+
+document.addEventListener('click', (event) => {
+  if (!event.target.closest('.finance-select-container')) {
+    closeFinanceSelectDropdowns(null);
+  }
+});
+
+window.showFinanceOptionTooltip = showFinanceOptionTooltip;
+window.hideFinanceOptionTooltip = hideFinanceOptionTooltip;
+window.selectFinanceOption = selectFinanceOption;
+window.filterFinanceOptions = filterFinanceOptions;
+window.showAllFinanceOptions = showAllFinanceOptions;
+window.closeFinanceSelectDropdowns = closeFinanceSelectDropdowns;
 
 // ============================================================
 // LOOKUP PARSERS
@@ -5177,7 +5291,19 @@ window.executeAction = async function(actionId, moduleKey, pkVal) {
 
   // Custom handling for actions that require user input
   if (actionId === 'ACT-REQUEST-016') {
-    const parentId = (currentRecord && currentRecord.parent_request_id) || pkVal.split('-')[0];
+    let parentId = currentRecord && currentRecord.parent_request_id;
+    if (!parentId && moduleKey === 'my_approval') {
+      try {
+        const childRecord = await apiGet(`/table/request/${pkVal}?pk=request_id`);
+        parentId = childRecord && childRecord.parent_request_id;
+      } catch (e) {
+        console.warn('Could not resolve parent request for My Approval:', e);
+      }
+    }
+    if (!parentId) {
+      showToast('Main request not found for this payment request.', 'warning');
+      return;
+    }
     const hashParts = window.location.hash.replace('#', '').split('/');
     const prefix = hashParts[0] || 'request';
     window.location.hash = `#${prefix}/${parentId}`;
@@ -5276,8 +5402,14 @@ window.executeAction = async function(actionId, moduleKey, pkVal) {
     if (!ratingObj) return;
     extraData.rating = ratingObj;
   } else if (actionId === 'ACT-REQUEST-04') {
-    const fieldConfig = fields.find(f => f.key === 'process_status');
-    const pStatus = await showCustomPrompt("Re-update Process Status", "Please enter new process status:", "", "", fieldConfig);
+    const fieldConfig = {
+      key: 'process_status',
+      label: 'Process Status',
+      type: 'select',
+      options: ['Not started yet', 'Processing', 'Completed']
+    };
+    const currentProcessStatus = currentRecord && currentRecord.process_status ? currentRecord.process_status : '';
+    const pStatus = await showCustomPrompt("Re-update Process Status", "Please select new process status:", currentProcessStatus, "", fieldConfig);
     if (!pStatus) return;
     extraData.process_status = pStatus;
   } else if (actionId === 'payment_paid' || actionId === 'payment_change_mtr') {
@@ -6157,6 +6289,9 @@ function buildDetailViewHTML(moduleKey, record) {
         }
         const initialDataStr = encodeURI(JSON.stringify(initialObj));
         const displayStyle = childKey === allChildren[0] ? 'flex' : 'none';
+        const hideAddInMyApprovalChildren = moduleKey === 'my_approval'
+          && ['expense', 'payment', 'invoice', 'mtr', 'service', 'asset'].includes(childKey);
+        const showChildAddButton = !hideAddInMyApprovalChildren && isChildTableActionAllowed(childKey, 'add', moduleKey);
         
         html += `
           <div class="tab-pane" id="tab-pane-${childKey}" style="display:${displayStyle}; flex-direction:column; height:100%; width:100%; min-height:0;">
@@ -6170,7 +6305,7 @@ function buildDetailViewHTML(moduleKey, record) {
                </div>
                <div style="display:flex; gap:12px; align-items:center;">
                  <span id="child-sum-${childKey}" style="font-size:13px; color:#64748B; font-weight:400;"></span>
-                 ${isChildTableActionAllowed(childKey, 'add', moduleKey) ? `
+                 ${showChildAddButton ? `
                    <button style="background:#F97316; border:none; color:#fff; font-weight:600; font-size:12px; padding:6px 14px; border-radius:6px; cursor:pointer; display:inline-flex; align-items:center; gap:4px; transition:background 0.2s;" onmouseover="this.style.background='#EA580C'" onmouseout="this.style.background='#F97316'" onclick="openAddModal('${childKey}', JSON.parse(decodeURI('${initialDataStr}')))"><span class="material-symbols-rounded" style="font-size:15px;">add</span> Add</button>
                  ` : ''}
                </div>
@@ -8405,6 +8540,52 @@ async function renderFieldHTML(moduleKey, field, record) {
     }
     const onChangeStr = field.onchange ? `onchange="${field.onchange}"` : '';
 
+    if (sourceKey === 'finance' && field.key === 'expense') {
+      let selectedLabel = '';
+      const optHTML = opts.map(o => {
+        const ov = String(o[field.optionValue] || '');
+        const ol = getFinanceOptionLabel(o) || String(o[field.optionLabel] || ov);
+        const example = getFinanceOptionExample(o);
+        if (String(val) === ov) selectedLabel = ol;
+        return `
+          <button type="button"
+            class="finance-select-option"
+            data-value="${escapeHTML(ov)}"
+            data-label="${escapeHTML(ol)}"
+            data-search="${escapeHTML(`${ol} ${example}`)}"
+            onmousedown="event.preventDefault(); selectFinanceOption('${field.key}', this.dataset.value, this.dataset.label)"
+            onmouseenter="showFinanceOptionTooltip(this, this.dataset.example)"
+            onmouseleave="hideFinanceOptionTooltip()"
+            data-example="${escapeHTML(example)}">
+            ${escapeHTML(ol)}
+          </button>
+        `;
+      }).join('');
+
+      if (val && !selectedLabel) {
+        selectedLabel = typeof resolveSelectDisplayVal === 'function'
+          ? (resolveSelectDisplayVal(field.optionsFrom, val) || val)
+          : val;
+      }
+
+      html += `
+        <div class="finance-select-container" id="finance-select-${field.key}">
+          <input type="hidden" id="f-${field.key}" name="${field.key}" value="${escapeHTML(val || '')}" ${onChangeStr} />
+          <input class="form-input finance-select-search" type="text" value="${escapeHTML(selectedLabel || '')}" placeholder="Search account name..." autocomplete="off" ${disabledAttr}
+            onfocus="const c=this.closest('.finance-select-container'); closeFinanceSelectDropdowns(c); c.classList.add('is-open'); c.querySelector('.finance-select-list').style.display='block'; showAllFinanceOptions('${field.key}')"
+            oninput="const h=document.getElementById('f-${field.key}'); h.value=''; h.dispatchEvent(new Event('input',{bubbles:true})); const c=this.closest('.finance-select-container'); c.classList.add('is-open'); c.querySelector('.finance-select-list').style.display='block'; filterFinanceOptions('${field.key}')"
+            onkeydown="if(event.key==='Escape'){this.closest('.finance-select-container').classList.remove('is-open'); this.closest('.finance-select-container').querySelector('.finance-select-list').style.display='none'; hideFinanceOptionTooltip();}" />
+          <span class="material-symbols-rounded finance-select-caret">arrow_drop_down</span>
+          <div class="finance-select-list" style="display:none;">
+            <button type="button" class="finance-select-option is-empty"
+              onmousedown="event.preventDefault(); selectFinanceOption('${field.key}', '', '')">— Select —</button>
+            ${optHTML}
+          </div>
+        </div>
+      `;
+    }
+
+    if (!(sourceKey === 'finance' && field.key === 'expense')) {
     let staticOptionsHTML = '';
     if (field.staticOptions) {
       staticOptionsHTML = field.staticOptions.map(o => {
@@ -8439,6 +8620,7 @@ async function renderFieldHTML(moduleKey, field, record) {
       ${currentValOptionHTML}
       ${optHTML}
     </select>`;
+    }
   } else if (field.arrayField) {
     let arrayVal = '';
     if (record) {
@@ -11271,10 +11453,11 @@ function formatDateOnly(dateStr) {
 
 function buildRequestCards(viewKey, data) {
   const isDashboard = ['my_request', 'my_approval', 'my_task', 'my_team'].includes(viewKey);
+  const showDashboardActions = !['my_approval', 'my_task'].includes(viewKey);
 
   if (data.length === 0) {
     if (isDashboard) {
-      const emptyColspan = viewKey === 'my_request' ? 8 : 7;
+      const emptyColspan = viewKey === 'my_request' ? 8 : (showDashboardActions ? 7 : 5);
       return `<tr><td colspan="${emptyColspan}" style="padding:40px; text-align:center; color:var(--text-muted);"><div class="empty-state"><div class="empty-icon material-symbols-rounded">inbox</div><div class="empty-title">No requests found</div></div></td></tr>`;
     }
     return `<div class="empty-state" style="padding:40px;"><div class="empty-icon material-symbols-rounded">inbox</div><div class="empty-title">No requests found</div></div>`;
@@ -11333,13 +11516,21 @@ function buildRequestCards(viewKey, data) {
       const ratingCellHTML = showRatingCell ? `<td style="padding: 12px 16px; font-size: 13px; font-family: 'Inter', sans-serif; white-space: nowrap;">${ratingHTML}</td>` : '';
 
       const isDeleted = !!r.deleted_at;
-      return `
-        <tr onclick="window.location.hash='${viewKey}/${requestId}'" class="${isDeleted ? 'soft-deleted-row' : ''}" style="height: 56px; border-bottom: 1px solid #F1F5F9; cursor: pointer; transition: background 0.2s ease;" onmouseover="this.style.background='#F8FAFC'" onmouseout="this.style.background='transparent'">
+      const rowMenuCellHTML = showDashboardActions ? `
           <td class="request-row-menu-cell" onclick="event.stopPropagation();">
             <button class="row-action-menu-btn" title="Quick actions" onclick="toggleRowActionMenu('${viewKey}', '${requestId}', this, event)">
               <span class="material-symbols-rounded" style="font-size:18px; pointer-events:none;">menu</span>
             </button>
-          </td>
+          </td>` : '';
+      const actionCellHTML = showDashboardActions ? `
+          <td style="padding: 12px 16px; text-align: center; white-space: nowrap;" onclick="event.stopPropagation();">
+            <button class="btn-table-action" onclick="event.stopPropagation(); duplicateRecord('request', '${requestId}')" title="Duplicate" style="margin-right: 4px;">
+              <span class="material-symbols-rounded" style="font-size: 14px;">content_copy</span>
+            </button>
+          </td>` : '';
+      return `
+        <tr onclick="window.location.hash='${viewKey}/${requestId}'" class="${isDeleted ? 'soft-deleted-row' : ''}" style="height: 56px; border-bottom: 1px solid #F1F5F9; cursor: pointer; transition: background 0.2s ease;" onmouseover="this.style.background='#F8FAFC'" onmouseout="this.style.background='transparent'">
+          ${rowMenuCellHTML}
           <td style="padding: 12px 16px; font-size: 13px; font-weight: 400; color: #111827; font-family: 'Inter', sans-serif; max-width: 250px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="${escapeHTML(desc)}">
             ${isDeleted ? `<span class="material-symbols-rounded" style="font-size:16px; color:#EF4444; margin-right:6px; vertical-align:middle;" title="Soft Deleted">block</span>` : ''}${escapeHTML(desc)}
           </td>
@@ -11358,11 +11549,7 @@ function buildRequestCards(viewKey, data) {
           </td>
           ${ratingCellHTML}
           <td style="padding: 12px 16px; font-size: 13px; font-weight: 400; color: #6B7280; font-family: 'Inter', sans-serif; white-space: nowrap;">${escapeHTML(createdDateOnly)}</td>
-          <td style="padding: 12px 16px; text-align: center; white-space: nowrap;" onclick="event.stopPropagation();">
-            <button class="btn-table-action" onclick="event.stopPropagation(); duplicateRecord('request', '${requestId}')" title="Duplicate" style="margin-right: 4px;">
-              <span class="material-symbols-rounded" style="font-size: 14px;">content_copy</span>
-            </button>
-          </td>
+          ${actionCellHTML}
         </tr>
       `;
     }
@@ -11411,8 +11598,11 @@ function applyDashboardFilters(viewKey) {
   // Render cards
   if (['my_request', 'my_approval', 'my_task', 'my_team'].includes(viewKey)) {
     const showRatingHeader = !['my_team', 'my_task', 'my_approval'].includes(viewKey);
-    const colspanVal = showRatingHeader ? 8 : 7;
+    const showDashboardActions = !['my_approval', 'my_task'].includes(viewKey);
+    const colspanVal = showRatingHeader ? 8 : (showDashboardActions ? 7 : 5);
     const ratingHeaderHTML = showRatingHeader ? `<th style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: left; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">${typeof t === 'function' ? t('col.rating', 'Rating') : 'Rating'}</th>` : '';
+    const actionMenuHeaderHTML = showDashboardActions ? `<th style="width: 44px; padding: 12px 6px; text-align: center; border-bottom: 1px solid #E5E7EB;"></th>` : '';
+    const actionHeaderHTML = showDashboardActions ? `<th style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: center; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">Actions</th>` : '';
     const dateHeaderLabel = ['my_task', 'my_approval'].includes(viewKey) ? (typeof t === 'function' ? t('col.submit_date', 'Submit Date') : 'Submit Date') : (typeof t === 'function' ? t('col.created_date', 'Created Date') : 'Created Date');
 
     if (paginatedData.length === 0) {
@@ -11422,7 +11612,7 @@ function applyDashboardFilters(viewKey) {
         <table class="dv-table-container" style="width: 100%; border-collapse: collapse; background: #ffffff; font-family: 'Inter', sans-serif;">
           <thead>
             <tr style="height: 48px; border-bottom: 1px solid #E5E7EB; background: #F8FAFC;">
-              <th style="width: 44px; padding: 12px 6px; text-align: center; border-bottom: 1px solid #E5E7EB;"></th>
+              ${actionMenuHeaderHTML}
               <th style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: left; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">Description</th>
               <th style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: left; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">Type</th>
               <!-- <th style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: left; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">Requester</th> -->
@@ -11430,7 +11620,7 @@ function applyDashboardFilters(viewKey) {
               <th style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: left; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">SR Status</th>
               ${ratingHeaderHTML}
               <th style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: left; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">${dateHeaderLabel}</th>
-              <th style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: center; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">Actions</th>
+              ${actionHeaderHTML}
             </tr>
           </thead>
           <tbody>
