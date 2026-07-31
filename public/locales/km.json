@@ -299,7 +299,7 @@
   "col.reply_to": "ឆ្លើយតបទៅកាន់",
   "col.owner_name": "ឈ្មោះម្ចាស់",
   "col.manager_name": "ឈ្មោះអ្នកគ្រប់គ្រង",
-  "col.manager_email": "អ៊ីមែលអ្នកគ្រប់គ្រង",
+  "col.manager_email": "Manager NAME",
   "col.employee": "បុគ្គលិក",
   "col.employee_id": "លេខបុគ្គលិក",
   "col.policy_name": "ឈ្មោះគោលនយោបាយ",
