@@ -920,7 +920,7 @@ async function getSelectOptions(moduleKey) {
     data.isFullList = true;
     if (moduleKey === 'finance') {
       data.forEach(r => {
-        r.finance_label = [r.account_code, r.account_type, r.account_name, r.example]
+        r.finance_label = [r.account_code, r.account_name, r.account_type, r.description]
           .map(s => String(s || '').trim())
           .filter(Boolean)
           .join(' | ');
@@ -936,6 +936,120 @@ async function getSelectOptions(moduleKey) {
 
   return inFlightSelectRequests[moduleKey];
 }
+
+function getFinanceOptionLabel(row) {
+  if (!row || typeof row !== 'object') return '';
+  return [
+    row.finance_account_number || row.account_code,
+    row.finance_account_name || row.account_name,
+    row.finance_type || row.account_type,
+    row.description
+  ].map(s => String(s || '').trim()).filter(Boolean).join(' | ');
+}
+
+function getFinanceOptionExample(row) {
+  if (!row || typeof row !== 'object') return '';
+  return String(row.example || '').trim();
+}
+
+let financeTooltipTimer = null;
+
+function closeFinanceSelectDropdowns(exceptContainer) {
+  document.querySelectorAll('.finance-select-container.is-open').forEach(container => {
+    if (container !== exceptContainer) {
+      container.classList.remove('is-open');
+      const list = container.querySelector('.finance-select-list');
+      if (list) list.style.display = 'none';
+    }
+  });
+  hideFinanceOptionTooltip();
+}
+
+function hideFinanceOptionTooltip() {
+  if (financeTooltipTimer) {
+    clearTimeout(financeTooltipTimer);
+    financeTooltipTimer = null;
+  }
+  const tip = document.getElementById('finance-option-tooltip');
+  if (tip) tip.remove();
+}
+
+function showFinanceOptionTooltip(target, text) {
+  hideFinanceOptionTooltip();
+  if (!text || !target) return;
+  financeTooltipTimer = setTimeout(() => {
+    const tip = document.createElement('div');
+    tip.id = 'finance-option-tooltip';
+    tip.className = 'finance-option-tooltip';
+    tip.innerHTML = `<div class="finance-option-tooltip-title">Example</div><div>${escapeHTML(text)}</div>`;
+    document.body.appendChild(tip);
+
+    const rect = target.getBoundingClientRect();
+    const gap = 10;
+    const viewportPadding = 12;
+    const hasRightSpace = rect.right + gap + tip.offsetWidth <= window.innerWidth - viewportPadding;
+    const left = hasRightSpace
+      ? rect.right + window.scrollX + gap
+      : Math.max(viewportPadding, rect.left + window.scrollX - tip.offsetWidth - gap);
+    const top = Math.min(
+      window.scrollY + window.innerHeight - tip.offsetHeight - viewportPadding,
+      Math.max(window.scrollY + viewportPadding, rect.top + window.scrollY)
+    );
+    tip.style.top = `${top}px`;
+    tip.style.left = `${left}px`;
+  }, 500);
+}
+
+function selectFinanceOption(fieldKey, value, label) {
+  const container = document.getElementById(`finance-select-${fieldKey}`);
+  if (!container) return;
+  const hidden = document.getElementById(`f-${fieldKey}`);
+  const search = container.querySelector('.finance-select-search');
+  const list = container.querySelector('.finance-select-list');
+  if (hidden) hidden.value = value || '';
+  if (search) search.value = label || '';
+  if (list) list.style.display = 'none';
+  container.classList.remove('is-open');
+  hideFinanceOptionTooltip();
+  const nativeChange = new Event('change', { bubbles: true });
+  if (hidden) hidden.dispatchEvent(nativeChange);
+}
+
+function filterFinanceOptions(fieldKey) {
+  const container = document.getElementById(`finance-select-${fieldKey}`);
+  if (!container) return;
+  const search = container.querySelector('.finance-select-search');
+  const list = container.querySelector('.finance-select-list');
+  if (!search || !list) return;
+  const term = search.value.trim().toLowerCase();
+  list.querySelectorAll('.finance-select-option').forEach(option => {
+    const text = (option.dataset.search || option.textContent || '').toLowerCase();
+    option.style.display = !term || text.includes(term) ? 'block' : 'none';
+  });
+}
+
+function showAllFinanceOptions(fieldKey) {
+  const container = document.getElementById(`finance-select-${fieldKey}`);
+  if (!container) return;
+  const list = container.querySelector('.finance-select-list');
+  if (!list) return;
+  list.querySelectorAll('.finance-select-option').forEach(option => {
+    option.style.display = 'block';
+  });
+}
+
+document.addEventListener('click', (event) => {
+  if (!event.target.closest('.finance-select-container')) {
+    closeFinanceSelectDropdowns(null);
+  }
+});
+
+window.showFinanceOptionTooltip = showFinanceOptionTooltip;
+window.hideFinanceOptionTooltip = hideFinanceOptionTooltip;
+window.selectFinanceOption = selectFinanceOption;
+window.filterFinanceOptions = filterFinanceOptions;
+window.showAllFinanceOptions = showAllFinanceOptions;
+window.closeFinanceSelectDropdowns = closeFinanceSelectDropdowns;
 
 // ============================================================
 // LOOKUP PARSERS
@@ -8390,6 +8504,52 @@ async function renderFieldHTML(moduleKey, field, record) {
     }
     const onChangeStr = field.onchange ? `onchange="${field.onchange}"` : '';
 
+    if (sourceKey === 'finance' && field.key === 'expense') {
+      let selectedLabel = '';
+      const optHTML = opts.map(o => {
+        const ov = String(o[field.optionValue] || '');
+        const ol = getFinanceOptionLabel(o) || String(o[field.optionLabel] || ov);
+        const example = getFinanceOptionExample(o);
+        if (String(val) === ov) selectedLabel = ol;
+        return `
+          <button type="button"
+            class="finance-select-option"
+            data-value="${escapeHTML(ov)}"
+            data-label="${escapeHTML(ol)}"
+            data-search="${escapeHTML(`${ol} ${example}`)}"
+            onmousedown="event.preventDefault(); selectFinanceOption('${field.key}', this.dataset.value, this.dataset.label)"
+            onmouseenter="showFinanceOptionTooltip(this, this.dataset.example)"
+            onmouseleave="hideFinanceOptionTooltip()"
+            data-example="${escapeHTML(example)}">
+            ${escapeHTML(ol)}
+          </button>
+        `;
+      }).join('');
+
+      if (val && !selectedLabel) {
+        selectedLabel = typeof resolveSelectDisplayVal === 'function'
+          ? (resolveSelectDisplayVal(field.optionsFrom, val) || val)
+          : val;
+      }
+
+      html += `
+        <div class="finance-select-container" id="finance-select-${field.key}">
+          <input type="hidden" id="f-${field.key}" name="${field.key}" value="${escapeHTML(val || '')}" ${onChangeStr} />
+          <input class="form-input finance-select-search" type="text" value="${escapeHTML(selectedLabel || '')}" placeholder="Search account name..." autocomplete="off" ${disabledAttr}
+            onfocus="const c=this.closest('.finance-select-container'); closeFinanceSelectDropdowns(c); c.classList.add('is-open'); c.querySelector('.finance-select-list').style.display='block'; showAllFinanceOptions('${field.key}')"
+            oninput="const h=document.getElementById('f-${field.key}'); h.value=''; h.dispatchEvent(new Event('input',{bubbles:true})); const c=this.closest('.finance-select-container'); c.classList.add('is-open'); c.querySelector('.finance-select-list').style.display='block'; filterFinanceOptions('${field.key}')"
+            onkeydown="if(event.key==='Escape'){this.closest('.finance-select-container').classList.remove('is-open'); this.closest('.finance-select-container').querySelector('.finance-select-list').style.display='none'; hideFinanceOptionTooltip();}" />
+          <span class="material-symbols-rounded finance-select-caret">arrow_drop_down</span>
+          <div class="finance-select-list" style="display:none;">
+            <button type="button" class="finance-select-option is-empty"
+              onmousedown="event.preventDefault(); selectFinanceOption('${field.key}', '', '')">— Select —</button>
+            ${optHTML}
+          </div>
+        </div>
+      `;
+    }
+
+    if (!(sourceKey === 'finance' && field.key === 'expense')) {
     let staticOptionsHTML = '';
     if (field.staticOptions) {
       staticOptionsHTML = field.staticOptions.map(o => {
@@ -8424,6 +8584,7 @@ async function renderFieldHTML(moduleKey, field, record) {
       ${currentValOptionHTML}
       ${optHTML}
     </select>`;
+    }
   } else if (field.arrayField) {
     let arrayVal = '';
     if (record) {
