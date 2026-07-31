@@ -5140,7 +5140,19 @@ window.executeAction = async function(actionId, moduleKey, pkVal) {
 
   // Custom handling for actions that require user input
   if (actionId === 'ACT-REQUEST-016') {
-    const parentId = (currentRecord && currentRecord.parent_request_id) || pkVal.split('-')[0];
+    let parentId = currentRecord && currentRecord.parent_request_id;
+    if (!parentId && moduleKey === 'my_approval') {
+      try {
+        const childRecord = await apiGet(`/table/request/${pkVal}?pk=request_id`);
+        parentId = childRecord && childRecord.parent_request_id;
+      } catch (e) {
+        console.warn('Could not resolve parent request for My Approval:', e);
+      }
+    }
+    if (!parentId) {
+      showToast('Main request not found for this payment request.', 'warning');
+      return;
+    }
     const hashParts = window.location.hash.replace('#', '').split('/');
     const prefix = hashParts[0] || 'request';
     window.location.hash = `#${prefix}/${parentId}`;
@@ -5239,8 +5251,14 @@ window.executeAction = async function(actionId, moduleKey, pkVal) {
     if (!ratingObj) return;
     extraData.rating = ratingObj;
   } else if (actionId === 'ACT-REQUEST-04') {
-    const fieldConfig = fields.find(f => f.key === 'process_status');
-    const pStatus = await showCustomPrompt("Re-update Process Status", "Please enter new process status:", "", "", fieldConfig);
+    const fieldConfig = {
+      key: 'process_status',
+      label: 'Process Status',
+      type: 'select',
+      options: ['Not started yet', 'Processing', 'Completed']
+    };
+    const currentProcessStatus = currentRecord && currentRecord.process_status ? currentRecord.process_status : '';
+    const pStatus = await showCustomPrompt("Re-update Process Status", "Please select new process status:", currentProcessStatus, "", fieldConfig);
     if (!pStatus) return;
     extraData.process_status = pStatus;
   } else if (actionId === 'payment_paid' || actionId === 'payment_change_mtr') {
@@ -6120,6 +6138,9 @@ function buildDetailViewHTML(moduleKey, record) {
         }
         const initialDataStr = encodeURI(JSON.stringify(initialObj));
         const displayStyle = childKey === allChildren[0] ? 'flex' : 'none';
+        const hideAddInMyApprovalChildren = moduleKey === 'my_approval'
+          && ['expense', 'payment', 'invoice', 'mtr', 'service', 'asset'].includes(childKey);
+        const showChildAddButton = !hideAddInMyApprovalChildren && isChildTableActionAllowed(childKey, 'add', moduleKey);
         
         html += `
           <div class="tab-pane" id="tab-pane-${childKey}" style="display:${displayStyle}; flex-direction:column; height:100%; width:100%; min-height:0;">
@@ -6133,7 +6154,7 @@ function buildDetailViewHTML(moduleKey, record) {
                </div>
                <div style="display:flex; gap:12px; align-items:center;">
                  <span id="child-sum-${childKey}" style="font-size:13px; color:#64748B; font-weight:400;"></span>
-                 ${isChildTableActionAllowed(childKey, 'add', moduleKey) ? `
+                 ${showChildAddButton ? `
                    <button style="background:#F97316; border:none; color:#fff; font-weight:600; font-size:12px; padding:6px 14px; border-radius:6px; cursor:pointer; display:inline-flex; align-items:center; gap:4px; transition:background 0.2s;" onmouseover="this.style.background='#EA580C'" onmouseout="this.style.background='#F97316'" onclick="openAddModal('${childKey}', JSON.parse(decodeURI('${initialDataStr}')))"><span class="material-symbols-rounded" style="font-size:15px;">add</span> Add</button>
                  ` : ''}
                </div>
@@ -11231,10 +11252,11 @@ function formatDateOnly(dateStr) {
 
 function buildRequestCards(viewKey, data) {
   const isDashboard = ['my_request', 'my_approval', 'my_task', 'my_team'].includes(viewKey);
+  const showDashboardActions = !['my_approval', 'my_task'].includes(viewKey);
 
   if (data.length === 0) {
     if (isDashboard) {
-      const emptyColspan = viewKey === 'my_request' ? 8 : 7;
+      const emptyColspan = viewKey === 'my_request' ? 8 : (showDashboardActions ? 7 : 5);
       return `<tr><td colspan="${emptyColspan}" style="padding:40px; text-align:center; color:var(--text-muted);"><div class="empty-state"><div class="empty-icon material-symbols-rounded">inbox</div><div class="empty-title">No requests found</div></div></td></tr>`;
     }
     return `<div class="empty-state" style="padding:40px;"><div class="empty-icon material-symbols-rounded">inbox</div><div class="empty-title">No requests found</div></div>`;
@@ -11293,13 +11315,21 @@ function buildRequestCards(viewKey, data) {
       const ratingCellHTML = showRatingCell ? `<td style="padding: 12px 16px; font-size: 13px; font-family: 'Inter', sans-serif; white-space: nowrap;">${ratingHTML}</td>` : '';
 
       const isDeleted = !!r.deleted_at;
-      return `
-        <tr onclick="window.location.hash='${viewKey}/${requestId}'" class="${isDeleted ? 'soft-deleted-row' : ''}" style="height: 56px; border-bottom: 1px solid #F1F5F9; cursor: pointer; transition: background 0.2s ease;" onmouseover="this.style.background='#F8FAFC'" onmouseout="this.style.background='transparent'">
+      const rowMenuCellHTML = showDashboardActions ? `
           <td class="request-row-menu-cell" onclick="event.stopPropagation();">
             <button class="row-action-menu-btn" title="Quick actions" onclick="toggleRowActionMenu('${viewKey}', '${requestId}', this, event)">
               <span class="material-symbols-rounded" style="font-size:18px; pointer-events:none;">menu</span>
             </button>
-          </td>
+          </td>` : '';
+      const actionCellHTML = showDashboardActions ? `
+          <td style="padding: 12px 16px; text-align: center; white-space: nowrap;" onclick="event.stopPropagation();">
+            <button class="btn-table-action" onclick="event.stopPropagation(); duplicateRecord('request', '${requestId}')" title="Duplicate" style="margin-right: 4px;">
+              <span class="material-symbols-rounded" style="font-size: 14px;">content_copy</span>
+            </button>
+          </td>` : '';
+      return `
+        <tr onclick="window.location.hash='${viewKey}/${requestId}'" class="${isDeleted ? 'soft-deleted-row' : ''}" style="height: 56px; border-bottom: 1px solid #F1F5F9; cursor: pointer; transition: background 0.2s ease;" onmouseover="this.style.background='#F8FAFC'" onmouseout="this.style.background='transparent'">
+          ${rowMenuCellHTML}
           <td style="padding: 12px 16px; font-size: 13px; font-weight: 400; color: #111827; font-family: 'Inter', sans-serif; max-width: 250px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="${escapeHTML(desc)}">
             ${isDeleted ? `<span class="material-symbols-rounded" style="font-size:16px; color:#EF4444; margin-right:6px; vertical-align:middle;" title="Soft Deleted">block</span>` : ''}${escapeHTML(desc)}
           </td>
@@ -11318,11 +11348,7 @@ function buildRequestCards(viewKey, data) {
           </td>
           ${ratingCellHTML}
           <td style="padding: 12px 16px; font-size: 13px; font-weight: 400; color: #6B7280; font-family: 'Inter', sans-serif; white-space: nowrap;">${escapeHTML(createdDateOnly)}</td>
-          <td style="padding: 12px 16px; text-align: center; white-space: nowrap;" onclick="event.stopPropagation();">
-            <button class="btn-table-action" onclick="event.stopPropagation(); duplicateRecord('request', '${requestId}')" title="Duplicate" style="margin-right: 4px;">
-              <span class="material-symbols-rounded" style="font-size: 14px;">content_copy</span>
-            </button>
-          </td>
+          ${actionCellHTML}
         </tr>
       `;
     }
@@ -11371,8 +11397,11 @@ function applyDashboardFilters(viewKey) {
   // Render cards
   if (['my_request', 'my_approval', 'my_task', 'my_team'].includes(viewKey)) {
     const showRatingHeader = !['my_team', 'my_task', 'my_approval'].includes(viewKey);
-    const colspanVal = showRatingHeader ? 8 : 7;
+    const showDashboardActions = !['my_approval', 'my_task'].includes(viewKey);
+    const colspanVal = showRatingHeader ? 8 : (showDashboardActions ? 7 : 5);
     const ratingHeaderHTML = showRatingHeader ? `<th style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: left; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">${typeof t === 'function' ? t('col.rating', 'Rating') : 'Rating'}</th>` : '';
+    const actionMenuHeaderHTML = showDashboardActions ? `<th style="width: 44px; padding: 12px 6px; text-align: center; border-bottom: 1px solid #E5E7EB;"></th>` : '';
+    const actionHeaderHTML = showDashboardActions ? `<th style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: center; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">Actions</th>` : '';
     const dateHeaderLabel = ['my_task', 'my_approval'].includes(viewKey) ? (typeof t === 'function' ? t('col.submit_date', 'Submit Date') : 'Submit Date') : (typeof t === 'function' ? t('col.created_date', 'Created Date') : 'Created Date');
 
     if (paginatedData.length === 0) {
@@ -11382,7 +11411,7 @@ function applyDashboardFilters(viewKey) {
         <table class="dv-table-container" style="width: 100%; border-collapse: collapse; background: #ffffff; font-family: 'Inter', sans-serif;">
           <thead>
             <tr style="height: 48px; border-bottom: 1px solid #E5E7EB; background: #F8FAFC;">
-              <th style="width: 44px; padding: 12px 6px; text-align: center; border-bottom: 1px solid #E5E7EB;"></th>
+              ${actionMenuHeaderHTML}
               <th style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: left; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">Description</th>
               <th style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: left; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">Type</th>
               <!-- <th style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: left; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">Requester</th> -->
@@ -11390,7 +11419,7 @@ function applyDashboardFilters(viewKey) {
               <th style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: left; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">SR Status</th>
               ${ratingHeaderHTML}
               <th style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: left; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">${dateHeaderLabel}</th>
-              <th style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: center; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">Actions</th>
+              ${actionHeaderHTML}
             </tr>
           </thead>
           <tbody>
