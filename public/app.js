@@ -7646,7 +7646,7 @@ async function loadChildTable(childKey, parentKey, parentPkVal, customData) {
                          const rowClickTarget = childKey === 'opportunity_list' ? 'policy' : childKey;
                          return `
                            <tr onclick="window.location.hash = '${rowClickTarget}/${pkVal}'" style="cursor: pointer; border-bottom: 1px solid #F1F5F9; transition: background 0.15s;" class="child-table-row">
-                             ${rowActionsHtml}
+
                              ${cols.map((c, colIdx) => {
                                let val = resolvedRow[c.key];
                                if (val === null || val === undefined) val = '';
@@ -7712,7 +7712,7 @@ async function loadChildTable(childKey, parentKey, parentPkVal, customData) {
                          
                          return `
                            <tr onclick="window.location.hash = '${rowClickTarget}/${pkVal}'" style="cursor: pointer; border-bottom: 1px solid var(--border-light); transition: background 0.15s;" class="child-table-row">
-                             ${rowActionsHtml}
+
                              ${cols.map(c => {
                                let val = resolvedRow[c.key];
                                if (val === null || val === undefined) val = '';
@@ -11600,6 +11600,8 @@ function applyDashboardFilters(viewKey) {
   const container = document.getElementById(`dv-cards-list-${viewKey}`);
   const pagination = document.getElementById(`dv-pagination-${viewKey}`);
   if (!container) return;
+
+  const showDashboardActions = !['my_approval', 'my_task'].includes(viewKey);
 
   const searchQuery = (moduleStates[viewKey]?.search || '').toLowerCase().trim();
 
