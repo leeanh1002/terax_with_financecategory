@@ -57,7 +57,13 @@ class RequestModel {
 
       if (policyRes.rows.length === 0) return;
       const policy = policyRes.rows[0];
-      const t1Config = policy.tier1_approval;
+      let t1Config = policy.tier1_approval;
+      if (!t1Config || !t1Config.trim()) {
+        const pLvl = (policy.approval_level || '').toLowerCase();
+        if (!pLvl.includes('tier 0')) {
+          t1Config = 'Direct manager';
+        }
+      }
 
       // Map tier 2, 3, policy_lead, sr_owner directly (all now store emails)
       if (policy.tier2_approval) data.tier_2_approval = policy.tier2_approval;
@@ -69,7 +75,7 @@ class RequestModel {
       if (t1Config) {
         if (t1Config.toLowerCase() === 'direct manager') {
           const empRes = await client.query(
-            'SELECT direct_manager FROM employee WHERE LOWER(email) = LOWER($1) OR LOWER(employee_id) = LOWER($1)',
+            'SELECT direct_manager FROM employee WHERE LOWER(email) = LOWER($1) OR LOWER(employee_id) = LOWER($1) OR LOWER(username) = LOWER($1) OR LOWER(full_name) = LOWER($1)',
             [data.requester]
           );
           if (empRes.rows.length > 0 && empRes.rows[0].direct_manager) {
@@ -79,6 +85,10 @@ class RequestModel {
           resolvedT1 = t1Config;
         }
       }
+
+      data.tier_1_approval = resolvedT1 || data.tier_1_approval || data.tier1_approval || null;
+      if (data.tier2_approval && !data.tier_2_approval) data.tier_2_approval = data.tier2_approval;
+      if (data.tier3_approval && !data.tier_3_approval) data.tier_3_approval = data.tier3_approval;
 
       // Determine if Non-Standard option is applicable
       let isNonStandardApplicable = false;
@@ -138,24 +148,38 @@ class RequestModel {
         max_tiers = 3;
       }
 
+      const isSubmitted = ['pending approval', 'submitted', 'pending'].includes(String(data.sr_status || '').toLowerCase());
+
+      if (isSubmitted && max_tiers >= 1) {
+        data.tier_1_status = 'Pending Approval';
+        data.tier_2_status = 'Not started yet';
+        data.tier_3_status = 'Not started yet';
+      } else {
+        if (!data.tier_1_status) data.tier_1_status = 'Not started yet';
+        if (!data.tier_2_status) data.tier_2_status = 'Not started yet';
+        if (!data.tier_3_status) data.tier_3_status = 'Not started yet';
+      }
+
+      const approverMap = {
+        1: data.tier_1_approval || null,
+        2: data.tier_2_approval || null,
+        3: data.tier_3_approval || null
+      };
+
       const steps = [];
       for (let i = 1; i <= max_tiers; i++) {
         steps.push({
           level: i,
-          status: 'Not started yet',
+          approver: approverMap[i] || null,
+          status: i === 1 && isSubmitted ? 'Pending Approval' : 'Not started yet',
           action_by: null,
           action_date: null
         });
       }
 
-      // Initialize the first tier as Pending Approval to start the flow
-      if (steps.length > 0) {
-        steps[0].status = 'Pending Approval';
-      }
-
       const tzTimeStr = new Date().toISOString();
       const auditLogs = [{ timestamp: tzTimeStr, user: data.requester || 'system', action: 'created request' }];
-      if (data.sr_status === 'Pending Approval') {
+      if (isSubmitted) {
         auditLogs.push({ timestamp: tzTimeStr, user: data.requester || 'system', action: 'submitted request' });
       }
 
