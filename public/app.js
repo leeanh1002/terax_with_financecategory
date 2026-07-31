@@ -9234,9 +9234,9 @@ function getCompanyAbbreviation(shortName) {
   return cleanName.slice(0, 4);
 }
 
-async function submitAdd(moduleKey) {
+async function submitAdd(moduleKey, extraData = {}) {
   const mod = MODULES[moduleKey];
-  const data = collectFormData(moduleKey);
+  const data = { ...collectFormData(moduleKey), ...extraData };
   const activeHashModule = getActiveHashModule();
   const isRequestChildAdd = REQUEST_CHILD_RELOAD_MODULES.includes(moduleKey) && currentView === 'detail' && currentModule && currentRecord;
   const parentModuleKeyForAdd = isRequestChildAdd ? currentModule : null;
@@ -9369,9 +9369,9 @@ async function submitAdd(moduleKey) {
   }
 }
 
-async function submitEdit(moduleKey, pkVal) {
+async function submitEdit(moduleKey, pkVal, extraData = {}) {
   const mod = MODULES[moduleKey];
-  const data = collectFormData(moduleKey);
+  const data = { ...collectFormData(moduleKey), ...extraData };
 
   if (moduleKey === 'payment' && data.due_date) {
     const dueStr = String(data.due_date).split('T')[0];
@@ -10057,10 +10057,14 @@ window.isChildTableActionAllowed = function(childKey, actionId, parentKey = curr
   let normalizedParentKey = parentKey;
 
   const hashModule = window.location.hash.replace('#', '').split('/')[0];
-  const isMyRequestView = hashModule === 'my_request' || normalizedParentKey === 'my_request' || currentModule === 'my_request';
+  const noChildAddDetailViews = ['my_request', 'my_approval', 'my_company'];
+  const isNoChildAddDetailView = noChildAddDetailViews.includes(hashModule)
+    || noChildAddDetailViews.includes(normalizedParentKey)
+    || noChildAddDetailViews.includes(currentModule);
+  const isAllowedMyCompanyChildAdd = childKey === 'department' || childKey === 'operation_program';
 
-  // For my_request menu: ALWAYS hide all child table 'add' buttons in detail view for all users
-  if (actionId === 'add' && isMyRequestView) {
+  // These detail views never show child table add buttons, regardless of role.
+  if (actionId === 'add' && isNoChildAddDetailView && !(hashModule === 'my_company' && isAllowedMyCompanyChildAdd)) {
     return false;
   }
 
@@ -11473,7 +11477,7 @@ function formatDateOnly(dateStr) {
 
 function buildRequestCards(viewKey, data) {
   const isDashboard = ['my_request', 'my_approval', 'my_task', 'my_team'].includes(viewKey);
-  const showDashboardActions = !['my_approval', 'my_task'].includes(viewKey);
+  const showDashboardActions = ['my_request', 'my_approval', 'my_task', 'my_team'].includes(viewKey);
 
   if (data.length === 0) {
     if (isDashboard) {
@@ -11601,7 +11605,7 @@ function applyDashboardFilters(viewKey) {
   const pagination = document.getElementById(`dv-pagination-${viewKey}`);
   if (!container) return;
 
-  const showDashboardActions = !['my_approval', 'my_task'].includes(viewKey);
+  const showDashboardActions = ['my_request', 'my_approval', 'my_task', 'my_team'].includes(viewKey);
 
   const searchQuery = (moduleStates[viewKey]?.search || '').toLowerCase().trim();
 
@@ -12835,7 +12839,7 @@ function setFormModalButtons(moduleKey, pkVal = null) {
     footer.innerHTML = `
       <button class="btn btn-secondary" onclick="handleFormClose('form-modal')" data-i18n="form.cancel">${t('form.cancel', 'Cancel')}</button>
       <button class="btn btn-secondary" style="border: 1px solid #CBD5E1; background: #F8FAFC;" id="form-modal-draft" onclick="submitRequestForm('Draft', '${moduleKey}', ${pkVal ? `'${pkVal}'` : 'null'})">Save Draft</button>
-      <button class="btn btn-primary" id="form-modal-save" onclick="submitRequestForm('Pending Approval', '${moduleKey}', ${pkVal ? `'${pkVal}'` : 'null'})">Submit</button>
+      <button class="btn btn-primary" id="form-modal-save" onclick="submitRequestForm('Submitted', '${moduleKey}', ${pkVal ? `'${pkVal}'` : 'null'})">Submit</button>
     `;
   } else {
     footer.innerHTML = `
@@ -12850,6 +12854,12 @@ window.submitRequestForm = async function(status, moduleKey, pkVal) {
   if (statusInput) {
     statusInput.value = status;
   }
+  const requestSubmitData = status === 'Submitted'
+      ? {
+        sr_status: 'Submitted',
+        tier_1_status: 'Pending Approval'
+      }
+    : { sr_status: status };
   
   const draftBtn = document.getElementById('form-modal-draft');
   const saveBtn = document.getElementById('form-modal-save');
@@ -12866,9 +12876,9 @@ window.submitRequestForm = async function(status, moduleKey, pkVal) {
   
   try {
     if (pkVal) {
-      await submitEdit(moduleKey, pkVal);
+      await submitEdit(moduleKey, pkVal, requestSubmitData);
     } else {
-      await submitAdd(moduleKey);
+      await submitAdd(moduleKey, requestSubmitData);
     }
   } catch (err) {
     console.error(err);
