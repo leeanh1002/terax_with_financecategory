@@ -8593,8 +8593,12 @@ async function renderFieldHTML(moduleKey, field, record) {
       }).join('');
     }
 
+    let displayOpts = opts;
+    if (field.key === 'requester') {
+      displayOpts = opts.filter(o => o.status === 'Active' || String(o[field.optionValue]) === String(val));
+    }
     let hasCurrentVal = false;
-    const optHTML = opts.map(o => {
+    const optHTML = displayOpts.map(o => {
       const ov = o[field.optionValue];
       let ol = o[field.optionLabel] || ov;
       if (String(val) === String(ov)) {
