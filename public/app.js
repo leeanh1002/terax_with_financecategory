@@ -936,7 +936,7 @@ async function getSelectOptions(moduleKey) {
         r.finance_label = [r.account_code, r.account_name, r.account_type, r.description]
           .map(s => String(s || '').trim())
           .filter(Boolean)
-          .join(' | ');
+          .join(' • ');
       });
     }
     selectCache[moduleKey] = data;
@@ -957,7 +957,7 @@ function getFinanceOptionLabel(row) {
     row.finance_account_name || row.account_name,
     row.finance_type || row.account_type,
     row.description
-  ].map(s => String(s || '').trim()).filter(Boolean).join(' | ');
+  ].map(s => String(s || '').trim()).filter(Boolean).join(' • ');
 }
 
 function getFinanceOptionExample(row) {
@@ -1010,7 +1010,7 @@ function showFinanceOptionTooltip(target, text) {
     );
     tip.style.top = `${top}px`;
     tip.style.left = `${left}px`;
-  }, 500);
+  }, 200);
 }
 
 function selectFinanceOption(fieldKey, value, label) {
@@ -3463,7 +3463,7 @@ async function renderTableView(moduleKey, page = 1, skipFetch = false) {
          const tbody = document.getElementById(`tbody-${moduleKey}`);
          if (tbody && currentView === 'table' && currentModule === moduleKey) {
             applyAllFilters(moduleKey);
-            if (['employee', 'employee_active', 'payment', 'expense', 'request', 'account', 'mtr', 'asset', 'service', 'my_company', 'department', 'request_activity_log'].includes(moduleKey)) {
+            if (['employee', 'employee_active', 'payment', 'expense', 'request', 'account', 'mtr', 'asset', 'service', 'my_company', 'department', 'request_activity_log', 'policy'].includes(moduleKey)) {
               drawFilterSidebar(moduleKey);
             }
           }
@@ -8201,7 +8201,8 @@ async function openEditModal(moduleKey, pkVal) {
     return;
   }
 
-  // Auto-inject company_id defaults for request module in edit mode
+  // Auto-inject company_id defaults for request module in edit mode - Disabled to keep REQUESTER and MY COMPANY independent
+  /*
   if (['request', 'my_request', 'my_approval', 'my_task', 'my_team'].includes(moduleKey)) {
     if (record && !record.company_id && record.requester) {
       try {
@@ -8218,6 +8219,7 @@ async function openEditModal(moduleKey, pkVal) {
       }
     }
   }
+  */
 
   if (window.location.hash && (window.location.hash.startsWith('#my_company/') || window.location.hash.startsWith('#company/'))) {
     if (record) record._lock_company = true;
@@ -8591,8 +8593,12 @@ async function renderFieldHTML(moduleKey, field, record) {
       }).join('');
     }
 
+    let displayOpts = opts;
+    if (field.key === 'requester') {
+      displayOpts = opts.filter(o => o.status === 'Active' || String(o[field.optionValue]) === String(val));
+    }
     let hasCurrentVal = false;
-    const optHTML = opts.map(o => {
+    const optHTML = displayOpts.map(o => {
       const ov = o[field.optionValue];
       let ol = o[field.optionLabel] || ov;
       if (String(val) === String(ov)) {
@@ -9199,6 +9205,7 @@ async function refreshTableData(moduleKey, silent = false) {
     prefetchLookups(moduleKey).then(() => {
        if (currentView === 'table' && currentModule === moduleKey && document.getElementById(`tbody-${moduleKey}`)) {
            document.getElementById(`tbody-${moduleKey}`).innerHTML = buildTableRows(moduleKey, currentData);
+           drawFilterSidebar(moduleKey);
            applyAllFilters(moduleKey);
        }
     });
@@ -10583,7 +10590,8 @@ window.handleRequestTypeChange = async function (sourceField) {
     let requesterEmail = document.getElementById('f-requester')?.value;
     if (!requesterEmail && authUser.email) requesterEmail = authUser.email;
 
-    // Resolve requester's company entity
+    // Resolve requester's company entity - Disabled to keep REQUESTER and MY COMPANY independent
+    /*
     const companyInput = document.getElementById('f-company_id');
     if (companyInput && requesterEmail && (sourceField === 'requester' || !companyInput.value)) {
       try {
@@ -10600,6 +10608,7 @@ window.handleRequestTypeChange = async function (sourceField) {
         console.warn('Could not resolve company for requester:', err);
       }
     }
+    */
 
     const resolveApprover = async (policyVal, targetFieldId) => {
       const targetEl = document.getElementById(targetFieldId);
