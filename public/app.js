@@ -936,7 +936,7 @@ async function getSelectOptions(moduleKey) {
         r.finance_label = [r.account_code, r.account_name, r.account_type, r.description]
           .map(s => String(s || '').trim())
           .filter(Boolean)
-          .join(' | ');
+          .join(' • ');
       });
     }
     selectCache[moduleKey] = data;
@@ -957,7 +957,7 @@ function getFinanceOptionLabel(row) {
     row.finance_account_name || row.account_name,
     row.finance_type || row.account_type,
     row.description
-  ].map(s => String(s || '').trim()).filter(Boolean).join(' | ');
+  ].map(s => String(s || '').trim()).filter(Boolean).join(' • ');
 }
 
 function getFinanceOptionExample(row) {
@@ -1010,7 +1010,7 @@ function showFinanceOptionTooltip(target, text) {
     );
     tip.style.top = `${top}px`;
     tip.style.left = `${left}px`;
-  }, 500);
+  }, 200);
 }
 
 function selectFinanceOption(fieldKey, value, label) {
