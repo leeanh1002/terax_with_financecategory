@@ -483,6 +483,35 @@ function canUserEditRecord(moduleKey, record) {
   // Child tables logic:
   const childModules = ['expense', 'payment', 'invoice', 'mtr', 'service', 'asset'];
   if (childModules.includes(moduleKey)) {
+    if (moduleKey === 'mtr') {
+      const accountId = record.account;
+      if (accountId) {
+        const account = (selectCache['account'] || []).find(a => String(a.account_id) === String(accountId));
+        if (account) {
+          const mtrStatus = String(record.status || '').toLowerCase().trim();
+          const userEmpId = authUser.employee_id;
+          const financeControl = account.finance_control;
+          const managedByVal = account.transaction_managed_by;
+          
+          let managedByArr = [];
+          if (Array.isArray(managedByVal)) {
+            managedByArr = managedByVal.map(String);
+          } else if (typeof managedByVal === 'string') {
+            managedByArr = managedByVal.split(',').map(s => s.trim().replace(/^\[|\]$/g, '')).filter(Boolean);
+          }
+          
+          const isManagedBy = managedByArr.includes(userEmpId);
+          const isFinanceControl = (financeControl === userEmpId);
+          
+          if (mtrStatus === 'closed') {
+            if (!isManagedBy) return false;
+          } else if (mtrStatus === 'open') {
+            if (!isManagedBy && !isFinanceControl) return false;
+          }
+        }
+      }
+    }
+
     if (authUser.role && authUser.role.toUpperCase() === 'SUPER ADMIN') return true;
 
     // 1. Child-specific status constraints
@@ -560,6 +589,35 @@ function canUserDeleteRecord(moduleKey, record) {
 
   const childModules = ['expense', 'payment', 'invoice', 'mtr', 'service', 'asset'];
   if (childModules.includes(moduleKey)) {
+    if (moduleKey === 'mtr') {
+      const accountId = record.account;
+      if (accountId) {
+        const account = (selectCache['account'] || []).find(a => String(a.account_id) === String(accountId));
+        if (account) {
+          const mtrStatus = String(record.status || '').toLowerCase().trim();
+          const userEmpId = authUser.employee_id;
+          const financeControl = account.finance_control;
+          const managedByVal = account.transaction_managed_by;
+          
+          let managedByArr = [];
+          if (Array.isArray(managedByVal)) {
+            managedByArr = managedByVal.map(String);
+          } else if (typeof managedByVal === 'string') {
+            managedByArr = managedByVal.split(',').map(s => s.trim().replace(/^\[|\]$/g, '')).filter(Boolean);
+          }
+          
+          const isManagedBy = managedByArr.includes(userEmpId);
+          const isFinanceControl = (financeControl === userEmpId);
+          
+          if (mtrStatus === 'closed') {
+            if (!isManagedBy) return false;
+          } else if (mtrStatus === 'open') {
+            if (!isManagedBy && !isFinanceControl) return false;
+          }
+        }
+      }
+    }
+
     // 1. Child-specific status constraints
     if (moduleKey === 'payment') {
       const payStatus = (record.payment_status || 'Draft').toLowerCase();
@@ -7622,7 +7680,19 @@ async function loadChildTable(childKey, parentKey, parentPkVal, customData) {
              </div>
            `;
         } else {
-            const cols = mod.columns.filter(c => !c.hidden);
+            let cols = mod.columns.filter(c => !c.hidden);
+            if (childKey === 'mtr' && parentKey === 'account') {
+              cols = [
+                { key: 'transaction_date', label: 'Transaction Date' },
+                { key: 'description', label: 'Description' },
+                { key: 'transaction_type', label: 'Transaction Type' },
+                { key: 'amount', label: 'Amount' },
+                { key: 'exchange_rate', label: 'Exchange Rate' },
+                { key: 'currency', label: 'Currency' },
+                { key: 'status', label: 'Status', badge: true },
+                { key: 'note', label: 'Note' }
+              ];
+            }
             
             if (isDetail2) {
                html = `
@@ -7635,6 +7705,7 @@ async function loadChildTable(childKey, parentKey, parentPkVal, customData) {
                    <table class="table modern-table" style="width: 100%; min-width: max-content; border-collapse: collapse; margin: 0;">
                      <thead>
                        <tr style="border-bottom: 1px solid #E2E8F0; background: #F8FAFC;">
+                         ${(childKey === 'mtr' && parentKey === 'account') ? `<th style="padding: 12px 14px; text-align: center; font-size:11px; font-weight: 600; text-transform: uppercase; color: #64748B; letter-spacing: 0.5px; white-space: nowrap;">Actions</th>` : ''}
                          ${cols.map(c => `<th style="padding: 12px 14px; text-align: left; font-size:11px; font-weight: 600; text-transform: uppercase; color: #64748B; letter-spacing: 0.5px; white-space: nowrap;">${escapeHTML(t(c.labelKey || ('col.' + c.key), c.label))}</th>`).join('')}
                        </tr>
                      </thead>
@@ -7649,7 +7720,13 @@ async function loadChildTable(childKey, parentKey, parentPkVal, customData) {
                          const rowClickTarget = childKey === 'opportunity_list' ? 'policy' : childKey;
                          return `
                            <tr onclick="window.location.hash = '${rowClickTarget}/${pkVal}'" style="cursor: pointer; border-bottom: 1px solid #F1F5F9; transition: background 0.15s;" class="child-table-row">
-
+                             ${(childKey === 'mtr' && parentKey === 'account') ? `
+                               <td style="padding: 6px 14px; text-align: center;" onclick="event.stopPropagation();">
+                                 <button type="button" class="btn btn-outline btn-sm" onclick="event.stopPropagation(); duplicateRecord('mtr', '${pkVal}')" title="Copy / Duplicate" style="display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; border: 1px solid #E5E7EB; border-radius: 6px; background: #FFFFFF; color: #475569; cursor: pointer; transition: all 0.2s;" onmouseover="this.style.borderColor='var(--accent)'; this.style.color='var(--accent)'" onmouseout="this.style.borderColor='#E5E7EB'; this.style.color='#475569'">
+                                   <span class="material-symbols-rounded" style="font-size: 16px;">content_copy</span>
+                                 </button>
+                               </td>
+                             ` : ''}
                              ${cols.map((c, colIdx) => {
                                let val = resolvedRow[c.key];
                                if (val === null || val === undefined) val = '';
