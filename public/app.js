@@ -8201,7 +8201,8 @@ async function openEditModal(moduleKey, pkVal) {
     return;
   }
 
-  // Auto-inject company_id defaults for request module in edit mode
+  // Auto-inject company_id defaults for request module in edit mode - Disabled to keep REQUESTER and MY COMPANY independent
+  /*
   if (['request', 'my_request', 'my_approval', 'my_task', 'my_team'].includes(moduleKey)) {
     if (record && !record.company_id && record.requester) {
       try {
@@ -8218,6 +8219,7 @@ async function openEditModal(moduleKey, pkVal) {
       }
     }
   }
+  */
 
   if (window.location.hash && (window.location.hash.startsWith('#my_company/') || window.location.hash.startsWith('#company/'))) {
     if (record) record._lock_company = true;
@@ -10583,7 +10585,8 @@ window.handleRequestTypeChange = async function (sourceField) {
     let requesterEmail = document.getElementById('f-requester')?.value;
     if (!requesterEmail && authUser.email) requesterEmail = authUser.email;
 
-    // Resolve requester's company entity
+    // Resolve requester's company entity - Disabled to keep REQUESTER and MY COMPANY independent
+    /*
     const companyInput = document.getElementById('f-company_id');
     if (companyInput && requesterEmail && (sourceField === 'requester' || !companyInput.value)) {
       try {
@@ -10600,6 +10603,7 @@ window.handleRequestTypeChange = async function (sourceField) {
         console.warn('Could not resolve company for requester:', err);
       }
     }
+    */
 
     const resolveApprover = async (policyVal, targetFieldId) => {
       const targetEl = document.getElementById(targetFieldId);
