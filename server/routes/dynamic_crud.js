@@ -182,6 +182,39 @@ async function getTableColumns(tableName) {
   }
 }
 
+function resetUnapprovedTierStatusesForDraft(data, oldRecord) {
+  const oldTier1Status = String(oldRecord?.tier_1_status || '').trim().toLowerCase();
+  if (oldTier1Status.startsWith('approved')) return;
+
+  data.tier_1_status = 'Not started yet';
+  data.tier_1_update_date = null;
+  data.tier_2_status = 'Not started yet';
+  data.tier_2_update_date = null;
+  data.tier_3_status = 'Not started yet';
+  data.tier_3_update_date = null;
+  data.process_status = 'Not started yet';
+
+  let flow = oldRecord?.approval_flow;
+  if (flow && typeof flow === 'string') {
+    try {
+      flow = JSON.parse(flow);
+    } catch (e) {
+      flow = null;
+    }
+  }
+
+  if (flow && Array.isArray(flow.steps)) {
+    flow.current_level = 1;
+    flow.steps = flow.steps.map(step => ({
+      ...step,
+      status: 'Not started yet',
+      action_by: null,
+      action_date: null
+    }));
+    data.approval_flow = JSON.stringify(flow);
+  }
+}
+
 // POST /api/table/:tableName/bulk (CSV Import Route)
 router.post('/:tableName/bulk', async (req, res) => {
   const { tableName } = req.params;
@@ -1487,6 +1520,10 @@ router.put('/:tableName/:id', async (req, res) => {
     if (newStatus === 'submitted') {
       data.sr_status = 'Submitted';
       data.tier_1_status = 'Pending Approval';
+    }
+    if (newStatus === 'draft') {
+      data.sr_status = 'Draft';
+      resetUnapprovedTierStatusesForDraft(data, oldRecord);
     }
     if (['draft', 'rejected'].includes(oldStatus)) {
       if (['submitted', 'pending approval'].includes(newStatus)) {

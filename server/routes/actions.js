@@ -849,14 +849,12 @@ router.post('/execute', async (req, res) => {
 
         console.log(`[APPROVE] Finished loop. new level=${level}, total=${flow.total_levels}`);
         let finalSrStatus = null;
-        let finalProcessStatus = null;
         if (level <= flow.total_levels) {
           flow.steps[level - 1].status = 'Pending Approval';
         } else {
           // Final Approval
           console.log(`[APPROVE] Final approval reached.`);
           finalSrStatus = 'Approved';
-          finalProcessStatus = 'Not started yet';
         }
 
         // Safety fallback: if all steps in the flow are Approved, always set sr_status to Approved
@@ -865,7 +863,6 @@ router.post('/execute', async (req, res) => {
           if (allStepsApproved) {
             console.log(`[APPROVE] Safety fallback: all steps approved, setting sr_status = Approved.`);
             finalSrStatus = 'Approved';
-            finalProcessStatus = finalProcessStatus || 'Not started yet';
           }
         }
 
@@ -887,8 +884,8 @@ router.post('/execute', async (req, res) => {
         values.push(...tierStatuses);
 
         if (finalSrStatus) {
-          updateClauses.push(`sr_status = $${valIdx++}`, `process_status = $${valIdx++}`);
-          values.push(finalSrStatus, finalProcessStatus);
+          updateClauses.push(`sr_status = $${valIdx++}`);
+          values.push(finalSrStatus);
 
           // Automation: Update linked payment or invoice status when request is approved
           const requestType = record.request_type;
@@ -974,7 +971,7 @@ router.post('/execute', async (req, res) => {
       const tzTimeStr = new Date().toISOString();
       const logEntry = { timestamp: tzTimeStr, user: (user.employee_id || user.email), action: 'cancelled request' };
       await client.query(
-        `UPDATE request SET sr_status = 'Cancelled', process_status = 'Cancelled', sr_close_date = CURRENT_TIMESTAMP, log = COALESCE(log, '[]'::jsonb) || $2::jsonb WHERE request_id = $1`,
+        `UPDATE request SET sr_status = 'Cancelled', sr_close_date = CURRENT_TIMESTAMP, log = COALESCE(log, '[]'::jsonb) || $2::jsonb WHERE request_id = $1`,
         [record_id, JSON.stringify([logEntry])]
       );
     } else if (action_id === 'ACT-REQUEST-06') {

@@ -426,7 +426,10 @@ function fieldContainsEmail(value, email) {
 }
 
 function shouldHideRequestEditDeleteActions(moduleKey) {
-  return ['my_approval', 'my_task', 'my_team'].includes(moduleKey);
+  const hashModule = window.location.hash.replace('#', '').split('/')[0];
+  return [moduleKey, hashModule, currentModule]
+    .map(v => String(v || '').toLowerCase())
+    .some(v => ['my_approval', 'my_task', 'my_team'].includes(v));
 }
 
 function shouldHideRequestDynamicAction(moduleKey, actionId) {
@@ -4131,8 +4134,9 @@ window.toggleRowActionMenu = async function(moduleKey, pkVal, btn, event) {
     const pkKey = mod ? mod.pk : 'request_id';
     // Find the record from currentData (fast, no extra fetch)
     const record = findRowActionRecord(moduleKey, pkVal);
-    const canEdit   = record && !record.deleted_at && canUserEditRecord(moduleKey, record) && isActionAllowed(viewParam, 'edit');
-    const canDelete = record && !record.deleted_at && canUserDeleteRecord(moduleKey, record) && isActionAllowed(viewParam, 'delete');
+    const hideEditDeleteActions = shouldHideRequestEditDeleteActions(viewParam);
+    const canEdit   = !hideEditDeleteActions && record && !record.deleted_at && canUserEditRecord(moduleKey, record) && isActionAllowed(viewParam, 'edit');
+    const canDelete = !hideEditDeleteActions && record && !record.deleted_at && canUserDeleteRecord(moduleKey, record) && isActionAllowed(viewParam, 'delete');
 
     // Fetch dynamic workflow actions
     let dynamicActions = [];
@@ -8205,6 +8209,10 @@ async function openAddModal(moduleKey, initialData = null) {
 
 
 async function openEditModal(moduleKey, pkVal) {
+  if (shouldHideRequestEditDeleteActions(moduleKey)) {
+    return;
+  }
+
   const mod = MODULES[moduleKey];
   const isRequestForm = ['request', 'my_request', 'my_approval', 'my_task', 'my_team'].includes(moduleKey);
   document.getElementById('form-modal').classList.toggle('request-form-modal', isRequestForm);
@@ -8792,6 +8800,15 @@ async function renderFieldHTML(moduleKey, field, record) {
   return html;
 }
 
+function shouldHideFormField(moduleKey, field) {
+  if (!field || field.key !== 'elements') return false;
+
+  const hashModule = window.location.hash.replace('#', '').split('/')[0];
+  return [moduleKey, hashModule, currentModule]
+    .map(v => String(v || '').toLowerCase())
+    .includes('my_request');
+}
+
 async function buildFormHTML(moduleKey, record) {
   const mod = MODULES[moduleKey];
 
@@ -8801,6 +8818,8 @@ async function buildFormHTML(moduleKey, record) {
   sections.push(currentSection);
 
   for (const field of mod.fields) {
+    if (shouldHideFormField(moduleKey, field)) continue;
+
     if (field.section) {
       currentSection = { name: field.section, fields: [] };
       sections.push(currentSection);
@@ -9469,6 +9488,10 @@ function submitForm() {
 // DELETE
 // ============================================================
 function confirmDelete(moduleKey, pkVal, name) {
+  if (shouldHideRequestEditDeleteActions(moduleKey)) {
+    return;
+  }
+
   document.getElementById('confirm-message').textContent =
     t('toast.confirm_delete', `Are you sure you want to delete "${name}"?`).replace('{{name}}', name);
   const btn = document.getElementById('confirm-ok-btn');
@@ -10088,6 +10111,15 @@ window.isChildTableActionAllowed = function(childKey, actionId, parentKey = curr
     return false;
   }
 
+  if (
+    actionId === 'add' &&
+    ['my_task', 'my_team'].includes(hashModule) &&
+    currentRecord &&
+    String(currentRecord.process_status || '').trim().toLowerCase() === 'completed'
+  ) {
+    return false;
+  }
+
   if (authUser.role && authUser.role.toUpperCase() === 'SUPER ADMIN') {
     return isActionAllowedWithContext(childKey, actionId, normalizedParentKey);
   }
@@ -10142,8 +10174,8 @@ window.isChildTableActionAllowed = function(childKey, actionId, parentKey = curr
 
     // Draft / Rejected: requester or creator can add/duplicate child records
     const isDraftOwner = (srStatus === 'draft' || srStatus === 'rejected') && (userEmail === requester || userEmail === creator);
-    // Processing / Completed: SR Owner or Policy Lead can add/duplicate child records
-    const isProcessHandler = (processStatus === 'processing' || processStatus === 'completed') && (srOwnerArr.includes(userEmail) || userEmail === policyLead);
+    // Processing: SR Owner or Policy Lead can add/duplicate child records
+    const isProcessHandler = processStatus === 'processing' && (srOwnerArr.includes(userEmail) || userEmail === policyLead);
 
     if (isDraftOwner || isProcessHandler) {
       return isActionAllowedWithContext(childKey, actionId, normalizedParentKey);

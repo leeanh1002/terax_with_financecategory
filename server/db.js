@@ -208,6 +208,36 @@ pool.query(`
       IF NEW.sr_submitted_date IS NULL THEN
         NEW.sr_submitted_date := CURRENT_TIMESTAMP;
       END IF;
+    ELSIF LOWER(COALESCE(NEW.sr_status, '')) = 'draft'
+      AND LOWER(COALESCE(NEW.tier_1_status, '')) NOT LIKE 'approved%' THEN
+      NEW.tier_1_status := 'Not started yet';
+      NEW.tier_1_update_date := NULL;
+      NEW.tier_2_status := 'Not started yet';
+      NEW.tier_2_update_date := NULL;
+      NEW.tier_3_status := 'Not started yet';
+      NEW.tier_3_update_date := NULL;
+      NEW.process_status := 'Not started yet';
+
+      IF NEW.approval_flow IS NOT NULL AND jsonb_typeof(NEW.approval_flow) = 'object' AND NEW.approval_flow ? 'steps' THEN
+        NEW.approval_flow := jsonb_set(
+          NEW.approval_flow,
+          '{steps}',
+          (
+            SELECT jsonb_agg(
+              jsonb_set(
+                jsonb_set(
+                  jsonb_set(step, '{status}', to_jsonb('Not started yet'::text), true),
+                  '{action_by}', 'null'::jsonb, true
+                ),
+                '{action_date}', 'null'::jsonb, true
+              )
+              ORDER BY ord
+            )
+            FROM jsonb_array_elements(NEW.approval_flow->'steps') WITH ORDINALITY AS s(step, ord)
+          ),
+          true
+        );
+      END IF;
     END IF;
 
     RETURN NEW;
@@ -237,6 +267,39 @@ pool.query(`
   SET tier_1_update_date = NULL
   WHERE LOWER(COALESCE(sr_status, '')) = 'submitted'
     AND LOWER(COALESCE(tier_1_status, '')) = 'pending approval';
+
+  UPDATE public.request
+  SET tier_1_status = 'Not started yet',
+      tier_1_update_date = NULL,
+      tier_2_status = 'Not started yet',
+      tier_2_update_date = NULL,
+      tier_3_status = 'Not started yet',
+      tier_3_update_date = NULL,
+      process_status = 'Not started yet',
+      approval_flow = CASE
+        WHEN approval_flow IS NOT NULL AND jsonb_typeof(approval_flow) = 'object' AND approval_flow ? 'steps'
+        THEN jsonb_set(
+          approval_flow,
+          '{steps}',
+          (
+            SELECT jsonb_agg(
+              jsonb_set(
+                jsonb_set(
+                  jsonb_set(step, '{status}', to_jsonb('Not started yet'::text), true),
+                  '{action_by}', 'null'::jsonb, true
+                ),
+                '{action_date}', 'null'::jsonb, true
+              )
+              ORDER BY ord
+            )
+            FROM jsonb_array_elements(approval_flow->'steps') WITH ORDINALITY AS s(step, ord)
+          ),
+          true
+        )
+        ELSE approval_flow
+      END
+  WHERE LOWER(COALESCE(sr_status, '')) = 'draft'
+    AND LOWER(COALESCE(tier_1_status, '')) NOT LIKE 'approved%';
 
   -- Rename sr_owner to sr_coordinator in ticket table if it exists
   DO $$
