@@ -1842,6 +1842,7 @@ router.post('/:tableName/bulk-delete', async (req, res) => {
 });
 
 async function validateRequestTypeRestrictions(requesterEmail, requestType, client = pool) {
+  return; // Bypass validation to make REQUESTER, MY COMPANY, and PROCESS TYPE independent
   if (!requestType) return;
   const policyRes = await client.query(
     `SELECT company_id, department_id, policy_name 
