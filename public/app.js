@@ -3463,7 +3463,7 @@ async function renderTableView(moduleKey, page = 1, skipFetch = false) {
          const tbody = document.getElementById(`tbody-${moduleKey}`);
          if (tbody && currentView === 'table' && currentModule === moduleKey) {
             applyAllFilters(moduleKey);
-            if (['employee', 'employee_active', 'payment', 'expense', 'request', 'account', 'mtr', 'asset', 'service', 'my_company', 'department', 'request_activity_log'].includes(moduleKey)) {
+            if (['employee', 'employee_active', 'payment', 'expense', 'request', 'account', 'mtr', 'asset', 'service', 'my_company', 'department', 'request_activity_log', 'policy'].includes(moduleKey)) {
               drawFilterSidebar(moduleKey);
             }
           }
@@ -9205,6 +9205,7 @@ async function refreshTableData(moduleKey, silent = false) {
     prefetchLookups(moduleKey).then(() => {
        if (currentView === 'table' && currentModule === moduleKey && document.getElementById(`tbody-${moduleKey}`)) {
            document.getElementById(`tbody-${moduleKey}`).innerHTML = buildTableRows(moduleKey, currentData);
+           drawFilterSidebar(moduleKey);
            applyAllFilters(moduleKey);
        }
     });
