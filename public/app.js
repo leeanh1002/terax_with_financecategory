@@ -5777,6 +5777,9 @@ function buildDetailViewHTML(moduleKey, record) {
                   return '';
                 }
                 
+                if (['my_approval', 'my_task', 'my_team'].includes(activeViewName)) {
+                  return '';
+                }
                 let editBtn = '';
                 if (canEdit && isActionAllowed(`${activeViewName}`, 'edit')) {
                   editBtn = `
@@ -8830,10 +8833,29 @@ async function buildFormHTML(moduleKey, record) {
     // Request forms retain their field order but present every configured section
     // in one continuous form, matching the approved Add Request layout.
     html += '<div class="request-form-sections">';
+    
+    let isEdit = false;
+    if (record && mod && mod.pk && record[mod.pk] !== undefined && record[mod.pk] !== null) {
+      isEdit = true;
+    }
+
     for (const sec of activeSections) {
+      const visibleFields = [];
+      for (const field of sec.fields) {
+        if (isEdit) {
+          const allowedEditFields = ['requester', 'company_id', 'request_type', 'description', 'sr_status'];
+          if (field.key && !allowedEditFields.includes(field.key)) {
+            continue;
+          }
+        }
+        visibleFields.push(field);
+      }
+
+      if (visibleFields.length === 0) continue;
+
       const secLabel = (typeof t === 'function' ? t('section.' + sec.name.toLowerCase().replace(/[^a-z0-9]/g, '_'), sec.name) : sec.name).toUpperCase();
       html += `<section class="request-form-section"><h3 class="request-form-section-title">${secLabel}</h3><div class="form-grid">`;
-      for (const field of sec.fields) {
+      for (const field of visibleFields) {
         html += await renderFieldHTML(moduleKey, field, record);
       }
       html += '</div></section>';
