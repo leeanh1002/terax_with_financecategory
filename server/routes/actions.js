@@ -354,7 +354,9 @@ router.get('/:tableName/:recordId', async (req, res) => {
 
     for (const rule of rules) {
       const actionId = rule.action_id;
+      if (viewName === 'my_request' && actionId === 'ACT-REQUEST-02') continue;
       if (viewName === 'my_approval' && actionId === 'ACT-REQUEST-02') continue;
+      if (viewName === 'my_task' && actionId === 'ACT-REQUEST-04') continue;
       if (
         viewName === 'my_task' &&
         actionId === 'ACT-REQUEST-02' &&
@@ -552,13 +554,21 @@ router.get('/:tableName/:recordId', async (req, res) => {
 router.post('/execute', async (req, res) => {
   console.log('--- EXECUTE ACTION CALLED ---');
   console.log('Body:', req.body);
-  let { action_id, table_name, record_id } = req.body;
+  let { action_id, table_name, record_id, view } = req.body;
   table_name = getBaseTable(table_name);
   if (!isValidTable(table_name)) {
     return res.status(403).json({ error: `Access denied: table '${table_name}' is invalid or restricted.` });
   }
   const user = req.user;
   if (!user) return res.status(401).json({ error: 'Unauthorized' });
+
+  if (view === 'my_request' && action_id === 'ACT-REQUEST-02') {
+    return res.status(403).json({ error: 'Elements action is not available in My Request.' });
+  }
+
+  if (view === 'my_task' && action_id === 'ACT-REQUEST-04') {
+    return res.status(403).json({ error: 'Re-update Process Status is only available in My Team.' });
+  }
 
   // Add robust transaction logic
   const client = await getPoolForTable(table_name).connect();

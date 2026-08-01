@@ -425,8 +425,19 @@ function fieldContainsEmail(value, email) {
     .some(v => v === target);
 }
 
+function shouldHideRequestEditDeleteActions(moduleKey) {
+  return ['my_approval', 'my_task', 'my_team'].includes(moduleKey);
+}
+
+function shouldHideRequestDynamicAction(moduleKey, actionId) {
+  return (moduleKey === 'my_request' && actionId === 'ACT-REQUEST-02') ||
+    (moduleKey === 'my_task' && actionId === 'ACT-REQUEST-04');
+}
+
 function canUserEditRecord(moduleKey, record) {
   if (!authUser) return false;
+
+  if (shouldHideRequestEditDeleteActions(moduleKey)) return false;
   
   const actualModule = ['my_request', 'my_approval', 'my_task', 'my_team', 'request'].includes(moduleKey) ? 'request' : moduleKey;
 
@@ -535,6 +546,8 @@ function canUserEditRecord(moduleKey, record) {
 
 function canUserDeleteRecord(moduleKey, record) {
   if (!authUser) return false;
+
+  if (shouldHideRequestEditDeleteActions(moduleKey)) return false;
 
   const actualModule = ['my_request', 'my_approval', 'my_task', 'my_team', 'request'].includes(moduleKey) ? 'request' : moduleKey;
 
@@ -936,7 +949,7 @@ async function getSelectOptions(moduleKey) {
         r.finance_label = [r.account_code, r.account_name, r.account_type, r.description]
           .map(s => String(s || '').trim())
           .filter(Boolean)
-          .join(' | ');
+          .join(' • ');
       });
     }
     selectCache[moduleKey] = data;
@@ -957,7 +970,7 @@ function getFinanceOptionLabel(row) {
     row.finance_account_name || row.account_name,
     row.finance_type || row.account_type,
     row.description
-  ].map(s => String(s || '').trim()).filter(Boolean).join(' | ');
+  ].map(s => String(s || '').trim()).filter(Boolean).join(' • ');
 }
 
 function getFinanceOptionExample(row) {
@@ -4142,6 +4155,7 @@ window.toggleRowActionMenu = async function(moduleKey, pkVal, btn, event) {
     if (Array.isArray(dynamicActions)) {
       dynamicActions.forEach(act => {
         const actionId = act.action_id || act.id;
+        if (shouldHideRequestDynamicAction(moduleKey, actionId)) return;
         const label    = (typeof t === 'function') ? t('action.' + actionId, act.label || act.display_name || act.name) : (act.label || act.display_name || act.name);
         const color    = (act.color || '').toLowerCase();
         let itemClass  = 'row-action-dropdown-item';
@@ -4726,6 +4740,8 @@ async function openDetailInternal(moduleKey, pkVal, force = false, silent = fals
           actHTML = '';
         } else {
           actHTML = actions.map(act => {
+            const actionIdKey = act.action_id || act.id;
+            if (shouldHideRequestDynamicAction(viewParam, actionIdKey)) return '';
             let btnClass = 'btn btn-custom-action';
             const actionColor = (act.color || '').toLowerCase();
             if (actionColor.includes('red')) {
@@ -4733,7 +4749,6 @@ async function openDetailInternal(moduleKey, pkVal, force = false, silent = fals
             } else if (actionColor.includes('green')) {
               btnClass += ' btn-custom-action-success';
             }
-            const actionIdKey = act.action_id || act.id;
             const translatedLabel = (typeof t === 'function') ? t('action.' + actionIdKey, act.label || act.display_name || act.name) : (act.label || act.display_name || act.name);
             return `
               <button class="${btnClass}" onclick="executeAction('${actionIdKey}', '${moduleKey}', '${pkVal}')">
@@ -5298,6 +5313,10 @@ function showPaymentPaidModal(mtrOptions, currentRecord, isChangeMtr = false) {
 // The original showCustomConfirm has been removed to avoid conflicts with the Promise-based dynamic modal below.
 
 window.executeAction = async function(actionId, moduleKey, pkVal) {
+  if (shouldHideRequestDynamicAction(moduleKey, actionId)) {
+    return;
+  }
+
   let extraData = {};
   const mod = MODULES[moduleKey];
   const fields = mod ? (mod.fields || []) : [];
@@ -5464,6 +5483,7 @@ window.executeAction = async function(actionId, moduleKey, pkVal) {
       action_id: actionId,
       table_name: resolvedTable,
       record_id: pkVal,
+      view: moduleKey,
       data: extraData
     });
     showToast('Action executed successfully!', 'success');
