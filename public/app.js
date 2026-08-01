@@ -427,6 +427,9 @@ function fieldContainsEmail(value, email) {
 
 function canUserEditRecord(moduleKey, record) {
   if (!authUser) return false;
+  if (moduleKey === 'my_approval') {
+    return false; // Edit not shown in My Approval view
+  }
   
   const actualModule = ['my_request', 'my_approval', 'my_task', 'my_team', 'request'].includes(moduleKey) ? 'request' : moduleKey;
 
