@@ -457,7 +457,7 @@ const MODULES = {
       { key: 'process_type_description', label: 'PROCESS TYPE DESCRIPTION', type: 'textarea', createReadonly: true, editReadonly: true, full: true },
       { key: 'description', label: 'DESCRIPTION', type: 'textarea', full: true, required: true },
       { section: 'request detail' },
-      { key: 'elements', label: 'ELEMENTS', type: 'multiselect', options: ['Expense', 'Payment', 'Invoice', 'MTR', 'Service', 'Asset', 'Contract'], createHidden: true, full: true },
+      { key: 'elements', label: 'ELEMENTS', type: 'multiselect', options: ['Expense', 'Payment', 'Invoice', 'MTR', 'Service', 'Asset', 'Contract'], createHidden: true, editReadonly: true, full: true },
       { key: 'comment', label: 'COMMENT', type: 'textarea', full: true },
       { key: 'file', label: 'FILE', type: 'file', full: true },
     ],

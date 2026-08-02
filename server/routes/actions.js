@@ -354,7 +354,9 @@ router.get('/:tableName/:recordId', async (req, res) => {
 
     for (const rule of rules) {
       const actionId = rule.action_id;
+      if (viewName === 'my_request' && actionId === 'ACT-REQUEST-02') continue;
       if (viewName === 'my_approval' && actionId === 'ACT-REQUEST-02') continue;
+      if (viewName === 'my_task' && actionId === 'ACT-REQUEST-04') continue;
       if (
         viewName === 'my_task' &&
         actionId === 'ACT-REQUEST-02' &&
@@ -552,13 +554,21 @@ router.get('/:tableName/:recordId', async (req, res) => {
 router.post('/execute', async (req, res) => {
   console.log('--- EXECUTE ACTION CALLED ---');
   console.log('Body:', req.body);
-  let { action_id, table_name, record_id } = req.body;
+  let { action_id, table_name, record_id, view } = req.body;
   table_name = getBaseTable(table_name);
   if (!isValidTable(table_name)) {
     return res.status(403).json({ error: `Access denied: table '${table_name}' is invalid or restricted.` });
   }
   const user = req.user;
   if (!user) return res.status(401).json({ error: 'Unauthorized' });
+
+  if (view === 'my_request' && action_id === 'ACT-REQUEST-02') {
+    return res.status(403).json({ error: 'Elements action is not available in My Request.' });
+  }
+
+  if (view === 'my_task' && action_id === 'ACT-REQUEST-04') {
+    return res.status(403).json({ error: 'Re-update Process Status is only available in My Team.' });
+  }
 
   // Add robust transaction logic
   const client = await getPoolForTable(table_name).connect();
@@ -839,14 +849,12 @@ router.post('/execute', async (req, res) => {
 
         console.log(`[APPROVE] Finished loop. new level=${level}, total=${flow.total_levels}`);
         let finalSrStatus = null;
-        let finalProcessStatus = null;
         if (level <= flow.total_levels) {
           flow.steps[level - 1].status = 'Pending Approval';
         } else {
           // Final Approval
           console.log(`[APPROVE] Final approval reached.`);
           finalSrStatus = 'Approved';
-          finalProcessStatus = 'Not started yet';
         }
 
         // Safety fallback: if all steps in the flow are Approved, always set sr_status to Approved
@@ -855,7 +863,6 @@ router.post('/execute', async (req, res) => {
           if (allStepsApproved) {
             console.log(`[APPROVE] Safety fallback: all steps approved, setting sr_status = Approved.`);
             finalSrStatus = 'Approved';
-            finalProcessStatus = finalProcessStatus || 'Not started yet';
           }
         }
 
@@ -877,8 +884,8 @@ router.post('/execute', async (req, res) => {
         values.push(...tierStatuses);
 
         if (finalSrStatus) {
-          updateClauses.push(`sr_status = $${valIdx++}`, `process_status = $${valIdx++}`);
-          values.push(finalSrStatus, finalProcessStatus);
+          updateClauses.push(`sr_status = $${valIdx++}`);
+          values.push(finalSrStatus);
 
           // Automation: Update linked payment or invoice status when request is approved
           const requestType = record.request_type;
@@ -964,7 +971,7 @@ router.post('/execute', async (req, res) => {
       const tzTimeStr = new Date().toISOString();
       const logEntry = { timestamp: tzTimeStr, user: (user.employee_id || user.email), action: 'cancelled request' };
       await client.query(
-        `UPDATE request SET sr_status = 'Cancelled', process_status = 'Cancelled', sr_close_date = CURRENT_TIMESTAMP, log = COALESCE(log, '[]'::jsonb) || $2::jsonb WHERE request_id = $1`,
+        `UPDATE request SET sr_status = 'Cancelled', sr_close_date = CURRENT_TIMESTAMP, log = COALESCE(log, '[]'::jsonb) || $2::jsonb WHERE request_id = $1`,
         [record_id, JSON.stringify([logEntry])]
       );
     } else if (action_id === 'ACT-REQUEST-06') {
