@@ -35,6 +35,26 @@ function createAuthToken(user) {
   );
 }
 
+function getTokenFromReq(req) {
+  const authHeader = req.headers.authorization || '';
+  if (authHeader.startsWith('Bearer ')) return authHeader.split(' ')[1];
+  return req.query.token || null;
+}
+
+function requireCurrentToken(req, res) {
+  const token = getTokenFromReq(req);
+  if (!token) {
+    res.status(401).json({ error: 'Auth token missing' });
+    return null;
+  }
+  try {
+    return jwt.verify(token, JWT_SECRET);
+  } catch (err) {
+    res.status(401).json({ error: 'Invalid or expired token' });
+    return null;
+  }
+}
+
 /**
  * POST: /api/auth/login
  * Hybrid login using Username / Email / Employee ID and Password (or Google SSO fallback)
@@ -172,6 +192,74 @@ router.post('/login', async (req, res) => {
   } catch (err) {
     console.error('Login error:', err);
     res.status(500).json({ error: 'Lỗi server khi xử lý đăng nhập.' });
+  }
+});
+
+router.get('/switch-users', async (req, res) => {
+  if (!requireCurrentToken(req, res)) return;
+
+  try {
+    const result = await pool.query(
+      `SELECT employee_id, username, full_name, email, role, position, employee_level
+       FROM EMPLOYEE
+       WHERE (status = 'Active' OR status IS NULL)
+         AND deleted_at IS NULL
+         AND COALESCE(app_user_enabled, true) = true
+       ORDER BY full_name NULLS LAST, employee_id`
+    );
+
+    res.json({ data: result.rows });
+  } catch (err) {
+    console.error('Switch users list error:', err);
+    res.status(500).json({ error: 'Could not load users.' });
+  }
+});
+
+router.post('/switch-user', async (req, res) => {
+  if (!requireCurrentToken(req, res)) return;
+
+  const { employee_id } = req.body || {};
+  if (!employee_id) {
+    return res.status(400).json({ error: 'Missing employee_id.' });
+  }
+
+  try {
+    const result = await pool.query(
+      `SELECT employee_id, username, full_name, email, role, employee_level, position, department_id, company_id, app_user_enabled
+       FROM EMPLOYEE
+       WHERE employee_id = $1
+         AND (status = 'Active' OR status IS NULL)
+         AND deleted_at IS NULL`,
+      [employee_id]
+    );
+
+    if (result.rows.length === 0) {
+      return res.status(404).json({ error: 'User not found or inactive.' });
+    }
+
+    const user = result.rows[0];
+    if (user.app_user_enabled === false) {
+      return res.status(403).json({ error: 'This account has been disabled.' });
+    }
+
+    const token = createAuthToken(user);
+    res.json({
+      token,
+      user: {
+        employee_id: user.employee_id,
+        username: user.username,
+        full_name: user.full_name,
+        email: user.email,
+        role: user.role,
+        employee_level: user.employee_level,
+        position: user.position,
+        company_id: user.company_id,
+        department_id: user.department_id
+      }
+    });
+  } catch (err) {
+    console.error('Switch user error:', err);
+    res.status(500).json({ error: 'Could not switch user.' });
   }
 });
 

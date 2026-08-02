@@ -41,6 +41,138 @@ function logout() {
   window.location.href = '/login.html';
 }
 
+let userSwitcherUsers = [];
+
+function closeUserSwitcher() {
+  const dropdown = document.getElementById('user-switcher-dropdown');
+  if (dropdown) dropdown.style.display = 'none';
+}
+
+async function toggleUserSwitcher(event) {
+  if (event) event.stopPropagation();
+
+  const dropdown = document.getElementById('user-switcher-dropdown');
+  const list = document.getElementById('user-switcher-list');
+  const search = document.getElementById('user-switcher-search');
+  if (!dropdown || !list) return;
+
+  const willOpen = dropdown.style.display !== 'block';
+  if (!willOpen) {
+    closeUserSwitcher();
+    return;
+  }
+
+  dropdown.style.display = 'block';
+  if (search) {
+    search.value = '';
+    setTimeout(() => search.focus(), 0);
+  }
+
+  if (userSwitcherUsers.length === 0) {
+    list.innerHTML = `<div style="padding:14px; color:#64748B; font-size:12px;">Loading users...</div>`;
+    try {
+      const res = await apiGet('/auth/switch-users');
+      userSwitcherUsers = Array.isArray(res.data) ? res.data : [];
+    } catch (err) {
+      list.innerHTML = `<div style="padding:14px; color:#EF4444; font-size:12px;">${escapeHTML(err.message || 'Could not load users.')}</div>`;
+      return;
+    }
+  }
+
+  renderUserSwitcherList(userSwitcherUsers);
+}
+
+function renderUserSwitcherList(users) {
+  const list = document.getElementById('user-switcher-list');
+  if (!list) return;
+
+  if (!users || users.length === 0) {
+    list.innerHTML = `<div style="padding:14px; color:#64748B; font-size:12px;">No users found.</div>`;
+    return;
+  }
+
+  const currentId = String(authUser.employee_id || '').toLowerCase();
+  list.innerHTML = users.map(user => {
+    const employeeId = String(user.employee_id || '');
+    const isCurrent = employeeId.toLowerCase() === currentId;
+    const name = user.full_name || user.email || user.username || employeeId;
+    const meta = [employeeId, user.role, user.email].filter(Boolean).join(' • ');
+    return `
+      <button type="button" onclick="switchToUser('${escapeHTML(employeeId).replace(/'/g, "\\'")}')" style="width:100%; display:flex; align-items:center; justify-content:space-between; gap:10px; border:none; background:${isCurrent ? '#FFF7ED' : '#FFFFFF'}; color:#0F172A; text-align:left; padding:10px 12px; border-radius:6px; cursor:pointer; font-family:inherit;">
+        <span style="min-width:0;">
+          <span style="display:block; font-size:13px; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHTML(name)}</span>
+          <span style="display:block; margin-top:2px; font-size:11px; color:#64748B; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHTML(meta)}</span>
+        </span>
+        ${isCurrent ? `<span class="material-symbols-rounded" style="font-size:17px; color:#F97316;">check_circle</span>` : ''}
+      </button>
+    `;
+  }).join('');
+}
+
+function filterUserSwitcher(query) {
+  const q = String(query || '').trim().toLowerCase();
+  if (!q) {
+    renderUserSwitcherList(userSwitcherUsers);
+    return;
+  }
+
+  renderUserSwitcherList(userSwitcherUsers.filter(user => [
+    user.employee_id,
+    user.full_name,
+    user.email,
+    user.username,
+    user.role
+  ].some(v => String(v || '').toLowerCase().includes(q))));
+}
+
+async function switchToUser(employeeId) {
+  if (!employeeId || String(employeeId).toLowerCase() === String(authUser.employee_id || '').toLowerCase()) {
+    closeUserSwitcher();
+    return;
+  }
+
+  try {
+    const res = await apiPost('/auth/switch-user', { employee_id: employeeId });
+    localStorage.setItem('crc_token', res.token);
+    localStorage.setItem('crc_user', JSON.stringify(res.user));
+
+    const hashParts = window.location.hash.replace('#', '').split('/');
+    const viewName = hashParts[0];
+    const recordId = hashParts[1];
+    if (recordId && ['my_request', 'my_approval', 'my_task', 'my_team'].includes(viewName)) {
+      try {
+        await apiGet(`/table/request/${encodeURIComponent(recordId)}?pk=request_id&view=${viewName}`);
+      } catch (err) {
+        redirectToAccessDenied();
+        return;
+      }
+    }
+
+    window.location.reload();
+  } catch (err) {
+    showToast(err.message || 'Could not switch user.', 'error');
+  }
+}
+
+document.addEventListener('click', function(e) {
+  const switcher = document.getElementById('topbar-user-switcher');
+  if (switcher && !switcher.contains(e.target)) {
+    closeUserSwitcher();
+  }
+}, true);
+
+function redirectToAccessDenied() {
+  const returnTo = window.location.hash || '';
+  window.location.href = `/access-denied.html?returnTo=${encodeURIComponent(returnTo)}`;
+}
+
+function isAccessDeniedError(err) {
+  const msg = String(err && err.message ? err.message : err || '').toLowerCase();
+  return msg.includes('access denied') ||
+    msg.includes('permission') ||
+    msg.includes('403');
+}
+
 // ============================================================
 // MODULE CONFIGURATION (Now loaded dynamically from config.js for better architecture)
 // ============================================================
@@ -257,6 +389,10 @@ function getRecordEndpoint(moduleKey, pkVal, withParams = true) {
   if (withParams && mod.pk) {
     path += `?pk=${mod.pk}`;
   }
+  const hashModule = window.location.hash.replace('#', '').split('/')[0];
+  if (moduleKey === 'request' && ['my_request', 'my_approval', 'my_task', 'my_team'].includes(hashModule)) {
+    path += (path.includes('?') ? '&' : '?') + `view=${hashModule}`;
+  }
   return path;
 }
 
@@ -425,6 +561,41 @@ function fieldContainsEmail(value, email) {
     .some(v => v === target);
 }
 
+function shouldHideRequestEditDeleteActions(moduleKey) {
+  const hashModule = window.location.hash.replace('#', '').split('/')[0];
+  return [moduleKey, hashModule, currentModule]
+    .map(v => String(v || '').toLowerCase())
+    .some(v => ['my_approval', 'my_task', 'my_team'].includes(v));
+}
+
+function shouldHideRequestDynamicAction(moduleKey, actionId) {
+  return (moduleKey === 'my_request' && actionId === 'ACT-REQUEST-02') ||
+    (moduleKey === 'my_task' && actionId === 'ACT-REQUEST-04');
+}
+
+function shouldShowRequestChildTables(moduleKey, record) {
+  const hashModule = window.location.hash.replace('#', '').split('/')[0];
+  const requestViews = ['my_request', 'my_approval', 'my_task', 'my_team'];
+  const isRequestView = [moduleKey, hashModule, currentModule]
+    .map(v => String(v || '').toLowerCase())
+    .some(v => requestViews.includes(v));
+
+  if (!isRequestView) return true;
+
+  const processStatus = String(record?.process_status || '').trim().toLowerCase();
+  return ['processing', 'completed'].includes(processStatus);
+}
+
+function getAllowedDetailChildModules(moduleKey, record, childModules) {
+  if (shouldShowRequestChildTables(moduleKey, record)) return childModules;
+
+  return childModules.filter(childKey =>
+    childKey === 'comment' ||
+    childKey === 'ticket_comment' ||
+    childKey === 'logs'
+  );
+}
+
 function canUserEditRecord(moduleKey, record) {
   if (!authUser) return false;
   if (moduleKey === 'my_approval') {
@@ -570,6 +741,8 @@ function canUserDeleteRecord(moduleKey, record) {
   if (moduleKey === 'my_approval') {
     return false; // Delete not allowed in My Approval view
   }
+
+  if (shouldHideRequestEditDeleteActions(moduleKey)) return false;
 
   const actualModule = ['my_request', 'my_approval', 'my_task', 'my_team', 'request'].includes(moduleKey) ? 'request' : moduleKey;
 
@@ -1524,7 +1697,7 @@ function updatePaneMeta(title, hashOverride) {
   renderTabsBar();
 }
 
-function handleHashChange() {
+async function handleHashChange() {
   const hash = window.location.hash.substring(1); // Remove '#'
 
   if (window.setupCompleted === false && hash !== 'setup') {
@@ -1547,6 +1720,11 @@ function handleHashChange() {
 
   // Prevent loading restricted modules if permissions map is loaded
   if (window.userPermissionsMap && window.userPermissionsMap[moduleKey] === false) {
+    if (['my_request', 'my_approval', 'my_task', 'my_team'].includes(moduleKey)) {
+      redirectToAccessDenied();
+      return;
+    }
+
     showToast('Access denied: You do not have permission to view this section.', 'warning');
     const fallback = Object.keys(window.userPermissionsMap).find(k => window.userPermissionsMap[k] !== false) || 'my_request';
     window.location.hash = fallback;
@@ -1679,6 +1857,18 @@ function handleHashChange() {
     }
   } else if (DASHBOARD_VIEWS.includes(moduleKey)) {
     // Dashboard View
+    if (!window.userPermissionsMap) {
+      try {
+        window.userPermissionsMap = await apiGet('/permissions/my-slices');
+      } catch (err) {
+        console.error('Error loading page permissions:', err);
+      }
+    }
+    if (window.userPermissionsMap && window.userPermissionsMap[moduleKey] === false) {
+      redirectToAccessDenied();
+      return;
+    }
+
     if (pkVal) {
       // Record ID -> open detail in request module
       openDetailInternal('request', pkVal);
@@ -4621,7 +4811,11 @@ async function openDetailInternal(moduleKey, pkVal, force = false, silent = fals
         const tabBtnHTMLs = {};
         const childHTMLs = {};
         const childSumHTMLs = {};
-        const childModules = (moduleKey === 'policy' && pkVal === 'VIRTUAL_OPPORTUNITY') ? ['opportunity_list', 'request'] : (mod.children || []);
+        const childModules = getAllowedDetailChildModules(
+          moduleKey,
+          record,
+          (moduleKey === 'policy' && pkVal === 'VIRTUAL_OPPORTUNITY') ? ['opportunity_list', 'request'] : (mod.children || [])
+        );
 
         if (!force) {
           childModules.forEach(ck => {
@@ -4829,7 +5023,11 @@ async function openDetailInternal(moduleKey, pkVal, force = false, silent = fals
     }
 
     // Asynchronously load child records into the designated container divs
-    const childModules = (moduleKey === 'policy' && pkVal === 'VIRTUAL_OPPORTUNITY') ? ['opportunity_list', 'request'] : (mod.children || []);
+    const childModules = getAllowedDetailChildModules(
+      moduleKey,
+      record,
+      (moduleKey === 'policy' && pkVal === 'VIRTUAL_OPPORTUNITY') ? ['opportunity_list', 'request'] : (mod.children || [])
+    );
     if (childModules.length > 0) {
       for (const childKey of childModules) {
         loadChildTable(childKey, moduleKey, pkVal);
@@ -4843,6 +5041,11 @@ async function openDetailInternal(moduleKey, pkVal, force = false, silent = fals
     }
   } catch (err) {
     if (!silent) {
+      if (isAccessDeniedError(err)) {
+        redirectToAccessDenied();
+        return;
+      }
+
       showToast(err.message, 'error');
       // If record not found, go back to table after a short delay
       setTimeout(() => {
@@ -5529,6 +5732,7 @@ window.executeAction = async function (actionId, moduleKey, pkVal) {
       action_id: actionId,
       table_name: resolvedTable,
       record_id: pkVal,
+      view: moduleKey,
       data: extraData
     });
     showToast('Action executed successfully!', 'success');
@@ -5707,6 +5911,11 @@ function buildDetailViewHTML(moduleKey, record) {
       `;
     }
 
+    const requestDetailViews = ['my_request', 'my_approval', 'my_task', 'my_team'];
+    const detailProcessStatus = String(record.process_status || '').trim().toLowerCase();
+    const canShowDetailChildren = !requestDetailViews.includes(activeViewName) ||
+      ['processing', 'completed'].includes(detailProcessStatus);
+
     const allChildren = [];
     if (hasSidebar && pkVal !== 'VIRTUAL_OPPORTUNITY') {
       if (mod.children && mod.children.includes('ticket_comment')) allChildren.push('ticket_comment');
@@ -5738,6 +5947,7 @@ function buildDetailViewHTML(moduleKey, record) {
 
       childrenToPush = childrenToPush.filter(childKey => {
         if (childKey === 'logs') return true;
+        if (!canShowDetailChildren) return false;
         if (elementsVal && activeElements.length > 0) {
           if (childKey === 'expense') return activeElements.includes('EXPENSE');
           if (childKey === 'payment') return activeElements.includes('PAYMENT');
@@ -8272,6 +8482,10 @@ async function openAddModal(moduleKey, initialData = null) {
 
 
 async function openEditModal(moduleKey, pkVal) {
+  if (shouldHideRequestEditDeleteActions(moduleKey)) {
+    return;
+  }
+
   const mod = MODULES[moduleKey];
   const isRequestForm = ['request', 'my_request', 'my_approval', 'my_task', 'my_team'].includes(moduleKey);
   document.getElementById('form-modal').classList.toggle('request-form-modal', isRequestForm);
@@ -8865,6 +9079,15 @@ async function renderFieldHTML(moduleKey, field, record) {
   return html;
 }
 
+function shouldHideFormField(moduleKey, field) {
+  if (!field || field.key !== 'elements') return false;
+
+  const hashModule = window.location.hash.replace('#', '').split('/')[0];
+  return [moduleKey, hashModule, currentModule]
+    .map(v => String(v || '').toLowerCase())
+    .includes('my_request');
+}
+
 async function buildFormHTML(moduleKey, record) {
   const mod = MODULES[moduleKey];
 
@@ -8874,6 +9097,8 @@ async function buildFormHTML(moduleKey, record) {
   sections.push(currentSection);
 
   for (const field of mod.fields) {
+    if (shouldHideFormField(moduleKey, field)) continue;
+
     if (field.section) {
       currentSection = { name: field.section, fields: [] };
       sections.push(currentSection);
@@ -9562,6 +9787,10 @@ function submitForm() {
 // DELETE
 // ============================================================
 function confirmDelete(moduleKey, pkVal, name) {
+  if (shouldHideRequestEditDeleteActions(moduleKey)) {
+    return;
+  }
+
   document.getElementById('confirm-message').textContent =
     t('toast.confirm_delete', `Are you sure you want to delete "${name}"?`).replace('{{name}}', name);
   const btn = document.getElementById('confirm-ok-btn');
@@ -10181,6 +10410,15 @@ window.isChildTableActionAllowed = function (childKey, actionId, parentKey = cur
     return false;
   }
 
+  if (
+    actionId === 'add' &&
+    ['my_task', 'my_team'].includes(hashModule) &&
+    currentRecord &&
+    String(currentRecord.process_status || '').trim().toLowerCase() === 'completed'
+  ) {
+    return false;
+  }
+
   if (authUser.role && authUser.role.toUpperCase() === 'SUPER ADMIN') {
     return isActionAllowedWithContext(childKey, actionId, normalizedParentKey);
   }
@@ -10235,8 +10473,8 @@ window.isChildTableActionAllowed = function (childKey, actionId, parentKey = cur
 
     // Draft / Rejected: requester or creator can add/duplicate child records
     const isDraftOwner = (srStatus === 'draft' || srStatus === 'rejected') && (userEmail === requester || userEmail === creator);
-    // Processing / Completed: SR Owner or Policy Lead can add/duplicate child records
-    const isProcessHandler = (processStatus === 'processing' || processStatus === 'completed') && (srOwnerArr.includes(userEmail) || userEmail === policyLead);
+    // Processing: SR Owner or Policy Lead can add/duplicate child records
+    const isProcessHandler = processStatus === 'processing' && (srOwnerArr.includes(userEmail) || userEmail === policyLead);
 
     if (isDraftOwner || isProcessHandler) {
       return isActionAllowedWithContext(childKey, actionId, normalizedParentKey);
