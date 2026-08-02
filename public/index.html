@@ -236,11 +236,20 @@
 
       <div class="topbar-actions" style="display:flex; align-items:center; gap:12px; flex-shrink:0; margin-left:auto;">
         
-        <!-- GREETING PILL (hidden on mobile) -->
-        <div id="topbar-greeting-wrapper" style="display:flex; align-items:center; background:rgba(255,255,255,0.05); border:1px solid rgba(255,255,255,0.08); padding:4px 12px; border-radius:20px; font-size:12.5px; font-weight:600; color:var(--text-primary); gap:4px; box-shadow:0 1px 3px rgba(0,0,0,0.1);">
-          <span id="topbar-greeting-icon" class="material-symbols-rounded" style="font-size:16px; color:#fbbf24;">waving_hand</span>
-          <span id="topbar-greeting-time" style="white-space:nowrap;"></span>
-          <span id="topbar-greeting-name" style="white-space:nowrap;"></span>
+        <!-- USER SWITCHER (hidden on mobile) -->
+        <div id="topbar-user-switcher" style="position:relative; flex-shrink:0;">
+          <button type="button" id="topbar-greeting-wrapper" onclick="toggleUserSwitcher(event)" style="display:flex; align-items:center; background:rgba(255,255,255,0.05); border:1px solid rgba(255,255,255,0.08); padding:4px 12px; border-radius:20px; font-size:12.5px; font-weight:600; color:var(--text-primary); gap:4px; box-shadow:0 1px 3px rgba(0,0,0,0.1); cursor:pointer; font-family:inherit;">
+            <span id="topbar-greeting-icon" class="material-symbols-rounded" style="font-size:16px; color:#fbbf24;">account_circle</span>
+            <span id="topbar-greeting-time" style="white-space:nowrap;"></span>
+            <span id="topbar-greeting-name" style="white-space:nowrap;"></span>
+            <span class="material-symbols-rounded" style="font-size:16px; color:var(--text-muted);">expand_more</span>
+          </button>
+          <div id="user-switcher-dropdown" style="display:none; position:absolute; top:calc(100% + 8px); right:0; width:320px; max-width:calc(100vw - 24px); background:#FFFFFF; border:1px solid #E5E7EB; border-radius:8px; box-shadow:0 16px 40px rgba(15,23,42,0.18); z-index:3000; overflow:hidden;">
+            <div style="padding:10px; border-bottom:1px solid #F1F5F9;">
+              <input id="user-switcher-search" type="text" placeholder="Search user..." oninput="filterUserSwitcher(this.value)" style="width:100%; height:34px; border:1px solid #E5E7EB; border-radius:6px; padding:0 10px; font-size:12.5px; outline:none; box-sizing:border-box;">
+            </div>
+            <div id="user-switcher-list" style="max-height:360px; overflow-y:auto; padding:4px;"></div>
+          </div>
         </div>
 
         <!-- ADD / CUSTOM ACTIONS (moved before notifications to ensure visibility on mobile) -->
