@@ -1451,6 +1451,46 @@ router.put('/:tableName/:id', async (req, res) => {
     }
   }
 
+  // Enforce MTR status and role restrictions based on referenced Account
+  if (tableName === 'mtr' && oldRecord) {
+    const userRole = req.user && req.user.role ? req.user.role : '';
+    if (userRole.toUpperCase() !== 'SUPER ADMIN') {
+      const mtrStatus = String(oldRecord.status || '').toLowerCase().trim();
+      const mtrAccount = oldRecord.account;
+      if (mtrAccount) {
+        const accRes = await getPoolForTable('account').query(
+          `SELECT transaction_managed_by, finance_control FROM account WHERE account_id = $1`,
+          [mtrAccount]
+        );
+        if (accRes.rows.length > 0) {
+          const account = accRes.rows[0];
+          const financeControl = account.finance_control;
+          const managedByVal = account.transaction_managed_by;
+          
+          let managedByArr = [];
+          if (Array.isArray(managedByVal)) {
+            managedByArr = managedByVal.map(String);
+          } else if (typeof managedByVal === 'string') {
+            managedByArr = managedByVal.split(',').map(s => s.trim().replace(/^\[|\]$/g, '')).filter(Boolean);
+          }
+          
+          const isManagedBy = managedByArr.includes(userEmployeeId);
+          const isFinanceControl = (financeControl === userEmployeeId);
+          
+          if (mtrStatus === 'closed') {
+            if (!isManagedBy) {
+              return res.status(403).json({ error: 'Chỉ có người phụ trách giao dịch (Transaction Managed By) mới có quyền chỉnh sửa giao dịch MTR ở trạng thái Closed.' });
+            }
+          } else if (mtrStatus === 'open') {
+            if (!isManagedBy && !isFinanceControl) {
+              return res.status(403).json({ error: 'Chỉ có người phụ trách giao dịch (Transaction Managed By) hoặc kiểm soát tài chính (Finance Control) mới có quyền chỉnh sửa giao dịch MTR ở trạng thái Open.' });
+            }
+          }
+        }
+      }
+    }
+  }
+
   // Enforce status and user authorization restrictions for request edits
   if (tableName === 'request' && oldRecord) {
     const oldStatus = (oldRecord.sr_status || 'Draft').toLowerCase();
@@ -1879,6 +1919,7 @@ router.post('/:tableName/bulk-delete', async (req, res) => {
 });
 
 async function validateRequestTypeRestrictions(requesterEmail, requestType, client = pool) {
+  return; // Bypass validation to make REQUESTER, MY COMPANY, and PROCESS TYPE independent
   if (!requestType) return;
   const policyRes = await client.query(
     `SELECT company_id, department_id, policy_name 
