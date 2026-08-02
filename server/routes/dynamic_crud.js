@@ -215,6 +215,110 @@ function resetUnapprovedTierStatusesForDraft(data, oldRecord) {
   }
 }
 
+function valueContainsIdentity(value, identities) {
+  if (!value) return false;
+  const normalized = identities.map(v => String(v || '').trim().toLowerCase()).filter(Boolean);
+  if (Array.isArray(value)) {
+    return value.some(v => normalized.includes(String(v || '').trim().toLowerCase()));
+  }
+  return String(value || '')
+    .split(',')
+    .map(v => v.trim().replace(/^\[|\]$/g, '').toLowerCase())
+    .some(v => normalized.includes(v));
+}
+
+function approvalFlowContainsApprover(flow, identities, pendingOnly = false) {
+  if (!flow) return false;
+  let parsed = flow;
+  if (typeof parsed === 'string') {
+    try {
+      parsed = JSON.parse(parsed);
+    } catch (e) {
+      return false;
+    }
+  }
+  if (!parsed || !Array.isArray(parsed.steps)) return false;
+
+  return parsed.steps.some(step => {
+    const matchesApprover = valueContainsIdentity(step.approver, identities);
+    if (!matchesApprover) return false;
+    if (!pendingOnly) return true;
+    return String(step.status || '').trim().toLowerCase() === 'pending approval';
+  });
+}
+
+function isUserNamedOnRequest(targetRequest, user) {
+  const userIds = [user.employee_id, user.email, user.username, user.full_name]
+    .map(v => String(v || '').trim().toLowerCase())
+    .filter(Boolean);
+  if (userIds.length === 0) return false;
+
+  return valueContainsIdentity(targetRequest.requester, userIds) ||
+    valueContainsIdentity(targetRequest.sr_creater, userIds) ||
+    valueContainsIdentity(targetRequest.policy_lead, userIds) ||
+    valueContainsIdentity(targetRequest.sr_owner, userIds);
+}
+
+async function canUserViewRequestInView(targetRequest, user, viewName) {
+  const normalizedView = String(viewName || '').toLowerCase();
+  if (!['my_request', 'my_approval', 'my_task', 'my_team'].includes(normalizedView)) return true;
+
+  const userIds = [user.employee_id, user.email, user.username, user.full_name]
+    .map(v => String(v || '').trim().toLowerCase())
+    .filter(Boolean);
+  if (userIds.length === 0) return false;
+
+  if (!isUserNamedOnRequest(targetRequest, user)) return false;
+
+  if (normalizedView === 'my_request') {
+    return valueContainsIdentity(targetRequest.requester, userIds) ||
+      valueContainsIdentity(targetRequest.sr_creater, userIds);
+  }
+
+  if (normalizedView === 'my_approval') {
+    const srStatus = String(targetRequest.sr_status || '').trim().toLowerCase();
+    if (srStatus === 'draft') return false;
+    return (
+      String(targetRequest.tier_1_status || '').trim().toLowerCase() === 'pending approval' &&
+      valueContainsIdentity(targetRequest.tier_1_approval, userIds)
+    ) || (
+      String(targetRequest.tier_2_status || '').trim().toLowerCase() === 'pending approval' &&
+      valueContainsIdentity(targetRequest.tier_2_approval, userIds)
+    ) || (
+      String(targetRequest.tier_3_status || '').trim().toLowerCase() === 'pending approval' &&
+      valueContainsIdentity(targetRequest.tier_3_approval, userIds)
+    ) || approvalFlowContainsApprover(targetRequest.approval_flow, userIds, true);
+  }
+
+  if (normalizedView === 'my_task') {
+    const srStatus = String(targetRequest.sr_status || '').trim().toLowerCase();
+    return ['approved', 'closed'].includes(srStatus) &&
+      valueContainsIdentity(targetRequest.sr_owner, userIds);
+  }
+
+  if (normalizedView === 'my_team') {
+    const srStatus = String(targetRequest.sr_status || '').trim().toLowerCase();
+    if (['draft', 'rejected', 'cancelled'].includes(srStatus)) return false;
+    if (valueContainsIdentity(targetRequest.policy_lead, userIds)) return true;
+
+    const srOwnerArr = Array.isArray(targetRequest.sr_owner)
+      ? targetRequest.sr_owner
+      : String(targetRequest.sr_owner || '').split(',').map(v => v.trim().replace(/^\[|\]$/g, '')).filter(Boolean);
+    if (srOwnerArr.length === 0) return false;
+
+    const mgrRes = await pool.query(
+      `SELECT 1 FROM "employee"
+       WHERE LOWER(employee_id) = ANY($1)
+         AND LOWER(direct_manager) = ANY($2)
+       LIMIT 1`,
+      [srOwnerArr.map(v => String(v).toLowerCase()), userIds]
+    );
+    return mgrRes.rows.length > 0;
+  }
+
+  return true;
+}
+
 // POST /api/table/:tableName/bulk (CSV Import Route)
 router.post('/:tableName/bulk', async (req, res) => {
   const { tableName } = req.params;
@@ -983,13 +1087,10 @@ router.get('/:tableName/:id', async (req, res) => {
     const tablesWithRequestCol = ['mtr', 'expense', 'payment', 'comment', 'service', 'contract', 'asset', 'invoice'];
     if (tableName === 'request' || tablesWithRequestCol.includes(tableName)) {
       const userForCheck = getUserFromReq(req);
-      const isAdmin = userForCheck.role && (
-        userForCheck.role.toUpperCase() === 'SUPER ADMIN' ||
-        userForCheck.role.toUpperCase() === 'HR' ||
-        userForCheck.role.toUpperCase() === 'ADMINISTRATOR' ||
-        userForCheck.role.toUpperCase() === 'ADMIN'
-      );
-      if (!isAdmin && userForCheck.employee_id) {
+      const roleName = String(userForCheck.role || '').toUpperCase();
+      const isSuperAdmin = roleName === 'SUPER ADMIN';
+      const isAdmin = roleName === 'HR' || roleName === 'ADMINISTRATOR' || roleName === 'ADMIN';
+      if (userForCheck.employee_id) {
         const userEmployeeId = userForCheck.employee_id.toLowerCase();
         let targetRequest = null;
         
@@ -1003,6 +1104,17 @@ router.get('/:tableName/:id', async (req, res) => {
         }
         
         if (targetRequest) {
+          const viewName = req.query.view;
+          if (tableName === 'request' && !viewName && !isUserNamedOnRequest(targetRequest, userForCheck)) {
+            return res.status(403).json({ error: 'You do not have permission to view this content.' });
+          }
+
+          if (viewName && !(await canUserViewRequestInView(targetRequest, userForCheck, viewName))) {
+            return res.status(403).json({ error: 'You do not have permission to view this content.' });
+          }
+
+          if (!isSuperAdmin && !isAdmin) {
+
           const requester = (targetRequest.requester || '').toLowerCase();
           const creator = (targetRequest.sr_creater || '').toLowerCase();
           // sr_owner is now TEXT[] — normalize to array for comparison
@@ -1054,6 +1166,7 @@ router.get('/:tableName/:id', async (req, res) => {
           
           if (!isDirectlyInvolved && !isManager) {
             return res.status(403).json({ error: 'Access denied: You do not have permission to view this record.' });
+          }
           }
         } else if (tablesWithRequestCol.includes(tableName) && record.request) {
           return res.status(403).json({ error: 'Access denied: Linked request not accessible.' });
