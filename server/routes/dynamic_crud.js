@@ -62,7 +62,7 @@ async function resolveTicketApprovals(data, client) {
     const policy = policyRes.rows[0];
     const t1Config = policy.tier_1_engineer;
 
-    
+
     if (policy.ticket_lead) data.policy_lead = policy.ticket_lead;
     if (policy.sr_coordinator) data.sr_coordinator = policy.sr_coordinator;
 
@@ -77,14 +77,14 @@ async function resolveTicketApprovals(data, client) {
           t1_eng = empRes.rows[0].direct_manager;
         }
       }
-      
+
     }
 
     data.approval_level = 'Standard';
 
-    const max_tiers = parseInt(policy.processing_tier, 10) || 3; 
+    const max_tiers = parseInt(policy.processing_tier, 10) || 3;
 
-    
+
     data.tier_2_status = 'Not started yet';
     data.tier_3_status = 'Not started yet';
     data.sr_status = 'Processing';
@@ -118,23 +118,23 @@ async function resolveTicketApprovals(data, client) {
 }
 
 const ALLOWED_TABLES = [
-  'account',               'action_rules',
-  'asset',                 'department',
-  'employee',              'contract',
-  'customize',             'column_permissions',
-  'exception_rules',       'expense',
-  'company',               'invoice',
-  'mtr',                   'my_product_and_service',
-  'operation_program',     'my_company',
-  'oppotunity',            'payment',
-  'permission_positions',  'permission_roles',
-  'policy_and_program',    'project',
-  'request',               'comment',
-  'service',               'permission_levels',     
-  'contact',               'permission_exceptions',
-  'my_location',           'cms_tenant_info',
-  'ticket',                'ticket_comment',        'ticket_type',
-  'v_finance',             'finance'
+  'account', 'action_rules',
+  'asset', 'department',
+  'employee', 'contract',
+  'customize', 'column_permissions',
+  'exception_rules', 'expense',
+  'company', 'invoice',
+  'mtr', 'my_product_and_service',
+  'operation_program', 'my_company',
+  'oppotunity', 'payment',
+  'permission_positions', 'permission_roles',
+  'policy_and_program', 'project',
+  'request', 'comment',
+  'service', 'permission_levels',
+  'contact', 'permission_exceptions',
+  'my_location', 'cms_tenant_info',
+  'ticket', 'ticket_comment', 'ticket_type',
+  'v_finance', 'finance'
 ];
 
 // Validate dynamic table names to prevent SQL Injection and unauthorized table access
@@ -161,7 +161,7 @@ function getPrimaryKey(tableName) {
   if (['action_rules', 'exception_rules', 'customize', 'my_product_and_service', 'notification', 'cms_tenant_info'].includes(tableName)) return 'id';
   if (tableName === 'asset') return 'office_asset_id';
   if (tableName === 'mtr') return 'transaction_id';
-  return `${tableName}_id`; 
+  return `${tableName}_id`;
 }
 
 // Cache for table schemas. Needs restart if schema changes
@@ -282,12 +282,12 @@ async function canUserViewRequestInView(targetRequest, user, viewName) {
       String(targetRequest.tier_1_status || '').trim().toLowerCase() === 'pending approval' &&
       valueContainsIdentity(targetRequest.tier_1_approval, userIds)
     ) || (
-      String(targetRequest.tier_2_status || '').trim().toLowerCase() === 'pending approval' &&
-      valueContainsIdentity(targetRequest.tier_2_approval, userIds)
-    ) || (
-      String(targetRequest.tier_3_status || '').trim().toLowerCase() === 'pending approval' &&
-      valueContainsIdentity(targetRequest.tier_3_approval, userIds)
-    ) || approvalFlowContainsApprover(targetRequest.approval_flow, userIds, true);
+        String(targetRequest.tier_2_status || '').trim().toLowerCase() === 'pending approval' &&
+        valueContainsIdentity(targetRequest.tier_2_approval, userIds)
+      ) || (
+        String(targetRequest.tier_3_status || '').trim().toLowerCase() === 'pending approval' &&
+        valueContainsIdentity(targetRequest.tier_3_approval, userIds)
+      ) || approvalFlowContainsApprover(targetRequest.approval_flow, userIds, true);
   }
 
   if (normalizedView === 'my_task') {
@@ -333,7 +333,7 @@ router.post('/:tableName/bulk', async (req, res) => {
   try {
     const dbCols = await getTableColumns(tableName);
     const pk = getPrimaryKey(tableName);
-    
+
     // Helper to find exact column name regardless of case/spacing
     const findCol = (name) => dbCols.find(c => c.toLowerCase().replace(/\s+/g, '_') === name);
 
@@ -344,39 +344,39 @@ router.post('/:tableName/bulk', async (req, res) => {
     const colLogs = findCol('logs') || findCol('log');
 
     await client.query('BEGIN');
-    
+
     for (const record of records) {
-       let data = { ...record };
-       let finalData = {};
+      let data = { ...record };
+      let finalData = {};
 
-       // 1. Alias Mapping & Cleaning
-       for (const [key, val] of Object.entries(data)) {
-         let cleanKey = key.toLowerCase().trim().replace(/\s+/g, '_').replace(/[^a-z0-9_]/g, '');
-         
-         // Smart Aliases
-         if (cleanKey === 'company' && !findCol('company')) cleanKey = 'company_id';
-         if (cleanKey === 'department' && !findCol('department')) cleanKey = 'department_id';
+      // 1. Alias Mapping & Cleaning
+      for (const [key, val] of Object.entries(data)) {
+        let cleanKey = key.toLowerCase().trim().replace(/\s+/g, '_').replace(/[^a-z0-9_]/g, '');
 
-         const dbKey = findCol(cleanKey);
-         if (dbKey) {
-           finalData[dbKey] = (val === '' ? null : val);
-         }
-       }
+        // Smart Aliases
+        if (cleanKey === 'company' && !findCol('company')) cleanKey = 'company_id';
+        if (cleanKey === 'department' && !findCol('department')) cleanKey = 'department_id';
 
-       // 2. PK Generation
-       if (!finalData[pk]) finalData[pk] = uuidv4();
+        const dbKey = findCol(cleanKey);
+        if (dbKey) {
+          finalData[dbKey] = (val === '' ? null : val);
+        }
+      }
 
-       // 3. Audit Fields
-       // We only set created_by/updated_by if necessary, DB trigger handles dates and logs.
-       if (colCreatedBy && !finalData[colCreatedBy]) finalData[colCreatedBy] = userEmployeeId;
-       if (colUpdatedBy && !finalData[colUpdatedBy]) finalData[colUpdatedBy] = userEmployeeId;
+      // 2. PK Generation
+      if (!finalData[pk]) finalData[pk] = uuidv4();
 
-       const keys = Object.keys(finalData);
-       if (keys.length === 0) continue;
-       
-       const placeholders = keys.map((_, i) => `$${i + 1}`).join(', ');
-       const query = `INSERT INTO "${tableName}" (${keys.join(', ')}) VALUES (${placeholders})`;
-       await client.query(query, keys.map(k => finalData[k]));
+      // 3. Audit Fields
+      // We only set created_by/updated_by if necessary, DB trigger handles dates and logs.
+      if (colCreatedBy && !finalData[colCreatedBy]) finalData[colCreatedBy] = userEmployeeId;
+      if (colUpdatedBy && !finalData[colUpdatedBy]) finalData[colUpdatedBy] = userEmployeeId;
+
+      const keys = Object.keys(finalData);
+      if (keys.length === 0) continue;
+
+      const placeholders = keys.map((_, i) => `$${i + 1}`).join(', ');
+      const query = `INSERT INTO "${tableName}" (${keys.join(', ')}) VALUES (${placeholders})`;
+      await client.query(query, keys.map(k => finalData[k]));
     }
     await client.query('COMMIT');
     res.json({ message: `Successfully imported ${records.length} records into ${tableName}` });
@@ -397,7 +397,7 @@ router.get('/:tableName', async (req, res) => {
   }
   const { page = 1, limit = 50, search, summary: reqSummary, ...filters } = req.query;
   const offset = (page - 1) * limit;
-  
+
   try {
     const user = getUserFromReq(req);
     // Backward compatibility interceptor: If frontend sends email or username in query, convert to employee_id
@@ -430,126 +430,230 @@ router.get('/:tableName', async (req, res) => {
       values.push(`%${search}%`);
       valIdx++;
     }
-    
+
+    // Special interceptor for employee_related on request
+    if (tableName === 'request' && filters.employee_related) {
+      whereClauses.push(`(
+        "request"."requester" = $${valIdx} OR
+        "request"."sr_creater" = $${valIdx} OR
+        "request"."policy_lead" = $${valIdx} OR
+        $${valIdx} = ANY(COALESCE("request"."sr_owner", ARRAY[]::text[])) OR
+        "request"."tier_1_approval" = $${valIdx} OR
+        "request"."tier_2_approval" = $${valIdx} OR
+        "request"."tier_3_approval" = $${valIdx}
+      )`);
+      values.push(filters.employee_related);
+      valIdx++;
+      delete filters.employee_related;
+    }
+
+    // Special interceptor for employee_related on asset
+    if (tableName === 'asset' && filters.employee_related) {
+      whereClauses.push(`(
+        "asset"."current_owner" = $${valIdx} OR
+        "asset"."request" IN (
+          SELECT "request"."request_id"
+          FROM "request"
+          WHERE
+            "request"."requester" = $${valIdx} OR
+            "request"."sr_creater" = $${valIdx} OR
+            "request"."policy_lead" = $${valIdx} OR
+            $${valIdx} = ANY(COALESCE("request"."sr_owner", ARRAY[]::text[])) OR
+            "request"."tier_1_approval" = $${valIdx} OR
+            "request"."tier_2_approval" = $${valIdx} OR
+            "request"."tier_3_approval" = $${valIdx} OR
+            "request"."current_owner" = $${valIdx}
+        )
+      )`);
+      values.push(filters.employee_related);
+      valIdx++;
+      delete filters.employee_related;
+    }
+
+    // Special interceptor for employee_related on service
+    if (tableName === 'service' && filters.employee_related) {
+      whereClauses.push(`(
+        "service"."request" IN (
+          SELECT "request"."request_id"
+          FROM "request"
+          WHERE
+            "request"."requester" = $${valIdx} OR
+            "request"."sr_creater" = $${valIdx} OR
+            "request"."policy_lead" = $${valIdx} OR
+            $${valIdx} = ANY(COALESCE("request"."sr_owner", ARRAY[]::text[])) OR
+            "request"."tier_1_approval" = $${valIdx} OR
+            "request"."tier_2_approval" = $${valIdx} OR
+            "request"."tier_3_approval" = $${valIdx}
+        )
+      )`);
+      values.push(filters.employee_related);
+      valIdx++;
+      delete filters.employee_related;
+    }
+
+    // Special interceptor for employee_related on expense
+    if (tableName === 'expense' && filters.employee_related) {
+      whereClauses.push(`(
+        "expense"."employee" = $${valIdx} OR
+        "expense"."request" IN (
+          SELECT "request"."request_id"
+          FROM "request"
+          WHERE
+            "request"."requester" = $${valIdx} OR
+            "request"."sr_creater" = $${valIdx} OR
+            "request"."policy_lead" = $${valIdx} OR
+            $${valIdx} = ANY(COALESCE("request"."sr_owner", ARRAY[]::text[])) OR
+            "request"."tier_1_approval" = $${valIdx} OR
+            "request"."tier_2_approval" = $${valIdx} OR
+            "request"."tier_3_approval" = $${valIdx}
+        )
+      )`);
+      values.push(filters.employee_related);
+      valIdx++;
+      delete filters.employee_related;
+    }
+
+    // Special interceptor for employee_related on payment
+    if (tableName === 'payment' && filters.employee_related) {
+      whereClauses.push(`(
+        "payment"."employee" = $${valIdx} OR
+        "payment"."request" IN (
+          SELECT "request"."request_id"
+          FROM "request"
+          WHERE
+            "request"."requester" = $${valIdx} OR
+            "request"."sr_creater" = $${valIdx} OR
+            "request"."policy_lead" = $${valIdx} OR
+            $${valIdx} = ANY(COALESCE("request"."sr_owner", ARRAY[]::text[])) OR
+            "request"."tier_1_approval" = $${valIdx} OR
+            "request"."tier_2_approval" = $${valIdx} OR
+            "request"."tier_3_approval" = $${valIdx}
+        )
+      )`);
+      values.push(filters.employee_related);
+      valIdx++;
+      delete filters.employee_related;
+    }
+
     // Dynamic WHERE based on query params (for Slices & Master-Detail)
     for (let [key, value] of Object.entries(filters)) {
-        if (key === 'slice' || key === 'pk') continue; // Exclude system parameters
-        
-        // Handle lookup field filtering from frontend (policy_name -> request_type)
-        if (key === 'policy_name' && ['request', 'my_request', 'my_approval', 'my_task'].includes(tableName)) {
-            key = 'request_type';
-            const policyNames = typeof value === 'string' ? value.split(',') : [value];
-            if (policyNames.includes('Opportunity')) {
-                const otherPolicies = policyNames.filter(p => p !== 'Opportunity');
-                let conditions = [`"policy_name" ILIKE 'OPPORTUNITY%'`];
-                if (otherPolicies.length > 0) {
-                    const inPlaceholders = otherPolicies.map((_, i) => `$${valIdx + i}`).join(', ');
-                    conditions.push(`"policy_name" IN (${inPlaceholders})`);
-                    values.push(...otherPolicies);
-                    valIdx += otherPolicies.length;
-                }
-                whereClauses.push(`"${tableName}"."${key}" IN (SELECT "policy_id" FROM "policy_and_program" WHERE ${conditions.join(' OR ')})`);
-            } else {
-                const inPlaceholders = policyNames.map((_, i) => `$${valIdx + i}`).join(', ');
-                whereClauses.push(`"${tableName}"."${key}" IN (SELECT "policy_id" FROM "policy_and_program" WHERE "policy_name" IN (${inPlaceholders}))`);
-                values.push(...policyNames);
-                valIdx += policyNames.length;
-            }
-            continue;
-        }
+      if (key === 'slice' || key === 'pk') continue; // Exclude system parameters
 
-        // Remap status to sr_status for request
-        if (key === 'status' && tableName === 'request') {
-            key = 'sr_status';
-        }
-
-        // Handle lookup field filtering from frontend (my_company -> company_id)
-        if (key === 'my_company' && ['payment', 'expense', 'employee', 'service', 'asset', 'mtr', 'account'].includes(tableName)) {
-            const companyNames = typeof value === 'string' ? value.split(',') : [value];
-            const inPlaceholders = companyNames.map((_, i) => `$${valIdx + i}`).join(', ');
-            
-            if (tableName === 'employee') {
-                whereClauses.push(`"${tableName}"."company_id" IN (SELECT "my_company_id" FROM "my_company" WHERE "company_shortname" IN (${inPlaceholders}) OR "company_fullname" IN (${inPlaceholders}))`);
-            } else if (tableName === 'account') {
-                whereClauses.push(`"${tableName}"."company_entity" IN (SELECT "my_company_id" FROM "my_company" WHERE "company_shortname" IN (${inPlaceholders}) OR "company_fullname" IN (${inPlaceholders}))`);
-            } else {
-                // payment, expense, service, asset, mtr expose 'company_id' natively via the CTE as shortname
-                whereClauses.push(`"${tableName}"."company_id" IN (${inPlaceholders})`);
-            }
-            values.push(...companyNames);
-            valIdx += companyNames.length;
-            continue;
-        }
-        
-        // Handle fy (Fiscal Year) filter for expense and payment
-        if (key === 'fy' && ['expense', 'payment'].includes(tableName)) {
-            const fys = typeof value === 'string' ? value.split(',') : [value];
-            const fyConditions = fys.map(fy => {
-                const year = parseInt(fy, 10);
-                if (!isNaN(year)) {
-                    return `EXTRACT(YEAR FROM "${tableName}"."created_date") = ${year}`;
-                }
-                return false;
-            }).filter(Boolean);
-            if (fyConditions.length > 0) {
-                whereClauses.push(`(${fyConditions.join(' OR ')})`);
-            }
-            continue;
-        }
-
-        // Handle overdue filter for payment
-        if (key === 'overdue' && tableName === 'payment') {
-            const overdueRanges = typeof value === 'string' ? value.split(',') : [value];
-            const overdueConditions = overdueRanges.map(range => {
-                const r = range.trim();
-                const unpaidCond = `"${tableName}"."payment_status" <> 'Paid' AND "${tableName}"."due_date" < CURRENT_DATE`;
-                if (r === '0 - 30 days') {
-                    return `(${unpaidCond} AND CURRENT_DATE - "${tableName}"."due_date" <= 30)`;
-                } else if (r === '30 - 60 days') {
-                    return `(${unpaidCond} AND CURRENT_DATE - "${tableName}"."due_date" > 30 AND CURRENT_DATE - "${tableName}"."due_date" <= 60)`;
-                } else if (r === '60 - 90 days') {
-                    return `(${unpaidCond} AND CURRENT_DATE - "${tableName}"."due_date" > 60 AND CURRENT_DATE - "${tableName}"."due_date" <= 90)`;
-                } else if (r === 'Over 90 days') {
-                    return `(${unpaidCond} AND CURRENT_DATE - "${tableName}"."due_date" > 90)`;
-                }
-                return 'FALSE';
-            }).filter(Boolean);
-            if (overdueConditions.length > 0) {
-                whereClauses.push(`(${overdueConditions.join(' OR ')})`);
-            }
-            continue;
-        }
-
-        if (key === 'request_type' && tableName === 'request') {
-            const arrValues = typeof value === 'string' ? value.split(',') : [value];
-            if (arrValues.includes('VIRTUAL_OPPORTUNITY')) {
-                const otherValues = arrValues.filter(p => p !== 'VIRTUAL_OPPORTUNITY');
-                let conditions = [`"${tableName}"."request_type" IN (SELECT "policy_id" FROM "policy_and_program" WHERE "policy_name" ILIKE 'OPPORTUNITY%')`];
-                if (otherValues.length > 0) {
-                    const inPlaceholders = otherValues.map((_, i) => `$${valIdx + i}`).join(', ');
-                    conditions.push(`"${tableName}"."request_type" IN (${inPlaceholders})`);
-                    values.push(...otherValues);
-                    valIdx += otherValues.length;
-                }
-                whereClauses.push(`(${conditions.join(' OR ')})`);
-                continue;
-            }
-        }
-
-        if (typeof value === 'string' && value.includes(',')) {
-            // Support bulk lookup via IN operator
-            const inValues = value.split(',');
-            const inPlaceholders = inValues.map((_, i) => `$${valIdx + i}`).join(', ');
-            whereClauses.push(`"${tableName}"."${key}" IN (${inPlaceholders})`);
-            values.push(...inValues);
-            valIdx += inValues.length;
+      // Handle lookup field filtering from frontend (policy_name -> request_type)
+      if (key === 'policy_name' && ['request', 'my_request', 'my_approval', 'my_task'].includes(tableName)) {
+        key = 'request_type';
+        const policyNames = typeof value === 'string' ? value.split(',') : [value];
+        if (policyNames.includes('Opportunity')) {
+          const otherPolicies = policyNames.filter(p => p !== 'Opportunity');
+          let conditions = [`"policy_name" ILIKE 'OPPORTUNITY%'`];
+          if (otherPolicies.length > 0) {
+            const inPlaceholders = otherPolicies.map((_, i) => `$${valIdx + i}`).join(', ');
+            conditions.push(`"policy_name" IN (${inPlaceholders})`);
+            values.push(...otherPolicies);
+            valIdx += otherPolicies.length;
+          }
+          whereClauses.push(`"${tableName}"."${key}" IN (SELECT "policy_id" FROM "policy_and_program" WHERE ${conditions.join(' OR ')})`);
         } else {
-            whereClauses.push(`"${tableName}"."${key}" = $${valIdx}`);
-            values.push(value);
-            valIdx++;
+          const inPlaceholders = policyNames.map((_, i) => `$${valIdx + i}`).join(', ');
+          whereClauses.push(`"${tableName}"."${key}" IN (SELECT "policy_id" FROM "policy_and_program" WHERE "policy_name" IN (${inPlaceholders}))`);
+          values.push(...policyNames);
+          valIdx += policyNames.length;
         }
+        continue;
+      }
+
+      // Remap status to sr_status for request
+      if (key === 'status' && tableName === 'request') {
+        key = 'sr_status';
+      }
+
+      // Handle lookup field filtering from frontend (my_company -> company_id)
+      if (key === 'my_company' && ['payment', 'expense', 'employee', 'service', 'asset', 'mtr', 'account'].includes(tableName)) {
+        const companyNames = typeof value === 'string' ? value.split(',') : [value];
+        const inPlaceholders = companyNames.map((_, i) => `$${valIdx + i}`).join(', ');
+
+        if (tableName === 'employee') {
+          whereClauses.push(`"${tableName}"."company_id" IN (SELECT "my_company_id" FROM "my_company" WHERE "company_shortname" IN (${inPlaceholders}) OR "company_fullname" IN (${inPlaceholders}))`);
+        } else if (tableName === 'account') {
+          whereClauses.push(`"${tableName}"."company_entity" IN (SELECT "my_company_id" FROM "my_company" WHERE "company_shortname" IN (${inPlaceholders}) OR "company_fullname" IN (${inPlaceholders}))`);
+        } else {
+          // payment, expense, service, asset, mtr expose 'company_id' natively via the CTE as shortname
+          whereClauses.push(`"${tableName}"."company_id" IN (${inPlaceholders})`);
+        }
+        values.push(...companyNames);
+        valIdx += companyNames.length;
+        continue;
+      }
+
+      // Handle fy (Fiscal Year) filter for expense and payment
+      if (key === 'fy' && ['expense', 'payment'].includes(tableName)) {
+        const fys = typeof value === 'string' ? value.split(',') : [value];
+        const fyConditions = fys.map(fy => {
+          const year = parseInt(fy, 10);
+          if (!isNaN(year)) {
+            return `EXTRACT(YEAR FROM "${tableName}"."created_date") = ${year}`;
+          }
+          return false;
+        }).filter(Boolean);
+        if (fyConditions.length > 0) {
+          whereClauses.push(`(${fyConditions.join(' OR ')})`);
+        }
+        continue;
+      }
+
+      // Handle overdue filter for payment
+      if (key === 'overdue' && tableName === 'payment') {
+        const overdueRanges = typeof value === 'string' ? value.split(',') : [value];
+        const overdueConditions = overdueRanges.map(range => {
+          const r = range.trim();
+          const unpaidCond = `"${tableName}"."payment_status" <> 'Paid' AND "${tableName}"."due_date" < CURRENT_DATE`;
+          if (r === '0 - 30 days') {
+            return `(${unpaidCond} AND CURRENT_DATE - "${tableName}"."due_date" <= 30)`;
+          } else if (r === '30 - 60 days') {
+            return `(${unpaidCond} AND CURRENT_DATE - "${tableName}"."due_date" > 30 AND CURRENT_DATE - "${tableName}"."due_date" <= 60)`;
+          } else if (r === '60 - 90 days') {
+            return `(${unpaidCond} AND CURRENT_DATE - "${tableName}"."due_date" > 60 AND CURRENT_DATE - "${tableName}"."due_date" <= 90)`;
+          } else if (r === 'Over 90 days') {
+            return `(${unpaidCond} AND CURRENT_DATE - "${tableName}"."due_date" > 90)`;
+          }
+          return 'FALSE';
+        }).filter(Boolean);
+        if (overdueConditions.length > 0) {
+          whereClauses.push(`(${overdueConditions.join(' OR ')})`);
+        }
+        continue;
+      }
+
+      if (key === 'request_type' && tableName === 'request') {
+        const arrValues = typeof value === 'string' ? value.split(',') : [value];
+        if (arrValues.includes('VIRTUAL_OPPORTUNITY')) {
+          const otherValues = arrValues.filter(p => p !== 'VIRTUAL_OPPORTUNITY');
+          let conditions = [`"${tableName}"."request_type" IN (SELECT "policy_id" FROM "policy_and_program" WHERE "policy_name" ILIKE 'OPPORTUNITY%')`];
+          if (otherValues.length > 0) {
+            const inPlaceholders = otherValues.map((_, i) => `$${valIdx + i}`).join(', ');
+            conditions.push(`"${tableName}"."request_type" IN (${inPlaceholders})`);
+            values.push(...otherValues);
+            valIdx += otherValues.length;
+          }
+          whereClauses.push(`(${conditions.join(' OR ')})`);
+          continue;
+        }
+      }
+
+      if (typeof value === 'string' && value.includes(',')) {
+        // Support bulk lookup via IN operator
+        const inValues = value.split(',');
+        const inPlaceholders = inValues.map((_, i) => `$${valIdx + i}`).join(', ');
+        whereClauses.push(`"${tableName}"."${key}" IN (${inPlaceholders})`);
+        values.push(...inValues);
+        valIdx += inValues.length;
+      } else {
+        whereClauses.push(`"${tableName}"."${key}" = $${valIdx}`);
+        values.push(value);
+        valIdx++;
+      }
     }
-    
+
     // === SUBDOMAIN ISOLATION FOR MULTI-TENANCY ===
     const requestHost = (req.headers.host || '').split(':')[0].toLowerCase();
     const isHelpdeskHost = requestHost === 'support.terax.ai';
@@ -669,7 +773,7 @@ router.get('/:tableName', async (req, res) => {
       ) as "${tableName}"`;
     } else if (tableName === 'asset') {
       baseTableOrCTE = `(
-        SELECT a.*, mc.company_shortname as company_id, e.full_name as current_owner
+        SELECT a.*, mc.company_shortname as company_id, e.full_name as current_owner_name
         FROM "asset" a
         LEFT JOIN "employee" e ON a.current_owner = e.employee_id
         LEFT JOIN "my_company" mc ON e.company_id = mc.my_company_id
@@ -823,7 +927,7 @@ router.get('/:tableName', async (req, res) => {
           summary[r.name] = r.count;
         });
       }
-      
+
       const getFacetedCounts = async (col) => {
         try {
           const q = `SELECT COALESCE("${col}", 'Unknown') as name, COUNT(*)::int as count FROM ${baseTableOrCTE} ${whereStr} GROUP BY "${col}"`;
@@ -833,30 +937,30 @@ router.get('/:tableName', async (req, res) => {
       };
 
       if (tableName === 'employee' || tableName === 'employee_active') {
-         const [company_shortname, department_name, status] = await Promise.all([
-           getFacetedCounts('company_shortname'),
-           getFacetedCounts('department_name'),
-           getFacetedCounts('status')
-         ]);
-         faceted_summary.company_shortname = company_shortname;
-         faceted_summary.department_name = department_name;
-         faceted_summary.status = status;
+        const [company_shortname, department_name, status] = await Promise.all([
+          getFacetedCounts('company_shortname'),
+          getFacetedCounts('department_name'),
+          getFacetedCounts('status')
+        ]);
+        faceted_summary.company_shortname = company_shortname;
+        faceted_summary.department_name = department_name;
+        faceted_summary.status = status;
       } else if (tableName === 'payment') {
-          const getPaymentFyCounts = async () => {
-            try {
-              const qFy = `
+        const getPaymentFyCounts = async () => {
+          try {
+            const qFy = `
                 SELECT EXTRACT(YEAR FROM "created_date")::text as name, COUNT(*)::int as count 
                 FROM ${baseTableOrCTE} 
                 ${whereStr} 
                 GROUP BY name
               `;
-              const res = await pool.query(qFy, values);
-              return res.rows.reduce((acc, row) => { if (row.name) acc[row.name] = row.count; return acc; }, {});
-            } catch (e) { console.log('Payment FY Facet Error:', e.message); return {}; }
-          };
-          const getOverdueCounts = async () => {
-            try {
-              const q = `
+            const res = await pool.query(qFy, values);
+            return res.rows.reduce((acc, row) => { if (row.name) acc[row.name] = row.count; return acc; }, {});
+          } catch (e) { console.log('Payment FY Facet Error:', e.message); return {}; }
+        };
+        const getOverdueCounts = async () => {
+          try {
+            const q = `
                 SELECT 
                   COALESCE(SUM(CASE WHEN "payment_status" <> 'Paid' AND "due_date" < CURRENT_DATE AND CURRENT_DATE - "due_date" <= 30 THEN 1 ELSE 0 END), 0)::int as "0 - 30 days",
                   COALESCE(SUM(CASE WHEN "payment_status" <> 'Paid' AND "due_date" < CURRENT_DATE AND CURRENT_DATE - "due_date" > 30 AND CURRENT_DATE - "due_date" <= 60 THEN 1 ELSE 0 END), 0)::int as "30 - 60 days",
@@ -865,139 +969,139 @@ router.get('/:tableName', async (req, res) => {
                 FROM ${baseTableOrCTE}
                 ${whereStr}
               `;
-              const res = await pool.query(q, values);
-              return res.rows[0] || {};
-            } catch (e) { console.log('Payment Overdue Facet Error:', e.message); return {}; }
-          };
+            const res = await pool.query(q, values);
+            return res.rows[0] || {};
+          } catch (e) { console.log('Payment Overdue Facet Error:', e.message); return {}; }
+        };
 
-          const [company_id, payment_type, payment_status, payment_method, fy, overdue] = await Promise.all([
-            getFacetedCounts('company_id'),
-            getFacetedCounts('payment_type'),
-            getFacetedCounts('payment_status'),
-            getFacetedCounts('payment_method'),
-            getPaymentFyCounts(),
-            getOverdueCounts()
-          ]);
-          faceted_summary.company_id = company_id;
-          faceted_summary.payment_type = payment_type;
-          faceted_summary.payment_status = payment_status;
-          faceted_summary.payment_method = payment_method;
-          faceted_summary.fy = fy;
-          faceted_summary.overdue = overdue;
+        const [company_id, payment_type, payment_status, payment_method, fy, overdue] = await Promise.all([
+          getFacetedCounts('company_id'),
+          getFacetedCounts('payment_type'),
+          getFacetedCounts('payment_status'),
+          getFacetedCounts('payment_method'),
+          getPaymentFyCounts(),
+          getOverdueCounts()
+        ]);
+        faceted_summary.company_id = company_id;
+        faceted_summary.payment_type = payment_type;
+        faceted_summary.payment_status = payment_status;
+        faceted_summary.payment_method = payment_method;
+        faceted_summary.fy = fy;
+        faceted_summary.overdue = overdue;
       } else if (tableName === 'expense') {
-         const getExpenseFyCounts = async () => {
-           try {
-               const qFy = `
+        const getExpenseFyCounts = async () => {
+          try {
+            const qFy = `
                    SELECT EXTRACT(YEAR FROM "created_date")::text as name, COUNT(*)::int as count 
                    FROM ${baseTableOrCTE} 
                    ${whereStr} 
                    GROUP BY name
                `;
-               const res = await pool.query(qFy, values);
-               return res.rows.reduce((acc, row) => { if (row.name) acc[row.name] = row.count; return acc; }, {});
-           } catch (e) { console.log('Expense FY Facet Error:', e.message); return {}; }
-         };
+            const res = await pool.query(qFy, values);
+            return res.rows.reduce((acc, row) => { if (row.name) acc[row.name] = row.count; return acc; }, {});
+          } catch (e) { console.log('Expense FY Facet Error:', e.message); return {}; }
+        };
 
-         const [company_id, fy, expense_type] = await Promise.all([
-           getFacetedCounts('company_id'),
-           getExpenseFyCounts(),
-           getFacetedCounts('expense_type')
-         ]);
-         faceted_summary.company_id = company_id;
-         faceted_summary.fy = fy;
-         faceted_summary.expense_type = expense_type;
+        const [company_id, fy, expense_type] = await Promise.all([
+          getFacetedCounts('company_id'),
+          getExpenseFyCounts(),
+          getFacetedCounts('expense_type')
+        ]);
+        faceted_summary.company_id = company_id;
+        faceted_summary.fy = fy;
+        faceted_summary.expense_type = expense_type;
       } else if (tableName === 'invoice') {
-         const [invoice_status, invoice_type, currency] = await Promise.all([
-           getFacetedCounts('invoice_status'),
-           getFacetedCounts('invoice_type'),
-           getFacetedCounts('currency')
-         ]);
-         faceted_summary.invoice_status = invoice_status;
-         faceted_summary.invoice_type = invoice_type;
-         faceted_summary.currency = currency;
+        const [invoice_status, invoice_type, currency] = await Promise.all([
+          getFacetedCounts('invoice_status'),
+          getFacetedCounts('invoice_type'),
+          getFacetedCounts('currency')
+        ]);
+        faceted_summary.invoice_status = invoice_status;
+        faceted_summary.invoice_type = invoice_type;
+        faceted_summary.currency = currency;
       } else if (tableName === 'request') {
-         const getRequestPolicyCounts = async () => {
-           try {
-               const qPolicy = `
+        const getRequestPolicyCounts = async () => {
+          try {
+            const qPolicy = `
                    SELECT p.policy_name as name, COUNT("${tableName}".*)::int as count 
                    FROM "${tableName}"
                    JOIN "policy_and_program" p ON "${tableName}".request_type = p.policy_id
                    ${whereStr}
                    GROUP BY p.policy_name
                `;
-               const res = await pool.query(qPolicy, values);
-               return res.rows.reduce((acc, row) => { acc[row.name] = row.count; return acc; }, {});
-           } catch (e) {
-               console.error('qPolicy Error:', e);
-               return {};
-           }
-         };
+            const res = await pool.query(qPolicy, values);
+            return res.rows.reduce((acc, row) => { acc[row.name] = row.count; return acc; }, {});
+          } catch (e) {
+            console.error('qPolicy Error:', e);
+            return {};
+          }
+        };
 
-         const [policy_name, sr_status] = await Promise.all([
-           getRequestPolicyCounts(),
-           getFacetedCounts('sr_status')
-         ]);
-         faceted_summary.policy_name = policy_name;
-         faceted_summary.sr_status = sr_status;
+        const [policy_name, sr_status] = await Promise.all([
+          getRequestPolicyCounts(),
+          getFacetedCounts('sr_status')
+        ]);
+        faceted_summary.policy_name = policy_name;
+        faceted_summary.sr_status = sr_status;
       } else if (tableName === 'service') {
-         const getServiceFyCounts = async () => {
-           try {
-               const qFy = `
+        const getServiceFyCounts = async () => {
+          try {
+            const qFy = `
                    SELECT "fy" as name, COUNT(*)::int as count 
                    FROM "${tableName}" 
                    ${whereStr} 
                    GROUP BY name
                `;
-               const res = await pool.query(qFy, values);
-               return res.rows.reduce((acc, row) => { if (row.name) acc[row.name] = row.count; return acc; }, {});
-           } catch (e) { return {}; }
-         };
+            const res = await pool.query(qFy, values);
+            return res.rows.reduce((acc, row) => { if (row.name) acc[row.name] = row.count; return acc; }, {});
+          } catch (e) { return {}; }
+        };
 
-         const [status, service_type, fy, company_id] = await Promise.all([
-           getFacetedCounts('status'),
-           getFacetedCounts('service_type'),
-           getServiceFyCounts(),
-           getFacetedCounts('company_id')
-         ]);
-         faceted_summary.status = status;
-         faceted_summary.service_type = service_type;
-         faceted_summary.fy = fy;
-         faceted_summary.company_id = company_id;
+        const [status, service_type, fy, company_id] = await Promise.all([
+          getFacetedCounts('status'),
+          getFacetedCounts('service_type'),
+          getServiceFyCounts(),
+          getFacetedCounts('company_id')
+        ]);
+        faceted_summary.status = status;
+        faceted_summary.service_type = service_type;
+        faceted_summary.fy = fy;
+        faceted_summary.company_id = company_id;
       } else if (tableName === 'asset') {
-         const [status, type, location, company_id] = await Promise.all([
-           getFacetedCounts('status'),
-           getFacetedCounts('type'),
-           getFacetedCounts('location'),
-           getFacetedCounts('company_id')
-         ]);
-         faceted_summary.status = status;
-         faceted_summary.type = type;
-         faceted_summary.location = location;
-         faceted_summary.company_id = company_id;
+        const [status, type, location, company_id] = await Promise.all([
+          getFacetedCounts('status'),
+          getFacetedCounts('type'),
+          getFacetedCounts('location'),
+          getFacetedCounts('company_id')
+        ]);
+        faceted_summary.status = status;
+        faceted_summary.type = type;
+        faceted_summary.location = location;
+        faceted_summary.company_id = company_id;
       } else if (tableName === 'mtr') {
-          const [status, transaction_type, company_id, account_status, currency] = await Promise.all([
-            getFacetedCounts('status'),
-            getFacetedCounts('transaction_type'),
-            getFacetedCounts('company_id'),
-            getFacetedCounts('account_status'),
-            getFacetedCounts('currency')
-          ]);
-          faceted_summary.status = status;
-          faceted_summary.transaction_type = transaction_type;
-          faceted_summary.company_id = company_id;
-          faceted_summary.account_status = account_status;
-          faceted_summary.currency = currency;
+        const [status, transaction_type, company_id, account_status, currency] = await Promise.all([
+          getFacetedCounts('status'),
+          getFacetedCounts('transaction_type'),
+          getFacetedCounts('company_id'),
+          getFacetedCounts('account_status'),
+          getFacetedCounts('currency')
+        ]);
+        faceted_summary.status = status;
+        faceted_summary.transaction_type = transaction_type;
+        faceted_summary.company_id = company_id;
+        faceted_summary.account_status = account_status;
+        faceted_summary.currency = currency;
       } else if (tableName === 'account') {
-         const [account_status, company_id, type, currency] = await Promise.all([
-           getFacetedCounts('account_status'),
-           getFacetedCounts('company_entity'),
-           getFacetedCounts('type'),
-           getFacetedCounts('currency')
-         ]);
-         faceted_summary.account_status = account_status;
-         faceted_summary.company_id = company_id;
-         faceted_summary.type = type;
-         faceted_summary.currency = currency;
+        const [account_status, company_id, type, currency] = await Promise.all([
+          getFacetedCounts('account_status'),
+          getFacetedCounts('company_entity'),
+          getFacetedCounts('type'),
+          getFacetedCounts('currency')
+        ]);
+        faceted_summary.account_status = account_status;
+        faceted_summary.company_id = company_id;
+        faceted_summary.type = type;
+        faceted_summary.currency = currency;
       }
     }
 
@@ -1035,7 +1139,7 @@ router.get('/:tableName/:id', async (req, res) => {
       if (checkTbl.rows.length > 0) {
         tableName = 'ticket_comment';
       }
-    } catch (e) {}
+    } catch (e) { }
   }
   const { pk: queryPk } = req.query;
   const pk = queryPk || getPrimaryKey(tableName);
@@ -1093,7 +1197,7 @@ router.get('/:tableName/:id', async (req, res) => {
       if (userForCheck.employee_id) {
         const userEmployeeId = userForCheck.employee_id.toLowerCase();
         let targetRequest = null;
-        
+
         if (tableName === 'request') {
           targetRequest = record;
         } else if (record.request) {
@@ -1102,7 +1206,7 @@ router.get('/:tableName/:id', async (req, res) => {
             targetRequest = reqRes.rows[0];
           }
         }
-        
+
         if (targetRequest) {
           const viewName = req.query.view;
           if (tableName === 'request' && !viewName && !isUserNamedOnRequest(targetRequest, userForCheck)) {
@@ -1115,58 +1219,58 @@ router.get('/:tableName/:id', async (req, res) => {
 
           if (!isSuperAdmin && !isAdmin) {
 
-          const requester = (targetRequest.requester || '').toLowerCase();
-          const creator = (targetRequest.sr_creater || '').toLowerCase();
-          // sr_owner is now TEXT[] — normalize to array for comparison
-          const srOwnerArr = Array.isArray(targetRequest.sr_owner)
-            ? targetRequest.sr_owner.map(s => s.toLowerCase())
-            : (targetRequest.sr_owner ? [targetRequest.sr_owner.toLowerCase()] : []);
-          const policyLead = (targetRequest.policy_lead || '').toLowerCase();
-          
-          
-          
-          let isInApprovalFlow = false;
-          if (targetRequest.approval_flow && Array.isArray(targetRequest.approval_flow.steps)) {
-            isInApprovalFlow = targetRequest.approval_flow.steps.some(step => 
-              step.approver && step.approver.toLowerCase() === userEmployeeId
-            );
-          }
+            const requester = (targetRequest.requester || '').toLowerCase();
+            const creator = (targetRequest.sr_creater || '').toLowerCase();
+            // sr_owner is now TEXT[] — normalize to array for comparison
+            const srOwnerArr = Array.isArray(targetRequest.sr_owner)
+              ? targetRequest.sr_owner.map(s => s.toLowerCase())
+              : (targetRequest.sr_owner ? [targetRequest.sr_owner.toLowerCase()] : []);
+            const policyLead = (targetRequest.policy_lead || '').toLowerCase();
 
-          let isTaggedInComment = false;
-          if (targetRequest.request_id) {
-            try {
-              const tagRes = await pool.query(
-                `SELECT 1 FROM comment WHERE request::text = $1::text AND LOWER(tag) LIKE LOWER($2) LIMIT 1`,
-                [targetRequest.request_id, `%${userEmployeeId}%`]
+
+
+            let isInApprovalFlow = false;
+            if (targetRequest.approval_flow && Array.isArray(targetRequest.approval_flow.steps)) {
+              isInApprovalFlow = targetRequest.approval_flow.steps.some(step =>
+                step.approver && step.approver.toLowerCase() === userEmployeeId
               );
-              if (tagRes.rows.length > 0) isTaggedInComment = true;
-            } catch (err) {
-              console.error('Error checking comment tags:', err);
             }
-          }
 
-          const isDirectlyInvolved = (
-            userEmployeeId === requester || userEmployeeId === creator ||
-            srOwnerArr.includes(userEmployeeId) || userEmployeeId === policyLead ||
-            isInApprovalFlow || isTaggedInComment
-          );
-          
-          let isManager = false;
-          if (!isDirectlyInvolved && srOwnerArr.length > 0) {
-            try {
-              const mgrRes = await pool.query(
-                `SELECT 1 FROM "employee" 
+            let isTaggedInComment = false;
+            if (targetRequest.request_id) {
+              try {
+                const tagRes = await pool.query(
+                  `SELECT 1 FROM comment WHERE request::text = $1::text AND LOWER(tag) LIKE LOWER($2) LIMIT 1`,
+                  [targetRequest.request_id, `%${userEmployeeId}%`]
+                );
+                if (tagRes.rows.length > 0) isTaggedInComment = true;
+              } catch (err) {
+                console.error('Error checking comment tags:', err);
+              }
+            }
+
+            const isDirectlyInvolved = (
+              userEmployeeId === requester || userEmployeeId === creator ||
+              srOwnerArr.includes(userEmployeeId) || userEmployeeId === policyLead ||
+              isInApprovalFlow || isTaggedInComment
+            );
+
+            let isManager = false;
+            if (!isDirectlyInvolved && srOwnerArr.length > 0) {
+              try {
+                const mgrRes = await pool.query(
+                  `SELECT 1 FROM "employee" 
                  WHERE LOWER(employee_id) = ANY($1) AND LOWER(direct_manager) = $2 
                  LIMIT 1`,
-                [srOwnerArr, userEmployeeId]
-              );
-              isManager = mgrRes.rows.length > 0;
-            } catch (mgrErr) { /* ignore */ }
-          }
-          
-          if (!isDirectlyInvolved && !isManager) {
-            return res.status(403).json({ error: 'Access denied: You do not have permission to view this record.' });
-          }
+                  [srOwnerArr, userEmployeeId]
+                );
+                isManager = mgrRes.rows.length > 0;
+              } catch (mgrErr) { /* ignore */ }
+            }
+
+            if (!isDirectlyInvolved && !isManager) {
+              return res.status(403).json({ error: 'Access denied: You do not have permission to view this record.' });
+            }
           }
         } else if (tablesWithRequestCol.includes(tableName) && record.request) {
           return res.status(403).json({ error: 'Access denied: Linked request not accessible.' });
@@ -1251,7 +1355,7 @@ router.post('/:tableName', async (req, res) => {
       if (!data.requester) data.requester = userEmployeeId;
       if (!data.sr_creater) data.sr_creater = userEmployeeId;
       data.sr_created_date = new Date();
-      
+
       // Validate request type restrictions
       await validateRequestTypeRestrictions(data.requester, data.request_type, client);
 
@@ -1265,7 +1369,7 @@ router.post('/:tableName', async (req, res) => {
         data.sr_submitted_date = submitDate;
         data.tier_1_status = 'Pending Approval';
       } else {
-        
+
       }
       if (!data.tier_2_status) data.tier_2_status = 'Not started yet';
       if (!data.tier_3_status) data.tier_3_status = 'Not started yet';
@@ -1307,11 +1411,11 @@ router.post('/:tableName', async (req, res) => {
       const mm = String(vnDate.getMonth() + 1).padStart(2, '0');
       const yy = String(vnDate.getFullYear()).slice(-2);
       const dateStr = `${dd}${mm}${yy}`;
-      
+
       const requesterEmail = data.requester || userEmployeeId;
       const prefixEmail = requesterEmail.split('@')[0];
       const initials = prefixEmail.slice(0, 2).toUpperCase() || 'XX';
-      
+
       const processCode = data.request_type || 'REQ';
       const prefix = `${processCode}-${dateStr}-${initials}-`;
 
@@ -1338,7 +1442,7 @@ router.post('/:tableName', async (req, res) => {
           const mm = String(vnDate.getMonth() + 1).padStart(2, '0');
           const yy = String(vnDate.getFullYear()).slice(-2);
           const dateStr = `${dd}${mm}${yy}`;
-          
+
           const requesterEmail = data.employee || userEmployeeId;
           const prefixEmail = requesterEmail.includes('@') ? requesterEmail.split('@')[0] : requesterEmail;
           const initials = prefixEmail.slice(0, 2).toUpperCase() || 'XX';
@@ -1488,7 +1592,7 @@ router.put('/:tableName/:id', async (req, res) => {
       if (checkTbl.rows.length > 0) {
         tableName = 'ticket_comment';
       }
-    } catch (e) {}
+    } catch (e) { }
   }
   if (tableName === 'cms_tenant_info') {
     return res.status(403).json({ error: 'Access denied: cms_tenant_info is read-only from the CRC app.' });
@@ -1503,13 +1607,13 @@ router.put('/:tableName/:id', async (req, res) => {
   const { pk: queryPk } = req.query;
   const pk = queryPk || getPrimaryKey(tableName);
   const data = { ...req.body };
-  
+
   // Validate incoming data using Zod schema (if defined for the table)
   const validationErrors = validateTableData(tableName, data, true);
   if (validationErrors) {
     return res.status(400).json({ error: 'Dữ liệu không hợp lệ', details: validationErrors });
   }
-  
+
   const dbCols = await getTableColumns(tableName);
   if (queryPk && !dbCols.includes(queryPk)) {
     return res.status(400).json({ error: 'Invalid primary key column name' });
@@ -1543,7 +1647,7 @@ router.put('/:tableName/:id', async (req, res) => {
         oldRecord = oldRes.rows[0];
         oldLog = (colLog && oldRecord[colLog]) ? oldRecord[colLog] : '';
       }
-    } catch (e) {}
+    } catch (e) { }
   }
 
   if (requestChildren.includes(tableName) && oldRecord) {
@@ -1579,17 +1683,17 @@ router.put('/:tableName/:id', async (req, res) => {
           const account = accRes.rows[0];
           const financeControl = account.finance_control;
           const managedByVal = account.transaction_managed_by;
-          
+
           let managedByArr = [];
           if (Array.isArray(managedByVal)) {
             managedByArr = managedByVal.map(String);
           } else if (typeof managedByVal === 'string') {
             managedByArr = managedByVal.split(',').map(s => s.trim().replace(/^\[|\]$/g, '')).filter(Boolean);
           }
-          
+
           const isManagedBy = managedByArr.includes(userEmployeeId);
           const isFinanceControl = (financeControl === userEmployeeId);
-          
+
           if (mtrStatus === 'closed') {
             if (!isManagedBy) {
               return res.status(403).json({ error: 'Chỉ có người phụ trách giao dịch (Transaction Managed By) mới có quyền chỉnh sửa giao dịch MTR ở trạng thái Closed.' });
@@ -1614,7 +1718,7 @@ router.put('/:tableName/:id', async (req, res) => {
         if (fl.steps && fl.steps.length > 0 && fl.steps[0].status.toLowerCase().startsWith('approved')) {
           isTier1Approved = true;
         }
-      } catch(e) {}
+      } catch (e) { }
     } else if (oldRecord.approval_flow && oldRecord.approval_flow.steps && oldRecord.approval_flow.steps.length > 0) {
       if (oldRecord.approval_flow.steps[0].status.toLowerCase().startsWith('approved')) {
         isTier1Approved = true;
@@ -1637,7 +1741,7 @@ router.put('/:tableName/:id', async (req, res) => {
         ? oldRecord.sr_owner.map(s => s.toLowerCase())
         : (oldRecord.sr_owner ? [oldRecord.sr_owner.toLowerCase()] : []);
       const policyLead = oldRecord.policy_lead;
-      
+
       const isAuthorizedUser = (
         userEmployeeId.toLowerCase() === (creator || '').toLowerCase() ||
         userEmployeeId.toLowerCase() === (requester || '').toLowerCase() ||
@@ -1688,7 +1792,7 @@ router.put('/:tableName/:id', async (req, res) => {
 
         const tzTimeStr = new Date().toISOString();
         const submitLog = { timestamp: tzTimeStr, user: userEmployeeId, action: 'submitted request' };
-        
+
         let currentLogs = [];
         try {
           currentLogs = typeof oldRecord.log === 'string' ? JSON.parse(oldRecord.log) : (oldRecord.log || []);
@@ -1712,7 +1816,7 @@ router.put('/:tableName/:id', async (req, res) => {
       const fullData = { ...oldRecord, ...data };
       await RequestModel.resolveApprovals(fullData, pool);
       const resolvedFields = [
-        
+
         'policy_lead', 'sr_owner', 'approval_flow', 'approval_level'
       ];
       resolvedFields.forEach(f => {
@@ -1749,10 +1853,10 @@ router.put('/:tableName/:id', async (req, res) => {
 
   const keys = Object.keys(data).filter(k => dbCols.includes(k));
   const values = keys.map(k => data[k]);
-  
+
   const setString = keys.map((key, i) => `"${key}" = $${i + 1}`).join(', ');
   values.push(id);
-  
+
   try {
     let whereClause = `${pk} = $${values.length}`;
     if (hasIdCol && pk !== 'id') {
@@ -1769,43 +1873,43 @@ router.put('/:tableName/:id', async (req, res) => {
 
     // Automation: Data Change Trigger for Request (Payment / Invoice)
     if (tableName === 'request') {
-       const updatedRecord = RequestModel.enrichRequest(result.rows[0]);
-       const oldApproval = oldRecord ? RequestModel.enrichRequest(oldRecord).approval_status : null;
-       const newApproval = updatedRecord.approval_status;
-       
-       if (newApproval === 'Approved' && oldApproval !== 'Approved') {
-          const requestType = updatedRecord.request_type;
-          if (requestType === '5') {
-             try {
-                await pool.query(
-                  `UPDATE "payment" SET payment_status = 'Ready for payment', updated_by = $2 WHERE payment_request = $1`,
-                  [updatedRecord.request_id, userEmployeeId]
-                );
-             } catch (e) { console.error('[Automation Error] Payment update failed:', e); }
-          } else if (requestType === '12') {
-             try {
-                await pool.query(
-                  `UPDATE "invoice" SET invoice_status = 'Ready to issue', updated_by = $2 WHERE invoice_request = $1`,
-                  [updatedRecord.request_id, userEmployeeId]
-                );
-             } catch (e) { console.error('[Automation Error] Invoice update failed:', e); }
-          }
-       }
+      const updatedRecord = RequestModel.enrichRequest(result.rows[0]);
+      const oldApproval = oldRecord ? RequestModel.enrichRequest(oldRecord).approval_status : null;
+      const newApproval = updatedRecord.approval_status;
+
+      if (newApproval === 'Approved' && oldApproval !== 'Approved') {
+        const requestType = updatedRecord.request_type;
+        if (requestType === '5') {
+          try {
+            await pool.query(
+              `UPDATE "payment" SET payment_status = 'Ready for payment', updated_by = $2 WHERE payment_request = $1`,
+              [updatedRecord.request_id, userEmployeeId]
+            );
+          } catch (e) { console.error('[Automation Error] Payment update failed:', e); }
+        } else if (requestType === '12') {
+          try {
+            await pool.query(
+              `UPDATE "invoice" SET invoice_status = 'Ready to issue', updated_by = $2 WHERE invoice_request = $1`,
+              [updatedRecord.request_id, userEmployeeId]
+            );
+          } catch (e) { console.error('[Automation Error] Invoice update failed:', e); }
+        }
+      }
     }
 
-     if (tableName === 'request') {
-       const reqId = result.rows[0].request_id;
-       const commentText = req.body.comment;
-       const fileText = req.body.file;
-       if ((commentText && commentText.trim()) || (fileText && fileText.trim())) {
-         const commId = uuidv4();
-         await pool.query(
-           `INSERT INTO "comment" ("comment_id", "request", "comment", "file", "comment_by", "comment_date", "created_by", "created_date") 
+    if (tableName === 'request') {
+      const reqId = result.rows[0].request_id;
+      const commentText = req.body.comment;
+      const fileText = req.body.file;
+      if ((commentText && commentText.trim()) || (fileText && fileText.trim())) {
+        const commId = uuidv4();
+        await pool.query(
+          `INSERT INTO "comment" ("comment_id", "request", "comment", "file", "comment_by", "comment_date", "created_by", "created_date") 
             VALUES ($1, $2, $3, $4, $5, CURRENT_TIMESTAMP, $6, CURRENT_TIMESTAMP)`,
-           [commId, reqId, commentText || null, fileText || null, userEmployeeId, userEmployeeId]
-         );
-       }
-     }
+          [commId, reqId, commentText || null, fileText || null, userEmployeeId, userEmployeeId]
+        );
+      }
+    }
 
     if (['action_rules', 'exception_rules', 'column_permissions'].includes(tableName)) {
       clearPermissionCache();
@@ -1847,7 +1951,7 @@ router.delete('/:tableName/:id', async (req, res) => {
       if (checkTbl.rows.length > 0) {
         tableName = 'ticket_comment';
       }
-    } catch (e) {}
+    } catch (e) { }
   }
   if (tableName === 'cms_tenant_info') {
     return res.status(403).json({ error: 'Access denied: cms_tenant_info is read-only from the CRC app.' });
@@ -1976,9 +2080,9 @@ router.post('/:tableName/bulk-delete', async (req, res) => {
         return st !== 'draft' && st !== 'cancelled';
       });
       if (invalidRequests.length > 0) {
-        return res.status(400).json({ 
-          error: 'Chỉ có thể xóa yêu cầu ở trạng thái Draft hoặc Cancelled.', 
-          details: invalidRequests.map(r => r.request_id) 
+        return res.status(400).json({
+          error: 'Chỉ có thể xóa yêu cầu ở trạng thái Draft hoặc Cancelled.',
+          details: invalidRequests.map(r => r.request_id)
         });
       }
     }
@@ -1989,9 +2093,9 @@ router.post('/:tableName/bulk-delete', async (req, res) => {
         return st !== 'draft';
       });
       if (invalidPayments.length > 0) {
-        return res.status(400).json({ 
-          error: 'Chỉ có thể xóa thanh toán ở trạng thái Draft.', 
-          details: invalidPayments.map(r => r.payment_id) 
+        return res.status(400).json({
+          error: 'Chỉ có thể xóa thanh toán ở trạng thái Draft.',
+          details: invalidPayments.map(r => r.payment_id)
         });
       }
     }
@@ -2037,7 +2141,7 @@ async function validateRequestTypeRestrictions(requesterEmail, requestType, clie
   const policyRes = await client.query(
     `SELECT company_id, department_id, policy_name 
      FROM policy_and_program 
-     WHERE policy_id::text = $1`, 
+     WHERE policy_id::text = $1`,
     [requestType]
   );
   if (policyRes.rows.length === 0) return;
@@ -2050,7 +2154,7 @@ async function validateRequestTypeRestrictions(requesterEmail, requestType, clie
      FROM employee 
      WHERE LOWER(TRIM(email)) = LOWER(TRIM($1)) 
         OR LOWER(TRIM(employee_id)) = LOWER(TRIM($1)) 
-        OR LOWER(TRIM(username)) = LOWER(TRIM($1))`, 
+        OR LOWER(TRIM(username)) = LOWER(TRIM($1))`,
     [requesterEmail]
   );
   if (empRes.rows.length === 0) {
@@ -2121,7 +2225,7 @@ router.post('/:tableName/:id/restore', async (req, res) => {
     return res.status(400).json({ error: 'This table does not support soft-delete/restore.' });
   }
 
-    try {
+  try {
     let query;
     let statusColToUpdate = null;
     let restoreStatusVal = 'Draft';
@@ -2185,7 +2289,7 @@ router.post('/:tableName/bulk-restore', async (req, res) => {
     return res.status(400).json({ error: 'This table does not support soft-delete/restore.' });
   }
 
-    try {
+  try {
     let query;
     let statusColToUpdate = null;
     let restoreStatusVal = 'Draft';
@@ -2216,7 +2320,7 @@ router.post('/:tableName/bulk-restore', async (req, res) => {
     }
     query += `) AND deleted_at IS NOT NULL RETURNING *`;
     const result = await pool.query(query, [ids]);
-    
+
     // Broadcast for each restored record
     result.rows.forEach(row => {
       const idVal = row[pk] || row.id;
