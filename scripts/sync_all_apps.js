@@ -20,10 +20,9 @@ const LOCAL_TARGETS = [
 ];
 
 const SSH_CONFIG = {
-  host: '100.70.140.42',
-  port: 8991,
-  username: 'alui98hp',
-  password: 'Lee@122598'
+  host: '10.91.1.100',
+  port: 22,
+  username: 'root'
 };
 
 async function main() {
@@ -65,7 +64,7 @@ async function main() {
           let completed = 0;
           for (const relPath of FILES_TO_SYNC) {
             const localPath = path.join(SRC_DIR, relPath);
-            const remotePath = `/home/alui98hp/crc_app/${relPath}`;
+            const remotePath = `/opt/app/dev/crc_app/${relPath}`;
             
             console.log(`Uploading ${relPath} -> ${remotePath}...`);
             sftp.fastPut(localPath, remotePath, {}, (uploadErr) => {
