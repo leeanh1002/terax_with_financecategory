@@ -742,8 +742,7 @@ router.post('/execute', async (req, res) => {
       }
       await client.query(
         `UPDATE request
-         SET sr_status = 'Submitted',
-             tier_1_status = 'Pending Approval',
+         SET sr_status = 'Pending Approval',
              sr_submitted_date = CURRENT_TIMESTAMP,
              approval_flow = $2,
              log = COALESCE(log, '[]'::jsonb) || $3::jsonb
@@ -809,6 +808,8 @@ router.post('/execute', async (req, res) => {
         if (!isCurrentApprover && !isSuperAdminUser) {
           throw new Error(`You are not authorized to approve Tier ${level}`);
         }
+        flow.total_levels = maxConfiguredTier;
+      }
 
         while (level <= flow.total_levels) {
           const stepIdx = level - 1;
@@ -820,7 +821,6 @@ router.post('/execute', async (req, res) => {
 
           if (isApprover || (isSuperAdmin && level === flow.current_level)) {
             const tzTimeStr = new Date().toISOString();
-            const approvedLevel = level;
 
             flow.steps[stepIdx].status = 'Approved';
             flow.steps[stepIdx].action_by = user.email || user.employee_id;
@@ -829,9 +829,6 @@ router.post('/execute', async (req, res) => {
             flow.audit_log.push(JSON.parse(logMsg));
 
             logUpdates.push(logMsg);
-            if (approvedLevel >= 1 && approvedLevel <= 3) {
-              dateUpdates.push(`tier_${approvedLevel}_update_date = CURRENT_TIMESTAMP`);
-            }
 
             // If the user approved this level via override (i.e., not the designated approver),
             // we must not cascade to subsequent levels.
@@ -849,11 +846,17 @@ router.post('/execute', async (req, res) => {
 
         console.log(`[APPROVE] Finished loop. new level=${level}, total=${flow.total_levels}`);
         let finalSrStatus = null;
-        if (level <= flow.total_levels) {
-          flow.steps[level - 1].status = 'Pending Approval';
+        const nextStepIdx = flow.steps.findIndex(step =>
+          Number(step.level) > level &&
+          String(step.status || '').trim().toLowerCase() === 'not started yet' &&
+          String(step.approver || '').trim()
+        );
+
+        if (nextStepIdx >= 0) {
+          flow.current_level = Number(flow.steps[nextStepIdx].level) || (nextStepIdx + 1);
+          flow.steps[nextStepIdx].status = 'Pending Approval';
         } else {
-          // Final Approval
-          console.log(`[APPROVE] Final approval reached.`);
+          flow.current_level = Number(flow.total_levels) + 1;
           finalSrStatus = 'Approved';
         }
 
@@ -861,8 +864,8 @@ router.post('/execute', async (req, res) => {
         if (!finalSrStatus) {
           const allStepsApproved = flow.steps.length > 0 && flow.steps.every(s => s.status && s.status.toLowerCase() === 'approved');
           if (allStepsApproved) {
-            console.log(`[APPROVE] Safety fallback: all steps approved, setting sr_status = Approved.`);
             finalSrStatus = 'Approved';
+            flow.current_level = Number(flow.total_levels) + 1;
           }
         }
 
@@ -872,16 +875,6 @@ router.post('/execute', async (req, res) => {
         let values = [record_id, JSON.stringify(flow), user.employee_id || user.email];
         let valIdx = 4;
 
-        const tierStatuses = [1, 2, 3].map(tier => {
-          const step = flow.steps.find(s => Number(s.level) === tier);
-          return step ? step.status : null;
-        });
-        updateClauses.push(
-          `tier_1_status = $${valIdx++}`,
-          `tier_2_status = $${valIdx++}`,
-          `tier_3_status = $${valIdx++}`
-        );
-        values.push(...tierStatuses);
 
         if (finalSrStatus) {
           updateClauses.push(`sr_status = $${valIdx++}`);
@@ -889,7 +882,7 @@ router.post('/execute', async (req, res) => {
 
           // Automation: Update linked payment or invoice status when request is approved
           const requestType = record.request_type;
-          if (requestType === '5') {
+          if (requestType === '5' || requestType === 'RPM') {
             try {
               await client.query(
                 `UPDATE "payment" SET payment_status = 'Ready for payment', updated_by = $2 WHERE payment_request = $1`,
@@ -936,30 +929,11 @@ router.post('/execute', async (req, res) => {
         const logMsg = JSON.stringify({ timestamp: tzTimeStr, user: (user.employee_id || user.email), action: `rejected Tier ${level}` }, null, 2);
         flow.audit_log.push(JSON.parse(logMsg));
 
-        let dateUpdates = [];
-        if (level >= 1 && level <= 3) {
-          dateUpdates.push(`tier_${level}_update_date = CURRENT_TIMESTAMP`);
-        }
-
         let updateClauses = [
           `approval_flow = $2`, `sr_status = 'Rejected'`, `updated_by = $3`,
           `log = COALESCE(log, '[]'::jsonb) || $4::jsonb`
         ];
         let rejectValues = [record_id, JSON.stringify(flow), user.employee_id || user.email, JSON.stringify([JSON.parse(logMsg)])];
-        let rejectValIdx = 5;
-        const tierStatuses = [1, 2, 3].map(tier => {
-          const step = flow.steps.find(s => Number(s.level) === tier);
-          return step ? step.status : null;
-        });
-        updateClauses.push(
-          `tier_1_status = $${rejectValIdx++}`,
-          `tier_2_status = $${rejectValIdx++}`,
-          `tier_3_status = $${rejectValIdx++}`
-        );
-        rejectValues.push(...tierStatuses);
-        if (dateUpdates.length > 0) {
-          updateClauses.push(...dateUpdates);
-        }
 
         await client.query(
           `UPDATE request SET ${updateClauses.join(', ')} WHERE request_id = $1`,
@@ -1005,7 +979,7 @@ router.post('/execute', async (req, res) => {
 
       // AUTOMATION: If this request is a Payment Request (type '5') and it is started,
       // update the corresponding payment's status to 'Ready for payment'
-      if (record.request_type === '5') {
+      if (record.request_type === '5' || record.request_type === 'RPM') {
         try {
           await client.query(
             `UPDATE "payment" SET payment_status = 'Ready for payment', updated_by = $2 WHERE payment_request = $1`,
@@ -1020,17 +994,34 @@ router.post('/execute', async (req, res) => {
     } else if (action_id === 'payment_req_outgoing') {
       // Outgoing: Submit for payment → tạo request mới, update status = 'Submitted for payment'
       const newPaymentStatus = 'Submitted for payment';
-      const newRequestType = '5'; // Payment Request type ID
+      const newRequestType = 'RPM'; // Payment Request type ID (RPM)
 
-      // Count existing child requests (how many payments for this request have payment_request)
-      const countRes = await client.query(`
-        SELECT COUNT(*) as cnt 
-        FROM payment 
-        WHERE request = $1 AND payment_request IS NOT NULL AND payment_request != ''
-      `, [record.request]);
+      const vnDate = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Ho_Chi_Minh' }));
+      const dd = String(vnDate.getDate()).padStart(2, '0');
+      const mm = String(vnDate.getMonth() + 1).padStart(2, '0');
+      const yy = String(vnDate.getFullYear()).slice(-2);
+      const dateStr = `${dd}${mm}${yy}`;
 
-      const childCount = parseInt(countRes.rows[0].cnt, 10);
-      const newPaymentReqId = `${record.request}-${childCount + 1}`;
+      const requesterEmail = user.email || '';
+      const prefixEmail = requesterEmail.includes('@') ? requesterEmail.split('@')[0] : requesterEmail;
+      const initials = prefixEmail.slice(0, 2).toUpperCase() || 'XX';
+      const prefix = `${newRequestType}-${dateStr}-${initials}-`;
+
+      // Get next sequence number
+      const seqResult = await client.query(
+        `SELECT request_id FROM request WHERE request_id LIKE $1`,
+        [`${prefix}%`]
+      );
+      let maxSeq = 0;
+      seqResult.rows.forEach(row => {
+        const parts = row.request_id.split('-');
+        const seqPart = parts[parts.length - 1];
+        const seqNum = parseInt(seqPart, 10);
+        if (!isNaN(seqNum) && seqNum > maxSeq) {
+          maxSeq = seqNum;
+        }
+      });
+      const newPaymentReqId = `${prefix}${maxSeq + 1}`;
 
       // Update payment status và payment_request ID
       await client.query(`
@@ -1091,10 +1082,10 @@ router.post('/execute', async (req, res) => {
           created_by, updated_by
         ) VALUES (
           $1, $2, $3, $4, $5, 
-          $6, $7, $8, $9, $10, 
-          CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, $11, $12, $13, 
-          $14, $15, $16, $17, $18, 
-          $19, $20
+          $6, $7, 
+          CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 
+          $8, $9, $10, $11, $12, 
+          $13, $14
         )
       `, [
         requestData.request_id,

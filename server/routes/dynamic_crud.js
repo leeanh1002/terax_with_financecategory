@@ -1,4 +1,6 @@
 const express = require('express');
+const fs = require('fs');
+const path = require('path');
 const supportSync = require('./support');
 const router = express.Router();
 const pool = require('../db');
@@ -9,6 +11,55 @@ const { checkPermission, clearPermissionCache } = require('../helpers/permission
 const { broadcastSSE } = require('../helpers/sseHelper');
 const { triggerNotifications } = require('../helpers/notificationHelper');
 const { validateTableData } = require('../helpers/validation');
+
+const UPLOADS_DIR = path.join(__dirname, '../../public/uploads');
+if (!fs.existsSync(UPLOADS_DIR)) {
+  try {
+    fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+  } catch (e) {}
+}
+
+function processBase64Fields(data, tableName) {
+  if (!data || typeof data !== 'object') return data;
+  const mimeToExt = {
+    'image/png': 'png',
+    'image/jpeg': 'jpg',
+    'image/jpg': 'jpg',
+    'image/gif': 'gif',
+    'image/webp': 'webp',
+    'image/svg+xml': 'svg',
+    'application/pdf': 'pdf',
+    'application/msword': 'doc',
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
+    'application/vnd.ms-excel': 'xls',
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx',
+    'text/plain': 'txt',
+    'application/zip': 'zip',
+    'application/x-zip-compressed': 'zip'
+  };
+
+  for (const [key, val] of Object.entries(data)) {
+    if (typeof val === 'string' && val.startsWith('data:') && val.includes(';base64,')) {
+      const matches = val.match(/^data:([^;]+);base64,(.+)$/);
+      if (matches) {
+        try {
+          const mimeType = matches[1];
+          const base64Data = matches[2];
+          const buffer = Buffer.from(base64Data, 'base64');
+          const ext = mimeToExt[mimeType] || 'bin';
+          const filename = `${tableName}_${key}_${Date.now()}_${Math.floor(1000 + Math.random() * 9000)}.${ext}`;
+          const filePath = path.join(UPLOADS_DIR, filename);
+          fs.writeFileSync(filePath, buffer);
+          data[key] = `/uploads/${filename}`;
+          console.log(`[DiskUpload] Saved base64 field '${key}' in '${tableName}' to disk -> /uploads/${filename} (${buffer.length} bytes)`);
+        } catch (err) {
+          console.error(`[DiskUpload] Error saving base64 field '${key}':`, err.message);
+        }
+      }
+    }
+  }
+  return data;
+}
 
 // Tables that live exclusively in crc_helpdesk_db
 const HELPDESK_TABLES = ['ticket', 'ticket_comment', 'ticket_type'];
@@ -255,12 +306,19 @@ function isUserNamedOnRequest(targetRequest, user) {
 
   return valueContainsIdentity(targetRequest.requester, userIds) ||
     valueContainsIdentity(targetRequest.sr_creater, userIds) ||
+    valueContainsIdentity(targetRequest.tier_1_approval, userIds) ||
+    valueContainsIdentity(targetRequest.tier_2_approval, userIds) ||
+    valueContainsIdentity(targetRequest.tier_3_approval, userIds) ||
     valueContainsIdentity(targetRequest.policy_lead, userIds) ||
-    valueContainsIdentity(targetRequest.sr_owner, userIds);
+    valueContainsIdentity(targetRequest.sr_owner, userIds) ||
+    valueContainsIdentity(targetRequest.tier_1_approval, userIds) ||
+    valueContainsIdentity(targetRequest.tier_2_approval, userIds) ||
+    valueContainsIdentity(targetRequest.tier_3_approval, userIds) ||
+    approvalFlowContainsApprover(targetRequest.approval_flow, userIds, false);
 }
 
 async function canUserViewRequestInView(targetRequest, user, viewName) {
-  const normalizedView = String(viewName || '').toLowerCase();
+  const normalizedView = String(viewName || '').toLowerCase().replace(/-/g, '_');
   if (!['my_request', 'my_approval', 'my_task', 'my_team'].includes(normalizedView)) return true;
 
   const userIds = [user.employee_id, user.email, user.username, user.full_name]
@@ -268,38 +326,12 @@ async function canUserViewRequestInView(targetRequest, user, viewName) {
     .filter(Boolean);
   if (userIds.length === 0) return false;
 
-  if (!isUserNamedOnRequest(targetRequest, user)) return false;
-
-  if (normalizedView === 'my_request') {
-    return valueContainsIdentity(targetRequest.requester, userIds) ||
-      valueContainsIdentity(targetRequest.sr_creater, userIds);
-  }
-
-  if (normalizedView === 'my_approval') {
-    const srStatus = String(targetRequest.sr_status || '').trim().toLowerCase();
-    if (srStatus === 'draft') return false;
-    return (
-      String(targetRequest.tier_1_status || '').trim().toLowerCase() === 'pending approval' &&
-      valueContainsIdentity(targetRequest.tier_1_approval, userIds)
-    ) || (
-        String(targetRequest.tier_2_status || '').trim().toLowerCase() === 'pending approval' &&
-        valueContainsIdentity(targetRequest.tier_2_approval, userIds)
-      ) || (
-        String(targetRequest.tier_3_status || '').trim().toLowerCase() === 'pending approval' &&
-        valueContainsIdentity(targetRequest.tier_3_approval, userIds)
-      ) || approvalFlowContainsApprover(targetRequest.approval_flow, userIds, true);
-  }
-
-  if (normalizedView === 'my_task') {
-    const srStatus = String(targetRequest.sr_status || '').trim().toLowerCase();
-    return ['approved', 'closed'].includes(srStatus) &&
-      valueContainsIdentity(targetRequest.sr_owner, userIds);
-  }
+  // If the user is explicitly named on the request (requester, creator, policy lead, owner, or approver), allow detail view
+  if (isUserNamedOnRequest(targetRequest, user)) return true;
 
   if (normalizedView === 'my_team') {
     const srStatus = String(targetRequest.sr_status || '').trim().toLowerCase();
     if (['draft', 'rejected', 'cancelled'].includes(srStatus)) return false;
-    if (valueContainsIdentity(targetRequest.policy_lead, userIds)) return true;
 
     const srOwnerArr = Array.isArray(targetRequest.sr_owner)
       ? targetRequest.sr_owner
@@ -316,7 +348,7 @@ async function canUserViewRequestInView(targetRequest, user, viewName) {
     return mgrRes.rows.length > 0;
   }
 
-  return true;
+  return false;
 }
 
 // POST /api/table/:tableName/bulk (CSV Import Route)
@@ -461,8 +493,7 @@ router.get('/:tableName', async (req, res) => {
             $${valIdx} = ANY(COALESCE("request"."sr_owner", ARRAY[]::text[])) OR
             "request"."tier_1_approval" = $${valIdx} OR
             "request"."tier_2_approval" = $${valIdx} OR
-            "request"."tier_3_approval" = $${valIdx} OR
-            "request"."current_owner" = $${valIdx}
+            "request"."tier_3_approval" = $${valIdx}
         )
       )`);
       values.push(filters.employee_related);
@@ -773,10 +804,13 @@ router.get('/:tableName', async (req, res) => {
       ) as "${tableName}"`;
     } else if (tableName === 'asset') {
       baseTableOrCTE = `(
-        SELECT a.*, mc.company_shortname as company_id, e.full_name as current_owner_name
+        SELECT a.*, COALESCE(mc_owner.company_shortname, mc_req.company_shortname) as company_id, e.full_name as current_owner_name
         FROM "asset" a
         LEFT JOIN "employee" e ON a.current_owner = e.employee_id
-        LEFT JOIN "my_company" mc ON e.company_id = mc.my_company_id
+        LEFT JOIN "my_company" mc_owner ON e.company_id = mc_owner.my_company_id
+        LEFT JOIN "request" r ON a.request = r.request_id
+        LEFT JOIN "employee" e_req ON r.requester = e_req.employee_id
+        LEFT JOIN "my_company" mc_req ON e_req.company_id = mc_req.my_company_id
       ) as "${tableName}"`;
     } else if (tableName === 'service') {
       baseTableOrCTE = `(
@@ -1209,15 +1243,18 @@ router.get('/:tableName/:id', async (req, res) => {
 
         if (targetRequest) {
           const viewName = req.query.view;
-          if (tableName === 'request' && !viewName && !isUserNamedOnRequest(targetRequest, userForCheck)) {
+          if (!isSuperAdmin && tableName === 'request' && !viewName && !isUserNamedOnRequest(targetRequest, userForCheck)) {
             return res.status(403).json({ error: 'You do not have permission to view this content.' });
           }
 
-          if (viewName && !(await canUserViewRequestInView(targetRequest, userForCheck, viewName))) {
+          if (!isSuperAdmin && viewName && !(await canUserViewRequestInView(targetRequest, userForCheck, viewName))) {
             return res.status(403).json({ error: 'You do not have permission to view this content.' });
           }
 
           if (!isSuperAdmin && !isAdmin) {
+            const userIdentities = [userEmployeeId, req.user.email, req.user.username, req.user.full_name]
+              .map(v => String(v || '').trim().toLowerCase())
+              .filter(Boolean);
 
             const requester = (targetRequest.requester || '').toLowerCase();
             const creator = (targetRequest.sr_creater || '').toLowerCase();
@@ -1226,8 +1263,6 @@ router.get('/:tableName/:id', async (req, res) => {
               ? targetRequest.sr_owner.map(s => s.toLowerCase())
               : (targetRequest.sr_owner ? [targetRequest.sr_owner.toLowerCase()] : []);
             const policyLead = (targetRequest.policy_lead || '').toLowerCase();
-
-
 
             let isInApprovalFlow = false;
             if (targetRequest.approval_flow && Array.isArray(targetRequest.approval_flow.steps)) {
@@ -1250,8 +1285,12 @@ router.get('/:tableName/:id', async (req, res) => {
             }
 
             const isDirectlyInvolved = (
-              userEmployeeId === requester || userEmployeeId === creator ||
-              srOwnerArr.includes(userEmployeeId) || userEmployeeId === policyLead ||
+              userIdentities.includes(requester) || userIdentities.includes(creator) ||
+              srOwnerArr.some(owner => userIdentities.includes(owner)) ||
+              userIdentities.includes(policyLead) ||
+              valueContainsIdentity(targetRequest.tier_1_approval, userIdentities) ||
+              valueContainsIdentity(targetRequest.tier_2_approval, userIdentities) ||
+              valueContainsIdentity(targetRequest.tier_3_approval, userIdentities) ||
               isInApprovalFlow || isTaggedInComment
             );
 
@@ -1260,8 +1299,8 @@ router.get('/:tableName/:id', async (req, res) => {
               try {
                 const mgrRes = await pool.query(
                   `SELECT 1 FROM "employee" 
-                 WHERE LOWER(employee_id) = ANY($1) AND LOWER(direct_manager) = $2 
-                 LIMIT 1`,
+                   WHERE LOWER(employee_id) = ANY($1) AND LOWER(direct_manager) = $2 
+                   LIMIT 1`,
                   [srOwnerArr, userEmployeeId]
                 );
                 isManager = mgrRes.rows.length > 0;
@@ -1336,6 +1375,7 @@ router.post('/:tableName', async (req, res) => {
   }
 
   const data = { ...req.body };
+  processBase64Fields(data, tableName);
 
   // Validate incoming data using Zod schema (if defined for the table)
   const validationErrors = validateTableData(tableName, data, false);
@@ -1360,7 +1400,7 @@ router.post('/:tableName', async (req, res) => {
       await validateRequestTypeRestrictions(data.requester, data.request_type, client);
 
       // Default statuses like AppSheet
-      if (data.sr_status === 'Submit') data.sr_status = 'Submitted';
+      if (['Submit', 'Submitted'].includes(data.sr_status)) data.sr_status = 'Pending Approval';
       if (!data.sr_status) data.sr_status = 'Draft';
 
       const isSubmittedStatus = ['Submitted', 'Pending Approval'].includes(data.sr_status);
@@ -1769,13 +1809,13 @@ router.put('/:tableName/:id', async (req, res) => {
   }
 
   if (tableName === 'request' && oldRecord) {
-    if (data.sr_status === 'Submit') {
-      data.sr_status = 'Submitted';
+    if (['Submit', 'Submitted', 'Submit Request'].includes(data.sr_status)) {
+      data.sr_status = 'Pending Approval';
     }
     const oldStatus = (oldRecord.sr_status || 'Draft').toLowerCase();
     const newStatus = (data.sr_status || '').toLowerCase();
-    if (newStatus === 'submitted') {
-      data.sr_status = 'Submitted';
+    if (['submitted', 'pending approval'].includes(newStatus)) {
+      data.sr_status = 'Pending Approval';
       data.tier_1_status = 'Pending Approval';
     }
     if (newStatus === 'draft') {
@@ -1879,7 +1919,7 @@ router.put('/:tableName/:id', async (req, res) => {
 
       if (newApproval === 'Approved' && oldApproval !== 'Approved') {
         const requestType = updatedRecord.request_type;
-        if (requestType === '5') {
+        if (requestType === '5' || requestType === 'RPM') {
           try {
             await pool.query(
               `UPDATE "payment" SET payment_status = 'Ready for payment', updated_by = $2 WHERE payment_request = $1`,

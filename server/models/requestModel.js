@@ -65,9 +65,7 @@ class RequestModel {
         }
       }
 
-      // Map tier 2, 3, policy_lead, sr_owner directly (all now store emails)
-      if (policy.tier2_approval) data.tier_2_approval = policy.tier2_approval;
-      if (policy.tier3_approval) data.tier_3_approval = policy.tier3_approval;
+      // Map policy_lead, sr_owner directly
       if (policy.policy_lead) data.policy_lead = policy.policy_lead;
       if (policy.sr_owner) data.sr_owner = policy.sr_owner;
 
@@ -86,9 +84,9 @@ class RequestModel {
         }
       }
 
-      data.tier_1_approval = resolvedT1 || data.tier_1_approval || data.tier1_approval || null;
-      if (data.tier2_approval && !data.tier_2_approval) data.tier_2_approval = data.tier2_approval;
-      if (data.tier3_approval && !data.tier_3_approval) data.tier_3_approval = data.tier3_approval;
+      const t1Approval = resolvedT1 || policy.tier1_approval || null;
+      const t2Approval = policy.tier2_approval || null;
+      const t3Approval = policy.tier3_approval || null;
 
       // Determine if Non-Standard option is applicable
       let isNonStandardApplicable = false;
@@ -132,8 +130,6 @@ class RequestModel {
       const reqApprovalLevel = (data.approval_level || 'Standard').toLowerCase();
       
       if (reqApprovalLevel === 'standard') {
-        // "theo đủ các tier trong APPROVAL LEVEL của process"
-        // process.approval_level is "Tier 1", "Tier 2", "Tier 3", "Tier 0"
         if (policy.approval_level && policy.approval_level.toLowerCase().includes('tier 1')) {
            max_tiers = 1;
         } else if (policy.approval_level && policy.approval_level.toLowerCase().includes('tier 2')) {
@@ -141,29 +137,18 @@ class RequestModel {
         } else if (policy.approval_level && policy.approval_level.toLowerCase().includes('tier 3')) {
            max_tiers = 3;
         } else if (policy.approval_level && policy.approval_level.toLowerCase().includes('tier 0')) {
-           max_tiers = 0; // if tier 0 exists
+           max_tiers = 0;
         }
       } else {
-        // "nếu non-standard thì phải qua đầy đủ 3tier"
         max_tiers = 3;
       }
 
       const isSubmitted = ['pending approval', 'submitted', 'pending'].includes(String(data.sr_status || '').toLowerCase());
 
-      if (isSubmitted && max_tiers >= 1) {
-        data.tier_1_status = 'Pending Approval';
-        data.tier_2_status = 'Not started yet';
-        data.tier_3_status = 'Not started yet';
-      } else {
-        if (!data.tier_1_status) data.tier_1_status = 'Not started yet';
-        if (!data.tier_2_status) data.tier_2_status = 'Not started yet';
-        if (!data.tier_3_status) data.tier_3_status = 'Not started yet';
-      }
-
       const approverMap = {
-        1: data.tier_1_approval || null,
-        2: data.tier_2_approval || null,
-        3: data.tier_3_approval || null
+        1: t1Approval,
+        2: t2Approval,
+        3: t3Approval
       };
 
       const steps = [];
