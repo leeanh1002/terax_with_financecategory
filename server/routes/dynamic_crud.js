@@ -1,4 +1,6 @@
 const express = require('express');
+const fs = require('fs');
+const path = require('path');
 const supportSync = require('./support');
 const router = express.Router();
 const pool = require('../db');
@@ -9,6 +11,55 @@ const { checkPermission, clearPermissionCache } = require('../helpers/permission
 const { broadcastSSE } = require('../helpers/sseHelper');
 const { triggerNotifications } = require('../helpers/notificationHelper');
 const { validateTableData } = require('../helpers/validation');
+
+const UPLOADS_DIR = path.join(__dirname, '../../public/uploads');
+if (!fs.existsSync(UPLOADS_DIR)) {
+  try {
+    fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+  } catch (e) {}
+}
+
+function processBase64Fields(data, tableName) {
+  if (!data || typeof data !== 'object') return data;
+  const mimeToExt = {
+    'image/png': 'png',
+    'image/jpeg': 'jpg',
+    'image/jpg': 'jpg',
+    'image/gif': 'gif',
+    'image/webp': 'webp',
+    'image/svg+xml': 'svg',
+    'application/pdf': 'pdf',
+    'application/msword': 'doc',
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
+    'application/vnd.ms-excel': 'xls',
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx',
+    'text/plain': 'txt',
+    'application/zip': 'zip',
+    'application/x-zip-compressed': 'zip'
+  };
+
+  for (const [key, val] of Object.entries(data)) {
+    if (typeof val === 'string' && val.startsWith('data:') && val.includes(';base64,')) {
+      const matches = val.match(/^data:([^;]+);base64,(.+)$/);
+      if (matches) {
+        try {
+          const mimeType = matches[1];
+          const base64Data = matches[2];
+          const buffer = Buffer.from(base64Data, 'base64');
+          const ext = mimeToExt[mimeType] || 'bin';
+          const filename = `${tableName}_${key}_${Date.now()}_${Math.floor(1000 + Math.random() * 9000)}.${ext}`;
+          const filePath = path.join(UPLOADS_DIR, filename);
+          fs.writeFileSync(filePath, buffer);
+          data[key] = `/uploads/${filename}`;
+          console.log(`[DiskUpload] Saved base64 field '${key}' in '${tableName}' to disk -> /uploads/${filename} (${buffer.length} bytes)`);
+        } catch (err) {
+          console.error(`[DiskUpload] Error saving base64 field '${key}':`, err.message);
+        }
+      }
+    }
+  }
+  return data;
+}
 
 // Tables that live exclusively in crc_helpdesk_db
 const HELPDESK_TABLES = ['ticket', 'ticket_comment', 'ticket_type'];
@@ -1086,6 +1137,7 @@ router.post('/:tableName', async (req, res) => {
   }
 
   const data = { ...req.body };
+  processBase64Fields(data, tableName);
 
   // Validate incoming data using Zod schema (if defined for the table)
   const validationErrors = validateTableData(tableName, data, false);
@@ -1110,7 +1162,7 @@ router.post('/:tableName', async (req, res) => {
       await validateRequestTypeRestrictions(data.requester, data.request_type, client);
 
       // Default statuses like AppSheet
-      if (data.sr_status === 'Submit') data.sr_status = 'Submitted';
+      if (['Submit', 'Submitted'].includes(data.sr_status)) data.sr_status = 'Pending Approval';
       if (!data.sr_status) data.sr_status = 'Draft';
 
       const isSubmittedStatus = ['Submitted', 'Pending Approval'].includes(data.sr_status);
@@ -1357,6 +1409,7 @@ router.put('/:tableName/:id', async (req, res) => {
   const { pk: queryPk } = req.query;
   const pk = queryPk || getPrimaryKey(tableName);
   const data = { ...req.body };
+  processBase64Fields(data, tableName);
   
   // Validate incoming data using Zod schema (if defined for the table)
   const validationErrors = validateTableData(tableName, data, true);
@@ -1519,13 +1572,13 @@ router.put('/:tableName/:id', async (req, res) => {
   }
 
   if (tableName === 'request' && oldRecord) {
-    if (data.sr_status === 'Submit') {
-      data.sr_status = 'Submitted';
+    if (['Submit', 'Submitted', 'Submit Request'].includes(data.sr_status)) {
+      data.sr_status = 'Pending Approval';
     }
     const oldStatus = (oldRecord.sr_status || 'Draft').toLowerCase();
     const newStatus = (data.sr_status || '').toLowerCase();
-    if (newStatus === 'submitted') {
-      data.sr_status = 'Submitted';
+    if (['submitted', 'pending approval'].includes(newStatus)) {
+      data.sr_status = 'Pending Approval';
       data.tier_1_status = 'Pending Approval';
     }
     if (['draft', 'rejected'].includes(oldStatus)) {
