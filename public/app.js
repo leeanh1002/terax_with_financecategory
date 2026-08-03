@@ -2085,25 +2085,8 @@ function resolveCurrentEmployeeId() {
     const userStr = localStorage.getItem('crc_user');
     if (!userStr) return 'guest';
     const userObj = JSON.parse(userStr);
-
-    if (userObj.employee_id) return String(userObj.employee_id).toLowerCase().trim();
-    if (userObj.employeeId) return String(userObj.employeeId).toLowerCase().trim();
-
-    const email = (userObj.email || '').toLowerCase().trim();
-    const username = (userObj.username || '').toLowerCase().trim();
-
-    if (selectCache['employee'] && Array.isArray(selectCache['employee'])) {
-      const found = selectCache['employee'].find(e =>
-        (email && e.email && e.email.toLowerCase().trim() === email) ||
-        (username && e.username && e.username.toLowerCase().trim() === username)
-      );
-      if (found && found.employee_id) {
-        return String(found.employee_id).toLowerCase().trim();
-      }
-    }
-
-    if (email) return email;
-    if (username) return username;
+    const id = userObj.employee_id || userObj.employeeId || userObj.email || userObj.username || userObj.id || 'guest';
+    return String(id).toLowerCase().trim();
   } catch (e) {}
   return 'guest';
 }
@@ -2111,6 +2094,17 @@ function resolveCurrentEmployeeId() {
 function getFilterStorageKey(moduleKey) {
   const empId = resolveCurrentEmployeeId().replace(/[^a-z0-9_-]/g, '_');
   return `crc_filter_${empId}_${moduleKey}`;
+}
+
+function isFilterValueChecked(filterSet, val) {
+  if (!(filterSet instanceof Set) || filterSet.size === 0) return false;
+  const valStr = String(val).trim();
+  if (filterSet.has(valStr)) return true;
+  const valLower = valStr.toLowerCase();
+  for (const fv of filterSet) {
+    if (String(fv).trim().toLowerCase() === valLower) return true;
+  }
+  return false;
 }
 
 window.savePersistedFilters = function (moduleKey) {
@@ -3540,7 +3534,7 @@ function buildDropdownFiltersHTML(moduleKey) {
     const sortedEntries = Object.entries(group.values).sort((a, b) => b[1] - a[1]);
     const groupUniqueKey = `${moduleKey}_${group.key}`;
 
-    const hasCheckedInRemaining = sortedEntries.slice(5).some(([val]) => filters[group.key] instanceof Set && filters[group.key].has(val));
+    const hasCheckedInRemaining = sortedEntries.slice(5).some(([val]) => isFilterValueChecked(filters[group.key], val));
     if (hasCheckedInRemaining) {
       if (!window.expandedFilterGroups) window.expandedFilterGroups = new Set();
       window.expandedFilterGroups.add(groupUniqueKey);
@@ -3555,7 +3549,7 @@ function buildDropdownFiltersHTML(moduleKey) {
       <div class="dv-filter-group">
         <div class="dv-filter-group-title">${group.label}</div>
         ${first5.map(([val, count]) => {
-      const isChecked = filters[group.key] instanceof Set && filters[group.key].has(val) ? 'checked' : '';
+      const isChecked = isFilterValueChecked(filters[group.key], val) ? 'checked' : '';
       let displayVal = val;
       if (group.key === 'month') {
         const monthNames = {
@@ -12106,7 +12100,7 @@ function buildFilterSidebar(viewKey, data) {
     const sortedEntries = Object.entries(group.values).sort((a, b) => b[1] - a[1]);
     const groupUniqueKey = `${viewKey}_${group.key}`;
 
-    const hasCheckedInRemaining = sortedEntries.slice(5).some(([val]) => dashboardFilters[group.key] instanceof Set && dashboardFilters[group.key].has(val));
+    const hasCheckedInRemaining = sortedEntries.slice(5).some(([val]) => isFilterValueChecked(dashboardFilters[group.key], val));
     if (hasCheckedInRemaining) {
       if (!window.expandedFilterGroups) window.expandedFilterGroups = new Set();
       window.expandedFilterGroups.add(groupUniqueKey);
@@ -12121,7 +12115,7 @@ function buildFilterSidebar(viewKey, data) {
       <div class="dv-filter-group">
         <div class="dv-filter-group-title">${group.label}</div>
         ${first5.map(([val, count]) => {
-      const isChecked = dashboardFilters[group.key] instanceof Set && dashboardFilters[group.key].has(val) ? 'checked' : '';
+      const isChecked = isFilterValueChecked(dashboardFilters[group.key], val) ? 'checked' : '';
       return `
             <label class="dv-filter-option">
               <input type="checkbox" data-filter-key="${group.key}" data-filter-value="${escapeHTML(val)}" ${isChecked}
@@ -12200,12 +12194,7 @@ function rowMatchesDashboardFilters(viewKey, row, { searchQuery = '', excludeFil
     if (filterKey === excludeFilterKey || !(filterValues instanceof Set) || filterValues.size === 0) continue;
     const value = getDashboardFilterValue(viewKey, row, filterKey);
     const values = Array.isArray(value) ? value : [value];
-    if (!values.some(v => {
-      const vStr = String(v);
-      if (filterValues.has(vStr)) return true;
-      const vLower = vStr.toLowerCase();
-      return Array.from(filterValues).some(fv => String(fv).toLowerCase() === vLower);
-    })) return false;
+    if (!values.some(v => isFilterValueChecked(filterValues, v))) return false;
   }
   return true;
 }
