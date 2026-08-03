@@ -1906,7 +1906,7 @@ router.put('/:tableName/:id', async (req, res) => {
 
       if (newApproval === 'Approved' && oldApproval !== 'Approved') {
         const requestType = updatedRecord.request_type;
-        if (requestType === '5') {
+        if (requestType === '5' || requestType === 'RPM') {
           try {
             await pool.query(
               `UPDATE "payment" SET payment_status = 'Ready for payment', updated_by = $2 WHERE payment_request = $1`,

@@ -874,7 +874,7 @@ router.post('/execute', async (req, res) => {
 
           // Automation: Update linked payment or invoice status when request is approved
           const requestType = record.request_type;
-          if (requestType === '5') {
+          if (requestType === '5' || requestType === 'RPM') {
             try {
               await client.query(
                 `UPDATE "payment" SET payment_status = 'Ready for payment', updated_by = $2 WHERE payment_request = $1`,
@@ -971,7 +971,7 @@ router.post('/execute', async (req, res) => {
 
       // AUTOMATION: If this request is a Payment Request (type '5') and it is started,
       // update the corresponding payment's status to 'Ready for payment'
-      if (record.request_type === '5') {
+      if (record.request_type === '5' || record.request_type === 'RPM') {
         try {
           await client.query(
             `UPDATE "payment" SET payment_status = 'Ready for payment', updated_by = $2 WHERE payment_request = $1`,
@@ -986,24 +986,41 @@ router.post('/execute', async (req, res) => {
     } else if (action_id === 'payment_req_outgoing') {
       // Outgoing: Submit for payment → tạo request mới, update status = 'Submitted for payment'
       const newPaymentStatus = 'Submitted for payment';
-      const newRequestType = '5'; // Payment Request type ID
+      const newRequestType = 'RPM'; // Payment Request type ID (RPM)
 
-      // Count existing child requests (how many payments for this request have payment_request)
-      const countRes = await client.query(`
-        SELECT COUNT(*) as cnt 
-        FROM payment 
-        WHERE request = $1 AND payment_request IS NOT NULL AND payment_request != ''
-      `, [record.request]);
+      const vnDate = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Ho_Chi_Minh' }));
+      const dd = String(vnDate.getDate()).padStart(2, '0');
+      const mm = String(vnDate.getMonth() + 1).padStart(2, '0');
+      const yy = String(vnDate.getFullYear()).slice(-2);
+      const dateStr = \`\${dd}\${mm}\${yy}\`;
 
-      const childCount = parseInt(countRes.rows[0].cnt, 10);
-      const newPaymentReqId = `${record.request}-${childCount + 1}`;
+      const requesterEmail = user.email || '';
+      const prefixEmail = requesterEmail.includes('@') ? requesterEmail.split('@')[0] : requesterEmail;
+      const initials = prefixEmail.slice(0, 2).toUpperCase() || 'XX';
+      const prefix = \`\${newRequestType}-\${dateStr}-\${initials}-\`;
+
+      // Get next sequence number
+      const seqResult = await client.query(
+        \`SELECT request_id FROM request WHERE request_id LIKE $1\`,
+        [\`\${prefix}%\`]
+      );
+      let maxSeq = 0;
+      seqResult.rows.forEach(row => {
+        const parts = row.request_id.split('-');
+        const seqPart = parts[parts.length - 1];
+        const seqNum = parseInt(seqPart, 10);
+        if (!isNaN(seqNum) && seqNum > maxSeq) {
+          maxSeq = seqNum;
+        }
+      });
+      const newPaymentReqId = \`\${prefix}\${maxSeq + 1}\`;
 
       // Update payment status và payment_request ID
-      await client.query(`
+      await client.query(\`
         UPDATE payment 
         SET payment_status = $1, payment_request = $2 
         WHERE payment_id = $3
-      `, [newPaymentStatus, newPaymentReqId, record_id]);
+      \`, [newPaymentStatus, newPaymentReqId, record_id]);
 
       // Tạo request mới cho payment này
       let compName = record.company, empName = record.employee;

@@ -199,6 +199,25 @@ pool.query(`
             tier2_approval = EXCLUDED.tier2_approval,
             policy_lead = EXCLUDED.policy_lead,
             sr_owner = EXCLUDED.sr_owner;
+
+          INSERT INTO policy_and_program (
+            policy_id, policy_type, policy_name, description, 
+            approval_level, company_id, 
+            tier1_approval, tier2_approval, policy_lead, sr_owner
+          ) VALUES (
+            ''RPM'', ''Finance'', ''Payment'', ''Yêu cầu thực hiện thanh toán'', 
+            ''Tier 2'', ''1'', 
+            v_emp1, v_emp2, v_emp1, v_emp1
+          ) ON CONFLICT (policy_id) DO UPDATE SET
+            policy_type = EXCLUDED.policy_type,
+            policy_name = EXCLUDED.policy_name,
+            description = EXCLUDED.description,
+            approval_level = EXCLUDED.approval_level,
+            company_id = EXCLUDED.company_id,
+            tier1_approval = EXCLUDED.tier1_approval,
+            tier2_approval = EXCLUDED.tier2_approval,
+            policy_lead = EXCLUDED.policy_lead,
+            sr_owner = EXCLUDED.sr_owner;
         END $seed$;
       ';
     END IF;
