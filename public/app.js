@@ -12143,10 +12143,10 @@ function buildFilterSidebar(viewKey, data) {
     });
     filterGroups.push({ key: 'rating_status', label: 'Rating', values: ratingCounts });
   } else if (viewKey === 'my_approval') {
-    // Approval Status
-    const apCounts = {};
-    data.forEach(r => { const s = getApprovalStatusForUser(r); apCounts[s] = (apCounts[s] || 0) + 1; });
-    filterGroups.push({ key: 'approval_status', label: 'SR Status', values: apCounts });
+    // SR Status filter
+    const srCounts = {};
+    data.forEach(r => { const s = r.sr_status || 'Unknown'; srCounts[s] = (srCounts[s] || 0) + 1; });
+    filterGroups.push({ key: 'sr_status', label: 'SR Status', values: srCounts });
 
     // Process Status
     const psCounts = {};
@@ -12158,10 +12158,10 @@ function buildFilterSidebar(viewKey, data) {
     data.forEach(r => { const s = r.process_status || 'Unknown'; psCounts[s] = (psCounts[s] || 0) + 1; });
     filterGroups.push({ key: 'process_status', label: 'Process Status', values: psCounts });
 
-    // Approval Status filter
-    const apCounts = {};
-    data.forEach(r => { const s = getApprovalStatusForUser(r); apCounts[s] = (apCounts[s] || 0) + 1; });
-    filterGroups.push({ key: 'approval_status', label: 'SR Status', values: apCounts });
+    // SR Status filter
+    const srCounts = {};
+    data.forEach(r => { const s = r.sr_status || 'Unknown'; srCounts[s] = (srCounts[s] || 0) + 1; });
+    filterGroups.push({ key: 'sr_status', label: 'SR Status', values: srCounts });
   } else if (viewKey === 'my_team') {
     // SR Owner filter — sr_owner is TEXT[], handle array
     const ownerCounts = {};
