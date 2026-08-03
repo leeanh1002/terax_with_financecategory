@@ -2175,6 +2175,7 @@ window.savePersistedFilters = function (moduleKey) {
       search: search,
       serverSearch: serverSearch
     };
+    console.log('[FilterCache Debug] Saving filters under key:', key, 'payload:', payload);
     localStorage.setItem(key, JSON.stringify(payload));
   } catch (e) {
     console.warn('[FilterCache] Failed to save filter state:', e);
@@ -2194,6 +2195,7 @@ window.loadPersistedFilters = function (moduleKey) {
   try {
     const key = getFilterStorageKey(moduleKey);
     const saved = localStorage.getItem(key);
+    console.log('[FilterCache Debug] Loading filters under key:', key, 'saved value:', saved);
     if (!saved) return;
     const payload = JSON.parse(saved);
 
