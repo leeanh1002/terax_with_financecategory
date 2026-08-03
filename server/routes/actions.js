@@ -809,7 +809,6 @@ router.post('/execute', async (req, res) => {
           throw new Error(`You are not authorized to approve Tier ${level}`);
         }
         flow.total_levels = maxConfiguredTier;
-      }
 
         while (level <= flow.total_levels) {
           const stepIdx = level - 1;
