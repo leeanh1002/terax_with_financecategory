@@ -2081,15 +2081,16 @@ let activeDropdownFilters = {};
 // PERSISTENT FILTER LOGIC (LOCALSTORAGE PER USER & MODULE)
 // ============================================================
 function getFilterStorageKey(moduleKey) {
-  let userKey = 'guest';
+  let empId = 'guest';
   try {
     const userStr = localStorage.getItem('crc_user');
     if (userStr) {
       const userObj = JSON.parse(userStr);
-      userKey = String(userObj.email || userObj.username || userObj.employee_id || 'guest').toLowerCase().trim();
+      empId = userObj.employee_id || userObj.employeeId || 'guest';
     }
   } catch (e) {}
-  return `crc_filter_${userKey}_${moduleKey}`;
+  empId = String(empId).toLowerCase().trim();
+  return `crc_filter_${empId}_${moduleKey}`;
 }
 
 window.savePersistedFilters = function (moduleKey) {
