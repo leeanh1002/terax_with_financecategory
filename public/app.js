@@ -4141,7 +4141,7 @@ async function renderTableView(moduleKey, page = 1, skipFetch = false) {
 
     const dropdownFiltersHTML = buildDropdownFiltersHTML(moduleKey);
     const isSidebarModule = (moduleKey === 'employee' || moduleKey === 'employee_active' || moduleKey === 'payment' || moduleKey === 'expense' || moduleKey === 'invoice' || moduleKey === 'request' || moduleKey === 'service' || moduleKey === 'asset' || moduleKey === 'mtr' || moduleKey === 'account' || moduleKey === 'my_company' || moduleKey === 'request_activity_log' || !!(mod && mod.groupBy));
-    const noAddButtonModules = new Set(['my_company', 'employee', 'employee_active', 'payment', 'expense', 'invoice', 'account', 'service', 'asset', 'my_approval', 'my_task', 'my_team']);
+    const noAddButtonModules = new Set(['employee', 'employee_active', 'payment', 'expense', 'invoice', 'account', 'service', 'asset', 'my_approval', 'my_task', 'my_team']);
 
     const actionsHTML = `
       ${await buildActionButtons(moduleKey)}
@@ -10902,16 +10902,20 @@ window.isActionAllowedWithContext = function (childKey, actionId, parentKey) {
 
 window.isChildTableActionAllowed = function (childKey, actionId, parentKey = currentModule) {
   let normalizedParentKey = parentKey;
-
   const hashModule = window.location.hash.replace('#', '').split('/')[0];
-  const noChildAddDetailViews = ['my_request', 'my_approval', 'my_company'];
+
+  // Auto allow adding child tables under my_company detail view
+  if (actionId === 'add' && (hashModule === 'my_company' || normalizedParentKey === 'my_company' || currentModule === 'my_company')) {
+    return true;
+  }
+
+  const noChildAddDetailViews = ['my_request', 'my_approval'];
   const isNoChildAddDetailView = noChildAddDetailViews.includes(hashModule)
     || noChildAddDetailViews.includes(normalizedParentKey)
     || noChildAddDetailViews.includes(currentModule);
-  const isAllowedMyCompanyChildAdd = childKey === 'department' || childKey === 'operation_program';
 
   // These detail views never show child table add buttons, regardless of role.
-  if (actionId === 'add' && isNoChildAddDetailView && !(hashModule === 'my_company' && isAllowedMyCompanyChildAdd)) {
+  if (actionId === 'add' && isNoChildAddDetailView) {
     return false;
   }
 
