@@ -2040,6 +2040,8 @@ async function loadModule(moduleKey, skipFetch = false) {
   // selectCache = {}; // REMOVED: Keep cache for performance
   if (!skipFetch) selectedIds.clear();
 
+  loadPersistedFilters(moduleKey);
+
   if (moduleStates[moduleKey] && moduleStates[moduleKey].search !== undefined) {
     currentSearch = moduleStates[moduleKey].search;
   } else if (!skipFetch) {
@@ -2074,6 +2076,75 @@ async function loadModule(moduleKey, skipFetch = false) {
 // TABLE VIEW FILTERS & METRIC CARDS
 // ============================================================
 let activeDropdownFilters = {};
+
+// ============================================================
+// PERSISTENT FILTER LOGIC (LOCALSTORAGE PER USER & MODULE)
+// ============================================================
+function getFilterStorageKey(moduleKey) {
+  let userKey = 'guest';
+  try {
+    const userStr = localStorage.getItem('crc_user');
+    if (userStr) {
+      const userObj = JSON.parse(userStr);
+      userKey = userObj.username || userObj.email || userObj.employee_id || 'guest';
+    }
+  } catch (e) {}
+  return `crc_filter_${userKey}_${moduleKey}`;
+}
+
+window.savePersistedFilters = function (moduleKey) {
+  if (!moduleKey) return;
+  try {
+    const key = getFilterStorageKey(moduleKey);
+    const dropdownFiltersObj = {};
+    const filters = activeDropdownFilters[moduleKey] || {};
+    for (const [fKey, fSet] of Object.entries(filters)) {
+      if (fSet && fSet instanceof Set && fSet.size > 0) {
+        dropdownFiltersObj[fKey] = Array.from(fSet);
+      }
+    }
+    const search = moduleStates[moduleKey]?.search || '';
+    const serverSearch = moduleStates[moduleKey]?.serverSearch || '';
+
+    const payload = {
+      dropdownFilters: dropdownFiltersObj,
+      search: search,
+      serverSearch: serverSearch
+    };
+    localStorage.setItem(key, JSON.stringify(payload));
+  } catch (e) {
+    console.warn('[FilterCache] Failed to save filter state:', e);
+  }
+};
+
+window.loadPersistedFilters = function (moduleKey) {
+  if (!moduleKey) return;
+  try {
+    const key = getFilterStorageKey(moduleKey);
+    const saved = localStorage.getItem(key);
+    if (!saved) return;
+    const payload = JSON.parse(saved);
+
+    if (payload.dropdownFilters && typeof payload.dropdownFilters === 'object') {
+      if (!activeDropdownFilters[moduleKey]) activeDropdownFilters[moduleKey] = {};
+      for (const [fKey, valArray] of Object.entries(payload.dropdownFilters)) {
+        if (Array.isArray(valArray) && valArray.length > 0) {
+          activeDropdownFilters[moduleKey][fKey] = new Set(valArray);
+        }
+      }
+    }
+
+    if (!moduleStates[moduleKey]) moduleStates[moduleKey] = {};
+    if (payload.search && !moduleStates[moduleKey].search) {
+      moduleStates[moduleKey].search = payload.search;
+    }
+    if (payload.serverSearch && !moduleStates[moduleKey].serverSearch) {
+      moduleStates[moduleKey].serverSearch = payload.serverSearch;
+    }
+  } catch (e) {
+    console.warn('[FilterCache] Failed to load filter state:', e);
+  }
+};
 
 function getFiscalYear(dateVal) {
   if (!dateVal) return 'N/A';
@@ -3501,6 +3572,8 @@ window.toggleTableFilter = function (moduleKey, filterKey, filterValue, checked)
     }
   }
 
+  savePersistedFilters(moduleKey);
+
   // Reset pagination to page 1 when filtering
   if (!moduleStates[moduleKey]) moduleStates[moduleKey] = {};
   moduleStates[moduleKey].page = 1;
@@ -3516,6 +3589,7 @@ window.toggleTableFilter = function (moduleKey, filterKey, filterValue, checked)
 
 window.clearTableFilters = function (moduleKey) {
   activeDropdownFilters[moduleKey] = {};
+  savePersistedFilters(moduleKey);
 
   if (!moduleStates[moduleKey]) moduleStates[moduleKey] = {};
   moduleStates[moduleKey].page = 1;
@@ -3741,6 +3815,7 @@ window.triggerRowRevert = async function (tableName, recordId, logId) {
 };
 
 async function renderTableView(moduleKey, page = 1, skipFetch = false) {
+  loadPersistedFilters(moduleKey);
   const mod = MODULES[moduleKey];
   const meta = getModuleMeta(moduleKey);
   const content = document.getElementById('content');
@@ -4351,6 +4426,7 @@ const debouncedFilterTable = debounce((moduleKey, query) => {
   currentSearch = query.toLowerCase();
   if (!moduleStates[moduleKey]) moduleStates[moduleKey] = {};
   moduleStates[moduleKey].search = currentSearch;
+  savePersistedFilters(moduleKey);
   applyAllFilters(moduleKey);
 }, 250);
 
@@ -4564,6 +4640,7 @@ window.triggerGlobalSearch = function (moduleKey, query) {
   if (!moduleStates[moduleKey]) moduleStates[moduleKey] = {};
   moduleStates[moduleKey].serverSearch = query.trim();
   moduleStates[moduleKey].page = 1;
+  savePersistedFilters(moduleKey);
   loadModule(moduleKey, false);
 };
 
@@ -11648,6 +11725,7 @@ function resolveEmployeeName(email) {
 }
 
 async function loadDashboardView(viewKey) {
+  loadPersistedFilters(viewKey);
   const meta = DASHBOARD_META[viewKey];
   if (!meta) return;
 
@@ -12366,6 +12444,7 @@ const debouncedFilterDashboardTable = debounce((viewKey, query) => {
   if (!moduleStates[viewKey]) moduleStates[viewKey] = {};
   moduleStates[viewKey].search = query;
   currentDashboardPage = 1;
+  savePersistedFilters(viewKey);
   applyDashboardFilters(viewKey);
 }, 250);
 
@@ -12376,6 +12455,7 @@ window.filterDashboardTable = function (viewKey, query) {
 window.triggerDashboardGlobalSearch = function (viewKey, query) {
   if (!moduleStates[viewKey]) moduleStates[viewKey] = {};
   moduleStates[viewKey].serverSearch = query;
+  savePersistedFilters(viewKey);
   loadDashboardView(viewKey);
 };
 
