@@ -1293,6 +1293,21 @@ async function getSelectOptions(moduleKey) {
       });
     }
     selectCache[moduleKey] = data;
+    if (moduleKey === 'employee') {
+      try {
+        const map = {};
+        data.forEach(e => {
+          if (e.employee_id) {
+            const empId = String(e.employee_id).toLowerCase().trim();
+            if (e.email) map[e.email.toLowerCase().trim()] = empId;
+            if (e.username) map[e.username.toLowerCase().trim()] = empId;
+          }
+        });
+        localStorage.setItem('crc_employee_map', JSON.stringify(map));
+      } catch (err) {
+        console.warn('Failed to update crc_employee_map:', err);
+      }
+    }
     delete inFlightSelectRequests[moduleKey];
     return data;
   }).catch(err => {
@@ -2085,8 +2100,39 @@ function resolveCurrentEmployeeId() {
     const userStr = localStorage.getItem('crc_user');
     if (!userStr) return 'guest';
     const userObj = JSON.parse(userStr);
-    const id = userObj.employee_id || userObj.employeeId || userObj.email || userObj.username || userObj.id || 'guest';
-    return String(id).toLowerCase().trim();
+
+    if (userObj.employee_id) return String(userObj.employee_id).toLowerCase().trim();
+    if (userObj.employeeId) return String(userObj.employeeId).toLowerCase().trim();
+
+    const email = (userObj.email || '').toLowerCase().trim();
+    const username = (userObj.username || '').toLowerCase().trim();
+
+    const mapStr = localStorage.getItem('crc_employee_map');
+    if (mapStr) {
+      const map = JSON.parse(mapStr);
+      if (email && map[email]) return map[email];
+      if (username && map[username]) return map[username];
+    }
+
+    if (selectCache['employee'] && Array.isArray(selectCache['employee'])) {
+      const found = selectCache['employee'].find(e =>
+        (email && e.email && e.email.toLowerCase().trim() === email) ||
+        (username && e.username && e.username.toLowerCase().trim() === username)
+      );
+      if (found && found.employee_id) {
+        const empId = String(found.employee_id).toLowerCase().trim();
+        try {
+          const map = mapStr ? JSON.parse(mapStr) : {};
+          if (email) map[email] = empId;
+          if (username) map[username] = empId;
+          localStorage.setItem('crc_employee_map', JSON.stringify(map));
+        } catch (e) {}
+        return empId;
+      }
+    }
+
+    if (email) return email;
+    if (username) return username;
   } catch (e) {}
   return 'guest';
 }
