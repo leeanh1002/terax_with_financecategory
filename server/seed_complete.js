@@ -272,18 +272,29 @@ const CREATOR = 'EMP-1001'; // Neo Duong
     console.log('\n=== SEEDING PAYMENTS ===');
     const PMT_TYPES   = ['Outgoing', 'Incoming'];
     const PMT_METHODS = ['Wire Transfer','Cash Payment','Card Payment','Cheque'];
+    // Fetch seeded request statuses
+    const reqStatusRes = await client.query('SELECT request_id, sr_status FROM request');
+    const reqStatusMap = {};
+    reqStatusRes.rows.forEach(r => {
+      reqStatusMap[r.request_id] = r.sr_status;
+    });
+
     let pmtCount = 0;
     for (let i = 0; i < 110; i++) {
       const rid = seededReqs[i % seededReqs.length];
       pmtCount++;
       const pid  = 'PAY-2026-' + String(pmtCount).padStart(3,'0');
       const amt  = Math.round(Math.random() * 100000000 + 1000000);
-      const pmt  = { payment_id:pid, payment_description:'Payment for '+rid+' item '+(i+1), value:amt, payment_status:'Pending', request:rid };
+      const parentSrStatus = reqStatusMap[rid] || 'Draft';
+      const pmtStatus = parentSrStatus === 'Closed' ? 'Paid'
+                      : parentSrStatus === 'Approved' ? pick(['Ready for payment', 'Paid'])
+                      : 'Draft';
+      const pmt  = { payment_id:pid, payment_description:'Payment for '+rid+' item '+(i+1), value:amt, payment_status:pmtStatus, request:rid };
       if (!validate(paymentSchema, pmt, pid)) continue;
       await client.query(`
         INSERT INTO payment (payment_id, request, payment_type, payment_description, value, currency, payment_method, payment_status, payment_request, created_by, created_date, log, my_company)
         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'[]','1')
-      `, [pid, rid, pick(PMT_TYPES), pmt.payment_description, amt, pick(CURRENCIES), pick(PMT_METHODS), 'Pending', null, CREATOR, randDate(45)]);
+      `, [pid, rid, pick(PMT_TYPES), pmt.payment_description, amt, pick(CURRENCIES), pick(PMT_METHODS), pmtStatus, null, CREATOR, randDate(45)]);
     }
     console.log('  Seeded ' + pmtCount + ' payments');
 
