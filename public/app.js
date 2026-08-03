@@ -7762,11 +7762,14 @@ async function loadChildTable(childKey, parentKey, parentPkVal, customData) {
           if (cmt.file || cmt.link) {
             attachmentsHtml += `<div style="margin-top:10px; display:flex; flex-direction:column; gap:6px;">`;
             if (cmt.file) {
-              if (String(cmt.file).startsWith('data:image')) {
-                attachmentsHtml += `<div style="border:1px solid var(--border); border-radius:6px; overflow:hidden; display:inline-block; max-width:100%; cursor:pointer;" onclick="const m=document.createElement('div');m.style.position='fixed';m.style.inset='0';m.style.background='rgba(0,0,0,0.8)';m.style.zIndex='9999';m.style.display='flex';m.style.alignItems='center';m.style.justifyContent='center';m.onclick=()=>m.remove();const i=document.createElement('img');i.src='${cmt.file}';i.style.maxWidth='90%';i.style.maxHeight='90%';i.style.borderRadius='8px';m.appendChild(i);document.body.appendChild(m);"><img src="${cmt.file}" style="width:100%; height:auto; display:block; max-height:200px; object-fit:contain;" title="Click to enlarge" /></div>`;
+              const fileStr = String(cmt.file);
+              const isImg = fileStr.startsWith('data:image') || /\.(png|jpe?g|gif|webp|bmp|svg)(\?.*)?$/i.test(fileStr);
+              if (isImg) {
+                attachmentsHtml += `<div style="border:1px solid var(--border); border-radius:6px; overflow:hidden; display:inline-block; max-width:100%; cursor:pointer;" onclick="const m=document.createElement('div');m.style.position='fixed';m.style.inset='0';m.style.background='rgba(0,0,0,0.8)';m.style.zIndex='9999';m.style.display='flex';m.style.alignItems='center';m.style.justifyContent='center';m.onclick=()=>m.remove();const i=document.createElement('img');i.src='${fileStr}';i.style.maxWidth='90%';i.style.maxHeight='90%';i.style.borderRadius='8px';m.appendChild(i);document.body.appendChild(m);"><img src="${fileStr}" style="width:100%; height:auto; display:block; max-height:200px; object-fit:contain;" title="Click to enlarge" /></div>`;
               } else {
-                const downloadFileName = (currentRecord?.sr_id || parentPkVal || parentKey) + '_attachment_' + (cmt.comment_id || '');
-                attachmentsHtml += `<a href="${cmt.file}" download="${downloadFileName}" style="display:inline-flex; align-items:center; gap:6px; padding:6px 12px; background:var(--bg-hover); border:1px solid var(--border); border-radius:6px; font-size:10px; color:var(--text); text-decoration:none;"><span class="material-symbols-rounded" style="font-size:13px;">attach_file</span> ${downloadFileName}</a>`;
+                const rawName = fileStr.split('/').pop().replace(/^upload_\d+_\d*_?/, '') || 'Attachment';
+                const downloadFileName = escapeHTML(rawName);
+                attachmentsHtml += `<a href="${fileStr}" target="_blank" download="${downloadFileName}" style="display:inline-flex; align-items:center; gap:6px; padding:6px 12px; background:var(--bg-hover); border:1px solid var(--border); border-radius:6px; font-size:11px; color:var(--text); text-decoration:none;"><span class="material-symbols-rounded" style="font-size:14px;">attach_file</span> ${downloadFileName}</a>`;
               }
             }
             if (cmt.link) {
@@ -8145,6 +8148,11 @@ window.submitInlineComment = async function (btn, parentKey, parentPkVal, childK
   const fileEl = commentBox.querySelector('#inline-comment-file-b64');
   const nameEl = commentBox.querySelector('#inline-file-name');
 
+  if (nameEl && nameEl.textContent.includes('Uploading')) {
+    showToast(typeof t === 'function' ? t('msg.file_uploading', 'File is still uploading, please wait a moment...') : 'File is still uploading, please wait a moment...', 'warning');
+    return;
+  }
+
   const text = textEl ? textEl.value : '';
   const link = linkEl ? linkEl.value : '';
   const file = fileEl ? fileEl.value : '';
@@ -8165,7 +8173,7 @@ window.submitInlineComment = async function (btn, parentKey, parentPkVal, childK
     comment: text,
     link: link,
     file: file,
-    tag: tags.join(',')
+  tag: tags.join(',')
   };
 
   try {
@@ -8187,55 +8195,162 @@ window.submitInlineComment = async function (btn, parentKey, parentPkVal, childK
   }
 };
 
+function renderGmailProgressHTML(fileName, fileSizeMB, pct, isUploaded = false, error = null) {
+  const isComplete = pct >= 100 || isUploaded;
+  const barColor = error ? '#ef4444' : (isComplete ? '#10b981' : '#f97316');
+  const pctText = error ? 'Failed' : (isComplete ? '100% (Completed)' : `${pct}%`);
+  const statusIcon = error ? 'error' : (isComplete ? 'check_circle' : 'upload');
+
+  return `
+    <div class="gmail-attachment-card" style="background:#F8FAFC; border:1px solid #E2E8F0; border-radius:8px; padding:8px 12px; margin-top:6px; display:flex; flex-direction:column; gap:6px; box-shadow:0 1px 2px rgba(0,0,0,0.03);">
+      <div style="display:flex; align-items:center; gap:8px;">
+        <span class="material-symbols-rounded" style="font-size:18px; color:${barColor};">${statusIcon}</span>
+        <div style="display:flex; flex-direction:column; flex:1; min-width:0;">
+          <span style="font-size:12px; font-weight:600; color:#1E293B; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHTML(fileName)}</span>
+          <span style="font-size:10px; color:#64748B;">${fileSizeMB ? fileSizeMB + ' MB' : ''}</span>
+        </div>
+        <span style="font-size:11px; font-weight:700; color:${barColor}; min-width:40px; text-align:right;">${pctText}</span>
+        <button onclick="window.removeInlineAttachment(this)" style="background:none; border:none; font-size:16px; color:#94A3B8; cursor:pointer; padding:0 4px; line-height:1;" title="Remove file">×</button>
+      </div>
+      <div style="height:5px; background:#E2E8F0; border-radius:3px; overflow:hidden; position:relative;">
+        <div style="height:100%; width:${pct}%; background:${barColor}; border-radius:3px; transition:width 0.2s ease-out;"></div>
+      </div>
+    </div>
+  `;
+}
+
+window.removeInlineAttachment = function (btn) {
+  const commentBox = btn.closest('.inline-comment-box');
+  if (!commentBox) return;
+  const input = commentBox.querySelector('#inline-comment-file');
+  const b64Input = commentBox.querySelector('#inline-comment-file-b64');
+  const progressContainer = commentBox.querySelector('#inline-file-progress');
+  const sendBtn = commentBox.querySelector('button[onclick*="submitInlineComment"]');
+
+  if (input) input.value = '';
+  if (b64Input) b64Input.value = '';
+  if (progressContainer) progressContainer.innerHTML = '';
+  if (sendBtn) sendBtn.disabled = false;
+};
+
 window.handleInlineFileChange = function (input) {
   const file = input.files[0];
   const commentBox = input.closest('.inline-comment-box');
   if (!commentBox) return;
-  const nameSpan = commentBox.querySelector('#inline-file-name');
+
+  let progressContainer = commentBox.querySelector('#inline-file-progress');
+  if (!progressContainer) {
+    progressContainer = document.createElement('div');
+    progressContainer.id = 'inline-file-progress';
+    const actionRow = commentBox.querySelector('button[onclick*="submitInlineComment"]').closest('div');
+    actionRow.parentNode.insertBefore(progressContainer, actionRow.nextSibling);
+  }
+
   const b64Input = commentBox.querySelector('#inline-comment-file-b64');
+  const sendBtn = commentBox.querySelector('button[onclick*="submitInlineComment"]');
+
   if (file) {
-    if (file.size > 5 * 1024 * 1024) {
-      showToast(typeof t === 'function' ? t('toast.file_too_large', 'File too large! Max size is 5MB.') : 'File too large! Max size is 5MB.', 'error');
+    if (file.size > 10 * 1024 * 1024) {
+      showToast(typeof t === 'function' ? t('toast.file_too_large', 'File too large! Max size is 10MB.') : 'File too large! Max size is 10MB.', 'error');
       input.value = '';
-      if (nameSpan) nameSpan.textContent = '';
+      if (progressContainer) progressContainer.innerHTML = '';
       if (b64Input) b64Input.value = '';
       return;
     }
-    if (nameSpan) nameSpan.textContent = file.name;
-    const isImage = file.type.startsWith('image/');
-    const reader = new FileReader();
-    reader.onload = function (e) {
-      if (isImage) {
-        const img = new Image();
-        img.onload = function () {
-          const MAX_SIZE = 800;
-          let width = img.width;
-          let height = img.height;
-          if (width > height && width > MAX_SIZE) {
-            height *= MAX_SIZE / width;
-            width = MAX_SIZE;
-          } else if (height > MAX_SIZE) {
-            width *= MAX_SIZE / height;
-            height = MAX_SIZE;
-          }
-          const canvas = document.createElement('canvas');
-          canvas.width = Math.round(width);
-          canvas.height = Math.round(height);
-          const ctx = canvas.getContext('2d');
-          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-          if (b64Input) b64Input.value = canvas.toDataURL('image/jpeg', 0.8);
-        };
-        img.src = e.target.result;
-      } else {
+
+    const fileSizeMB = (file.size / 1024 / 1024).toFixed(2);
+    progressContainer.innerHTML = renderGmailProgressHTML(file.name, fileSizeMB, 0);
+    if (sendBtn) sendBtn.disabled = true;
+
+    if (file.size > 200 * 1024) {
+      uploadBinaryFile(file, pct => {
+        if (progressContainer) progressContainer.innerHTML = renderGmailProgressHTML(file.name, fileSizeMB, pct);
+      })
+        .then(url => {
+          if (b64Input) b64Input.value = url;
+          if (progressContainer) progressContainer.innerHTML = renderGmailProgressHTML(file.name, fileSizeMB, 100, true);
+          if (sendBtn) sendBtn.disabled = false;
+        })
+        .catch(err => {
+          console.error('Inline chunked upload failed:', err);
+          showToast('File upload failed: ' + err.message, 'error');
+          if (progressContainer) progressContainer.innerHTML = renderGmailProgressHTML(file.name, fileSizeMB, 0, false, err.message);
+          if (sendBtn) sendBtn.disabled = false;
+        });
+    } else {
+      const reader = new FileReader();
+      reader.onload = function (e) {
         if (b64Input) b64Input.value = e.target.result;
-      }
-    };
-    reader.readAsDataURL(file);
+        if (progressContainer) progressContainer.innerHTML = renderGmailProgressHTML(file.name, fileSizeMB, 100, true);
+        if (sendBtn) sendBtn.disabled = false;
+      };
+      reader.readAsDataURL(file);
+    }
   } else {
-    if (nameSpan) nameSpan.textContent = '';
+    if (progressContainer) progressContainer.innerHTML = '';
     if (b64Input) b64Input.value = '';
   }
 };
+
+async function uploadBinaryFile(file, onProgress) {
+  const token = localStorage.getItem('crc_token');
+  const headers = {};
+  if (token) headers['Authorization'] = `Bearer ${token}`;
+
+  const CHUNK_SIZE = 750 * 1024; // 750 KB per chunk (guaranteed 100% under 1MB limit!)
+  const totalChunks = Math.ceil(file.size / CHUNK_SIZE);
+  const uploadId = Date.now() + '_' + Math.floor(Math.random() * 10000);
+  let finalUrl = null;
+
+  for (let i = 0; i < totalChunks; i++) {
+    const start = i * CHUNK_SIZE;
+    const end = Math.min(file.size, start + CHUNK_SIZE);
+    const chunk = file.slice(start, end);
+
+    if (typeof onProgress === 'function') {
+      const pct = Math.round(((i + 1) / totalChunks) * 100);
+      onProgress(pct);
+    }
+
+    const res = await fetch(`/api/upload-chunk?name=${encodeURIComponent(file.name)}&uploadId=${uploadId}&chunkIndex=${i}&totalChunks=${totalChunks}`, {
+      method: 'POST',
+      headers: {
+        ...headers,
+        'Content-Type': 'application/octet-stream'
+      },
+      body: chunk
+    });
+
+    const json = await res.json();
+    if (!res.ok || !json.success) {
+      throw new Error(json.error || `Chunk ${i + 1}/${totalChunks} upload failed`);
+    }
+    if (json.url) finalUrl = json.url;
+  }
+
+  return finalUrl;
+}
+
+function processInlineNonImage(file, dataUrl, b64Input, nameSpan) {
+  if (file && file.size > 200 * 1024) {
+    if (nameSpan) nameSpan.textContent = file.name + ' (Uploading 0%)...';
+    uploadBinaryFile(file, pct => {
+      if (nameSpan) nameSpan.textContent = `${file.name} (Uploading ${pct}%)...`;
+    })
+      .then(url => {
+        if (b64Input) b64Input.value = url;
+        if (nameSpan) nameSpan.textContent = file.name + ' (Uploaded)';
+      })
+      .catch(err => {
+        console.error('Inline chunked binary upload failed:', err);
+        if (b64Input) b64Input.value = dataUrl;
+        if (nameSpan) nameSpan.textContent = file.name;
+      });
+  } else {
+    if (b64Input) b64Input.value = dataUrl;
+    if (nameSpan) nameSpan.textContent = file.name;
+  }
+}
 
 window.replyToComment = function (btn, authorEmail, commentId, pKey, pPkVal) {
   const wrapper = btn.closest('.comments-wrapper');
@@ -9055,7 +9170,7 @@ async function renderFieldHTML(moduleKey, field, record) {
       <div class="file-upload-container" onclick="document.getElementById('f-${field.key}').click()">
         <span class="material-symbols-rounded file-upload-icon">upload_file</span>
         <div class="file-upload-text">${displayVal}</div>
-        <div class="file-upload-hint">Max file size: 20MB (PDF, DOC, DOCX, XLS, XLSX, PNG, JPG)</div>
+        <div class="file-upload-hint">Max file size: 10MB (PDF, DOC, DOCX, XLS, XLSX, PNG, JPG)</div>
         <input type="file" id="f-${field.key}" name="${field.key}" ${acceptStr} onchange="handleFileChange(this, '${field.key}')" style="display: none;" />
       </div>
     `;
@@ -9436,72 +9551,109 @@ function collectFormData(moduleKey) {
   return data;
 }
 
+function processNonImageFile(file, dataUrl, hiddenEl, previewEl, textEl, fieldKey) {
+  if (previewEl) previewEl.style.display = 'none';
+
+  if (file && file.size > 10 * 1024 * 1024) {
+    showToast(typeof t === 'function' ? t('toast.file_too_large', 'File too large! Max size is 10MB.') : 'File too large! Max size is 10MB.', 'error');
+    if (hiddenEl) hiddenEl.value = '';
+    if (textEl) textEl.textContent = 'Choose File or Drag & Drop here';
+    return;
+  }
+
+  const fileSizeMB = (file.size / 1024 / 1024).toFixed(2);
+
+  if (file && file.size > 200 * 1024) {
+    if (textEl) textEl.innerHTML = renderGmailProgressHTML(file.name, fileSizeMB, 0);
+    uploadBinaryFile(file, pct => {
+      if (textEl) textEl.innerHTML = renderGmailProgressHTML(file.name, fileSizeMB, pct);
+    })
+      .then(url => {
+        if (hiddenEl) hiddenEl.value = url;
+        if (textEl) textEl.innerHTML = renderGmailProgressHTML(file.name, fileSizeMB, 100, true);
+        const formEl = document.getElementById(`f-${fieldKey}`);
+        if (formEl) formEl.dispatchEvent(new Event('change'));
+      })
+      .catch(err => {
+        console.error('Binary chunked upload failed:', err);
+        showToast('File upload failed: ' + err.message, 'error');
+        if (textEl) textEl.innerHTML = renderGmailProgressHTML(file.name, fileSizeMB, 0, false, err.message);
+      });
+  } else {
+    if (hiddenEl) hiddenEl.value = dataUrl;
+    if (textEl) textEl.innerHTML = renderGmailProgressHTML(file.name, fileSizeMB, 100, true);
+    const formEl = document.getElementById(`f-${fieldKey}`);
+    if (formEl) formEl.dispatchEvent(new Event('change'));
+  }
+}
+
 function handleFileChange(inputProxy, fieldKey) {
   const file = inputProxy.files[0];
   if (!file) return;
 
-  const isImage = file.type.startsWith('image/');
-  const reader = new FileReader();
+  const hiddenEl = document.getElementById(`f-${fieldKey}-base64`);
+  const previewEl = document.getElementById(`preview-${fieldKey}`);
+  const container = inputProxy.closest('.file-upload-container');
+  const textEl = container ? container.querySelector('.file-upload-text') : null;
 
-  reader.onload = function (e) {
-    const hiddenEl = document.getElementById(`f-${fieldKey}-base64`);
-    const previewEl = document.getElementById(`preview-${fieldKey}`);
+  if (file.size > 10 * 1024 * 1024) {
+    showToast(typeof t === 'function' ? t('toast.file_too_large', 'File too large! Max size is 10MB.') : 'File too large! Max size is 10MB.', 'error');
+    inputProxy.value = '';
+    if (hiddenEl) hiddenEl.value = '';
+    if (textEl) textEl.textContent = 'Choose File or Drag & Drop here';
+    return;
+  }
 
-    if (isImage) {
-      const img = new Image();
-      img.onload = function () {
-        const MAX_SIZE = 300;
-        let width = img.width;
-        let height = img.height;
+  if (file.size > 200 * 1024) {
+    processNonImageFile(file, null, hiddenEl, previewEl, textEl, fieldKey);
+  } else {
+    const isImage = file.type.startsWith('image/');
+    const reader = new FileReader();
 
-        if (width > height && width > MAX_SIZE) {
-          height *= MAX_SIZE / width;
-          width = MAX_SIZE;
-        } else if (height > MAX_SIZE) {
-          width *= MAX_SIZE / height;
-          height = MAX_SIZE;
-        }
+    reader.onload = function (e) {
+      if (isImage) {
+        const img = new Image();
+        img.onload = function () {
+          const MAX_SIZE = 800;
+          let width = img.width;
+          let height = img.height;
 
-        const canvas = document.createElement('canvas');
-        canvas.width = Math.round(width);
-        canvas.height = Math.round(height);
-        const ctx = canvas.getContext('2d');
-        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          if (width > height && width > MAX_SIZE) {
+            height *= MAX_SIZE / width;
+            width = MAX_SIZE;
+          } else if (height > MAX_SIZE) {
+            width *= MAX_SIZE / height;
+            width = MAX_SIZE;
+          }
 
-        // Compress to JPEG for high performance, 75% quality
-        const compressedBase64 = canvas.toDataURL('image/jpeg', 0.75);
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.round(width);
+          canvas.height = Math.round(height);
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
 
-        if (hiddenEl) hiddenEl.value = compressedBase64;
-        if (previewEl) {
-          previewEl.src = compressedBase64;
-          previewEl.style.display = 'block';
-        }
+          const compressedBase64 = canvas.toDataURL('image/jpeg', 0.70);
 
-        // Trigger validation check manually
-        const formEl = document.getElementById(`f-${fieldKey}`);
-        if (formEl) formEl.dispatchEvent(new Event('change'));
-      };
-      img.src = e.target.result;
-    } else {
-      const base64Str = e.target.result;
-      if (hiddenEl) hiddenEl.value = base64Str;
-      if (previewEl) {
-        previewEl.style.display = 'none';
+          if (hiddenEl) hiddenEl.value = compressedBase64;
+          if (previewEl) {
+            previewEl.src = compressedBase64;
+            previewEl.style.display = 'block';
+          }
+          if (textEl) textEl.textContent = `Attached: ${file.name} (${(file.size / 1024 / 1024).toFixed(2)} MB)`;
+
+          const formEl = document.getElementById(`f-${fieldKey}`);
+          if (formEl) formEl.dispatchEvent(new Event('change'));
+        };
+        img.onerror = function () {
+          processNonImageFile(file, e.target.result, hiddenEl, previewEl, textEl, fieldKey);
+        };
+        img.src = e.target.result;
+      } else {
+        processNonImageFile(file, e.target.result, hiddenEl, previewEl, textEl, fieldKey);
       }
-
-      // Trigger validation check manually
-      const formEl = document.getElementById(`f-${fieldKey}`);
-      if (formEl) formEl.dispatchEvent(new Event('change'));
-    }
-
-    // Update container text label
-    const container = inputProxy.closest('.file-upload-container');
-    if (container) {
-      const textEl = container.querySelector('.file-upload-text');
-      if (textEl) textEl.textContent = `Attached: ${file.name} (${(file.size / 1024 / 1024).toFixed(2)} MB)`;
-    }
-  };
-  reader.readAsDataURL(file);
+    };
+    reader.readAsDataURL(file);
+  }
 }
 
 function getWriteEndpoint(mod) {
@@ -13212,9 +13364,9 @@ window.submitRequestForm = async function (status, moduleKey, pkVal) {
   if (statusInput) {
     statusInput.value = status;
   }
-  const requestSubmitData = status === 'Submitted'
+  const requestSubmitData = ['Submitted', 'Pending Approval', 'Submit'].includes(status)
     ? {
-      sr_status: 'Submitted',
+      sr_status: 'Pending Approval',
       tier_1_status: 'Pending Approval'
     }
     : { sr_status: status };

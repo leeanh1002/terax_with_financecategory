@@ -1,5 +1,6 @@
 require('dotenv').config();
 const express = require('express');
+const fs = require('fs');
 const cors = require('cors');
 const path = require('path');
 const rateLimit = require('express-rate-limit');
@@ -54,8 +55,8 @@ const authLimiter = rateLimit({
 
 // Middleware
 app.use(cors());
-app.use(express.json({ limit: '10mb' }));
-app.use(express.urlencoded({ extended: true, limit: '10mb' }));
+app.use(express.json({ limit: '50mb' }));
+app.use(express.urlencoded({ extended: true, limit: '50mb' }));
 
 const jwt = require('jsonwebtoken');
 const JWT_SECRET = process.env.JWT_SECRET;
@@ -79,6 +80,124 @@ app.use(express.static(path.join(__dirname, '../public'), {
 app.use('/api/auth/login', authLimiter);
 
 app.use('/api/auth', require('./routes/auth'));
+
+// Pre-upload endpoint for large attachments to avoid Base64 payload limits
+app.post('/api/upload-file', (req, res) => {
+  try {
+    const { name, base64 } = req.body || {};
+    if (!base64 || !name) {
+      return res.status(400).json({ error: 'Missing file data or name' });
+    }
+    const matches = base64.match(/^data:([^;]+);base64,(.+)$/);
+    let buffer, ext;
+    if (matches) {
+      buffer = Buffer.from(matches[2], 'base64');
+      const mime = matches[1];
+      const mimeToExt = {
+        'application/pdf': 'pdf',
+        'application/msword': 'doc',
+        'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
+        'application/vnd.ms-excel': 'xls',
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx',
+        'text/plain': 'txt',
+        'application/zip': 'zip',
+        'application/x-zip-compressed': 'zip',
+        'image/png': 'png',
+        'image/jpeg': 'jpg'
+      };
+      ext = mimeToExt[mime] || path.extname(name).replace('.', '') || 'bin';
+    } else {
+      buffer = Buffer.from(base64, 'base64');
+      ext = path.extname(name).replace('.', '') || 'bin';
+    }
+
+    const cleanName = path.basename(name, path.extname(name)).replace(/[^a-zA-Z0-9_-]/g, '_');
+    const filename = `upload_${Date.now()}_${cleanName}.${ext}`;
+    const UPLOADS_DIR = path.join(__dirname, '../public/uploads');
+    if (!fs.existsSync(UPLOADS_DIR)) {
+      fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+    }
+    fs.writeFileSync(path.join(UPLOADS_DIR, filename), buffer);
+    const fileUrl = `/uploads/${filename}`;
+    console.log(`[UploadFile] Pre-uploaded file '${name}' -> ${fileUrl} (${buffer.length} bytes)`);
+    res.json({ success: true, url: fileUrl });
+  } catch (err) {
+    console.error('[UploadFile] Error:', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Stream raw file binary upload: POST /api/upload-binary?name=test.pdf
+app.post('/api/upload-binary', (req, res) => {
+  try {
+    const rawName = req.query.name || 'file.bin';
+    const cleanName = path.basename(rawName, path.extname(rawName)).replace(/[^a-zA-Z0-9_-]/g, '_');
+    const ext = path.extname(rawName).replace('.', '') || 'bin';
+    const filename = `upload_${Date.now()}_${cleanName}.${ext}`;
+    const UPLOADS_DIR = path.join(__dirname, '../public/uploads');
+    if (!fs.existsSync(UPLOADS_DIR)) {
+      fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+    }
+    const filePath = path.join(UPLOADS_DIR, filename);
+    const writeStream = fs.createWriteStream(filePath);
+
+    req.pipe(writeStream);
+
+    writeStream.on('finish', () => {
+      const fileUrl = `/uploads/${filename}`;
+      console.log(`[UploadBinary] Streamed binary file '${rawName}' -> ${fileUrl}`);
+      res.json({ success: true, url: fileUrl });
+    });
+
+    writeStream.on('error', (err) => {
+      console.error('[UploadBinary] Error writing file:', err);
+      res.status(500).json({ error: err.message });
+    });
+  } catch (err) {
+    console.error('[UploadBinary] Error:', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Chunked file upload endpoint to bypass 1MB proxy body limits
+app.post('/api/upload-chunk', (req, res) => {
+  try {
+    const rawName = req.query.name || 'file.bin';
+    const uploadId = req.query.uploadId || Date.now();
+    const chunkIndex = parseInt(req.query.chunkIndex || '0', 10);
+    const totalChunks = parseInt(req.query.totalChunks || '1', 10);
+
+    const cleanName = path.basename(rawName, path.extname(rawName)).replace(/[^a-zA-Z0-9_-]/g, '_');
+    const ext = path.extname(rawName).replace('.', '') || 'bin';
+    const filename = `upload_${uploadId}_${cleanName}.${ext}`;
+    const UPLOADS_DIR = path.join(__dirname, '../public/uploads');
+    if (!fs.existsSync(UPLOADS_DIR)) {
+      fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+    }
+    const filePath = path.join(UPLOADS_DIR, filename);
+
+    const writeStream = fs.createWriteStream(filePath, { flags: 'a' });
+    req.pipe(writeStream);
+
+    writeStream.on('finish', () => {
+      if (chunkIndex === totalChunks - 1) {
+        const fileUrl = `/uploads/${filename}`;
+        console.log(`[UploadChunk] Completed chunked upload '${rawName}' -> ${fileUrl} (${totalChunks} chunks)`);
+        res.json({ success: true, url: fileUrl });
+      } else {
+        res.json({ success: true, chunkIndex });
+      }
+    });
+
+    writeStream.on('error', (err) => {
+      console.error('[UploadChunk] Error writing chunk:', err);
+      res.status(500).json({ error: err.message });
+    });
+  } catch (err) {
+    console.error('[UploadChunk] Error:', err);
+    res.status(500).json({ error: err.message });
+  }
+});
 
 // SSE Endpoint (Must be after auth if we want it protected, or before if public. Let's make it protected)
 // Wait, actually let's keep it protected by placing it after authenticate middleware, OR before if we pass token in URL.
