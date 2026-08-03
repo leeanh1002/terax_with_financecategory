@@ -185,6 +185,7 @@ const MODULES = {
     ],
     displayName: (r) => r.full_name || r.email || 'Employee',
     labelTemplate: '{{full_name}}',
+    children: ['request', 'asset', 'service', 'expense', 'payment']
   },
 
   employee_active: {
@@ -228,6 +229,7 @@ const MODULES = {
     ],
     displayName: (r) => r.full_name || r.email || 'Employee',
     labelTemplate: '{{full_name}}',
+    children: ['request', 'asset', 'service', 'expense', 'payment']
   },
 
   company: {
@@ -428,13 +430,18 @@ const MODULES = {
     children: ['comment', 'expense', 'payment', 'invoice', 'mtr', 'service', 'asset', 'logs'],
     columns: [
       { key: 'request_id', label: 'ID', hidden: true },
+      { key: 'description', label: 'Description' },
       { key: 'request_type', label: 'Process Type', labelKey: 'col.process_type', optionsFrom: 'policy', optionValue: 'policy_id', optionLabel: 'policy_name' },
       { key: 'requester', label: 'Requester', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name' },
-      { key: 'description', label: 'Description' },
-      { key: 'policy_lead', label: 'Policy Lead', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name' },
-      { key: 'sr_owner', label: 'SR Owner', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name' },
+      { key: 'sr_creater', label: 'SR Creater', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name' },
       { key: 'sr_status', label: 'SR Status', labelKey: 'col.sr_status', badge: true },
-      { key: 'sr_submitted_date', label: 'SR Submitted Date', labelKey: 'col.sr_submitted_date' },
+      { key: 'sr_submitted_date', label: 'Submit Date', labelKey: 'col.sr_submitted_date' },
+      { key: 'tier_1_approval', label: 'Tier 1', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name' },
+      { key: 'tier_2_approval', label: 'Tier 2', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name' },
+      { key: 'tier_3_approval', label: 'Tier 3', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name' },
+      { key: 'sr_owner', label: 'SR Owner', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name' },
+      { key: 'policy_lead', label: 'Policy Lead', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name' },
+      { key: 'current_owner', label: 'Current Owner', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name' },
       { key: 'process_status', label: 'Process Status', badge: true },
     ],
     fields: [
@@ -460,6 +467,7 @@ const MODULES = {
       { key: 'elements', label: 'ELEMENTS', type: 'multiselect', options: ['Expense', 'Payment', 'Invoice', 'MTR', 'Service', 'Asset', 'Contract'], createHidden: true, editReadonly: true, full: true },
       { key: 'comment', label: 'COMMENT', type: 'textarea', full: true },
       { key: 'file', label: 'FILE', type: 'file', full: true },
+      { key: 'current_owner', label: 'CURRENT OWNER', type: 'select', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name', full: true },
     ],
     detailFields: [
       { section: 'request information' },
@@ -487,6 +495,7 @@ const MODULES = {
       { section: 'process information' },
       { key: 'policy_lead', label: 'Policy Lead' },
       { key: 'sr_owner', label: 'SR Owner' },
+      { key: 'current_owner', label: 'Current Owner' },
       { key: 'process_start_date', label: 'Process Start Date' },
       { key: 'process_end_date', label: 'Process End Date' },
     ],
@@ -1205,18 +1214,7 @@ MODULES.my_approval = {
   subtitle: 'Approve pending requests',
   endpoint: '/my-views/my-approval',
   writeTable: 'request',
-  icon: 'person',
-  columns: [
-    { key: 'request_id', label: 'ID', hidden: true },
-    { key: 'request_type', label: 'Process Type', labelKey: 'col.process_type', optionsFrom: 'policy', optionValue: 'policy_id', optionLabel: 'policy_name' },
-    { key: 'requester', label: 'Requester', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name' },
-    { key: 'description', label: 'Description' },
-    { key: 'policy_lead', label: 'Policy Lead', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name' },
-    { key: 'sr_owner', label: 'SR Owner', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name' },
-    { key: 'sr_status', label: 'SR Status', labelKey: 'col.sr_status', badge: true },
-    { key: 'sr_submitted_date', label: 'Submit Date', labelKey: 'col.submit_date' },
-    { key: 'process_status', label: 'Process Status', badge: true },
-  ]
+  icon: 'person'
 };
 
 MODULES.my_task = {
@@ -1225,18 +1223,7 @@ MODULES.my_task = {
   subtitle: 'Process assigned requests',
   endpoint: '/my-views/my-task',
   writeTable: 'request',
-  icon: 'task_alt',
-  columns: [
-    { key: 'request_id', label: 'ID', hidden: true },
-    { key: 'request_type', label: 'Process Type', labelKey: 'col.process_type', optionsFrom: 'policy', optionValue: 'policy_id', optionLabel: 'policy_name' },
-    { key: 'requester', label: 'Requester', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name' },
-    { key: 'description', label: 'Description' },
-    { key: 'policy_lead', label: 'Policy Lead', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name' },
-    { key: 'sr_owner', label: 'SR Owner', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name' },
-    { key: 'sr_status', label: 'SR Status', labelKey: 'col.sr_status', badge: true },
-    { key: 'sr_submitted_date', label: 'Submit Date', labelKey: 'col.submit_date' },
-    { key: 'process_status', label: 'Process Status', badge: true },
-  ]
+  icon: 'task_alt'
 };
 
 MODULES.my_team = {
@@ -1245,16 +1232,5 @@ MODULES.my_team = {
   subtitle: 'Track team requests',
   endpoint: '/my-views/my-team',
   writeTable: 'request',
-  icon: 'group',
-  columns: [
-    { key: 'request_id', label: 'ID', hidden: true },
-    { key: 'request_type', label: 'Process Type', labelKey: 'col.process_type', optionsFrom: 'policy', optionValue: 'policy_id', optionLabel: 'policy_name' },
-    { key: 'requester', label: 'Requester', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name' },
-    { key: 'description', label: 'Description' },
-    { key: 'policy_lead', label: 'Policy Lead', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name' },
-    { key: 'sr_owner', label: 'SR Owner', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name' },
-    { key: 'sr_status', label: 'SR Status', labelKey: 'col.sr_status', badge: true },
-    { key: 'sr_created_date', label: 'Created Date', labelKey: 'col.sr_created_date' },
-    { key: 'process_status', label: 'Process Status', badge: true },
-  ]
+  icon: 'group'
 };
