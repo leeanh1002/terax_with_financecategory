@@ -193,8 +193,8 @@ const CREATOR = 'EMP-1001'; // Neo Duong
     ];
 
     const seededReqs = [];
-    for (let i = 0; i < requestDefs.length; i++) {
-      const [title, policyId] = requestDefs[i];
+    for (let i = 0; i < 110; i++) {
+      const [title, policyId] = requestDefs[i % requestDefs.length];
       const rid        = 'SR-2026-' + String(i+1).padStart(3,'0');
       const srStatus   = pick(STATUS_SR);
       const pStatus    = srStatus === 'Draft' ? 'Not started yet'
@@ -253,20 +253,18 @@ const CREATOR = 'EMP-1001'; // Neo Duong
     const CURRENCIES = ['VND','USD','EUR'];
     const COST_TYPES = ['CAPEX','OPEX'];
     let expCount = 0;
-    for (const rid of seededReqs.slice(0, 15)) {
-      const n = Math.floor(Math.random() * 3) + 1;
-      for (let j = 0; j < n; j++) {
-        expCount++;
-        const eid  = 'EXP-2026-' + String(expCount).padStart(3,'0');
-        const etype = pick(EXP_TYPES);
-        const val  = Math.round(Math.random() * 50000000 + 500000);
-        const exp  = { expense_id:eid, expense:etype+' - '+eid, description:etype+' expense for '+rid, value_before_vat:val, request:rid };
-        if (!validate(expenseSchema, exp, eid)) continue;
-        await client.query(`
-          INSERT INTO expense (expense_id, request, expense, description, employee, value_before_vat, currency, expense_type, cost_type, created_by, created_date, log, my_company)
-          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'[]','1')
-        `, [eid, rid, exp.expense, exp.description, pick(empIds), val, pick(CURRENCIES), etype, pick(COST_TYPES), CREATOR, randDate(60)]);
-      }
+    for (let i = 0; i < 110; i++) {
+      const rid = seededReqs[i % seededReqs.length];
+      expCount++;
+      const eid  = 'EXP-2026-' + String(expCount).padStart(3,'0');
+      const etype = pick(EXP_TYPES);
+      const val  = Math.round(Math.random() * 50000000 + 500000);
+      const exp  = { expense_id:eid, expense:etype+' - '+eid, description:etype+' expense for '+rid, value_before_vat:val, request:rid };
+      if (!validate(expenseSchema, exp, eid)) continue;
+      await client.query(`
+        INSERT INTO expense (expense_id, request, expense, description, employee, value_before_vat, currency, expense_type, cost_type, created_by, created_date, log, my_company)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'[]','1')
+      `, [eid, rid, exp.expense, exp.description, pick(empIds), val, pick(CURRENCIES), etype, pick(COST_TYPES), CREATOR, randDate(60)]);
     }
     console.log('  Seeded ' + expCount + ' expenses');
 
@@ -275,19 +273,17 @@ const CREATOR = 'EMP-1001'; // Neo Duong
     const PMT_TYPES   = ['Outgoing', 'Incoming'];
     const PMT_METHODS = ['Wire Transfer','Cash Payment','Card Payment','Cheque'];
     let pmtCount = 0;
-    for (const rid of seededReqs.slice(0, 12)) {
-      const n = Math.floor(Math.random() * 2) + 1;
-      for (let j = 0; j < n; j++) {
-        pmtCount++;
-        const pid  = 'PAY-2026-' + String(pmtCount).padStart(3,'0');
-        const amt  = Math.round(Math.random() * 100000000 + 1000000);
-        const pmt  = { payment_id:pid, payment_description:'Payment for '+rid+' item '+(j+1), value:amt, payment_status:'Pending', request:rid };
-        if (!validate(paymentSchema, pmt, pid)) continue;
-        await client.query(`
-          INSERT INTO payment (payment_id, request, payment_type, payment_description, value, currency, payment_method, payment_status, payment_request, created_by, created_date, log, my_company)
-          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'[]','1')
-        `, [pid, rid, pick(PMT_TYPES), pmt.payment_description, amt, pick(CURRENCIES), pick(PMT_METHODS), 'Pending', null, CREATOR, randDate(45)]);
-      }
+    for (let i = 0; i < 110; i++) {
+      const rid = seededReqs[i % seededReqs.length];
+      pmtCount++;
+      const pid  = 'PAY-2026-' + String(pmtCount).padStart(3,'0');
+      const amt  = Math.round(Math.random() * 100000000 + 1000000);
+      const pmt  = { payment_id:pid, payment_description:'Payment for '+rid+' item '+(i+1), value:amt, payment_status:'Pending', request:rid };
+      if (!validate(paymentSchema, pmt, pid)) continue;
+      await client.query(`
+        INSERT INTO payment (payment_id, request, payment_type, payment_description, value, currency, payment_method, payment_status, payment_request, created_by, created_date, log, my_company)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'[]','1')
+      `, [pid, rid, pick(PMT_TYPES), pmt.payment_description, amt, pick(CURRENCIES), pick(PMT_METHODS), 'Pending', null, CREATOR, randDate(45)]);
     }
     console.log('  Seeded ' + pmtCount + ' payments');
 
@@ -297,16 +293,19 @@ const CREATOR = 'EMP-1001'; // Neo Duong
     const svcNames  = ['Office AC Maintenance','Network Infrastructure Setup','Data Migration Consulting',
       'Security Camera Installation','Elevator Maintenance','Website Development',
       'Graphic Design Services','Translation Services','Audit Consulting','Cleaning Service Contract'];
-    for (let i = 0; i < svcNames.length; i++) {
-      const sid = 'SVC-2026-' + String(i+1).padStart(3,'0');
-      const svc = { service_id:sid, service_name:svcNames[i], status:pick(['Pending','In Progress','Completed','Draft']), request:seededReqs[i % seededReqs.length] };
+    let svcCount = 0;
+    for (let i = 0; i < 110; i++) {
+      svcCount++;
+      const sid = 'SVC-2026-' + String(svcCount).padStart(3,'0');
+      const baseName = svcNames[i % svcNames.length];
+      const svc = { service_id:sid, service_name:baseName, status:pick(['Pending','In Progress','Completed','Draft']), request:seededReqs[i % seededReqs.length] };
       if (!validate(serviceSchema, svc, sid)) continue;
       await client.query(`
         INSERT INTO service (service_id, request, service_type, service_name, status, created_by, created_date, log, my_company)
         VALUES ($1,$2,$3,$4,$5,$6,$7,'[]','1')
-      `, [sid, svc.request, pick(SVC_TYPES), svcNames[i], svc.status, CREATOR, randDate(60)]);
+      `, [sid, svc.request, pick(SVC_TYPES), svc.service_name, svc.status, CREATOR, randDate(60)]);
     }
-    console.log('  Seeded ' + svcNames.length + ' services');
+    console.log('  Seeded ' + svcCount + ' services');
 
     // ── 7. Seed Assets ────────────────────────────────────────────────────────
     console.log('\n=== SEEDING ASSETS ===');
@@ -315,17 +314,20 @@ const CREATOR = 'EMP-1001'; // Neo Duong
       'Standing Desk Adjustable','iPad Pro 12.9 inch','Cisco Router X500',
       'Canon A3 Printer','UPS Battery Backup 3KVA','NAS Storage 24TB',
       'Conference Projector 4K','Wireless Keyboard Mouse Set','IP Camera System 8ch'];
-    for (let i = 0; i < astNames.length; i++) {
-      const aid = 'AST-2026-' + String(i+1).padStart(3,'0');
-      const ast = { office_asset_id:aid, asset_name:astNames[i], status:pick(['Pending','In Progress','Completed','Draft','Approved']), request:seededReqs[i % seededReqs.length] };
+    let astCount = 0;
+    for (let i = 0; i < 110; i++) {
+      astCount++;
+      const aid = 'AST-2026-' + String(astCount).padStart(3,'0');
+      const baseName = astNames[i % astNames.length];
+      const ast = { office_asset_id:aid, asset_name:baseName, status:pick(['Pending','In Progress','Completed','Draft','Approved']), request:seededReqs[i % seededReqs.length] };
       if (!validate(assetSchema, ast, aid)) continue;
       await client.query(`
         INSERT INTO asset (office_asset_id, asset_name, request, type, qty, status, purchase_cost, currency, created_by, created_date, log)
         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'[]')
-      `, [aid, astNames[i], ast.request, pick(AST_TYPES), Math.floor(Math.random()*5)+1,
+      `, [aid, ast.asset_name, ast.request, pick(AST_TYPES), Math.floor(Math.random()*5)+1,
           ast.status, Math.round(Math.random()*80000000+2000000), pick(CURRENCIES), CREATOR, randDate(60)]);
     }
-    console.log('  Seeded ' + astNames.length + ' assets');
+    console.log('  Seeded ' + astCount + ' assets');
 
     // ── 8. Seed Tickets ───────────────────────────────────────────────────────
     console.log('\n=== SEEDING TICKETS ===');
@@ -337,9 +339,11 @@ const CREATOR = 'EMP-1001'; // Neo Duong
       ['Email not syncing on mobile',              'Medium', 'Outlook not syncing since OS update.'],
       ['Printer offline - Admin floor 3',          'High',   'Main printer floor 3 not responding. 20+ jobs queued.'],
     ];
-    for (let i = 0; i < tktDefs.length; i++) {
-      const [desc, pri, fullDesc] = tktDefs[i];
-      const tid = 'TKT-2026-' + String(i+1).padStart(3,'0');
+    let tktCount = 0;
+    for (let i = 0; i < 110; i++) {
+      const [desc, pri, fullDesc] = tktDefs[i % tktDefs.length];
+      tktCount++;
+      const tid = 'TKT-2026-' + String(tktCount).padStart(3,'0');
       const tkt = { ticket_id:tid, ticket_type:pick(TKT_TYPES), sr_status:pick(['Draft','Pending','In Progress','Completed']) };
       if (!validate(ticketSchema, tkt, tid)) continue;
       await client.query(`
@@ -348,7 +352,7 @@ const CREATOR = 'EMP-1001'; // Neo Duong
         ON CONFLICT (ticket_id) DO NOTHING
       `, [tid, tkt.ticket_type, pick(empIds), pick(empIds), fullDesc, tkt.sr_status, 'Not started yet', '1', CREATOR, randDate(30)]);
     }
-    console.log('  Seeded ' + tktDefs.length + ' tickets');
+    console.log('  Seeded ' + tktCount + ' tickets');
 
     // ── 9. Seed Comments ──────────────────────────────────────────────────────
     console.log('\n=== SEEDING COMMENTS ===');
@@ -363,18 +367,16 @@ const CREATOR = 'EMP-1001'; // Neo Duong
       'Invoice received and verified. Ready for payment.',
     ];
     let cmtCount = 0;
-    for (const rid of seededReqs.slice(0, 10)) {
-      const n = Math.floor(Math.random() * 2) + 1;
-      for (let j = 0; j < n; j++) {
-        cmtCount++;
-        const cid      = 'CMT-2026-' + String(cmtCount).padStart(4,'0');
-        const commenter = pick(empIds);
-        await client.query(`
-          INSERT INTO comment (comment_id, request, comment, comment_by, comment_date, created_by, created_date, logs)
-          VALUES ($1,$2,$3,$4,$5,$6,$7,'[]')
-          ON CONFLICT (comment_id) DO NOTHING
-        `, [cid, rid, pick(cmtTexts), commenter, randDate(15), commenter, randDate(15)]);
-      }
+    for (let i = 0; i < 110; i++) {
+      const rid = seededReqs[i % seededReqs.length];
+      cmtCount++;
+      const cid      = 'CMT-2026-' + String(cmtCount).padStart(4,'0');
+      const commenter = pick(empIds);
+      await client.query(`
+        INSERT INTO comment (comment_id, request, comment, comment_by, comment_date, created_by, created_date, logs)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,'[]')
+        ON CONFLICT (comment_id) DO NOTHING
+      `, [cid, rid, pick(cmtTexts), commenter, randDate(15), commenter, randDate(15)]);
     }
     console.log('  Seeded ' + cmtCount + ' comments');
 

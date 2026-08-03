@@ -1536,6 +1536,36 @@ async function prefetchLookups(moduleKey, dataArr = typeof currentData !== 'unde
 function resolveLookupValue(moduleKey, fieldKey, val) {
   if (val === null || val === undefined || val === '') return val;
 
+  if (['company_id', 'my_company'].includes(fieldKey)) {
+    if (selectCache['my_company']) {
+      if (!selectCache['my_company_index_id'] || selectCache['my_company_index_id'].size !== selectCache['my_company'].length) {
+        const idMap = new Map();
+        selectCache['my_company'].forEach(x => {
+          idMap.set(String(x.my_company_id), x);
+          idMap.set(String(x.company_shortname), x);
+        });
+        selectCache['my_company_index_id'] = idMap;
+      }
+      const match = selectCache['my_company_index_id'].get(String(val));
+      if (match) return match.company_shortname || match.company_fullname || val;
+    }
+  }
+
+  if (fieldKey === 'department_id') {
+    if (selectCache['department']) {
+      if (!selectCache['department_index_id'] || selectCache['department_index_id'].size !== selectCache['department'].length) {
+        const idMap = new Map();
+        selectCache['department'].forEach(x => {
+          idMap.set(String(x.department_id), x);
+          idMap.set(String(x.department_name), x);
+        });
+        selectCache['department_index_id'] = idMap;
+      }
+      const match = selectCache['department_index_id'].get(String(val));
+      if (match) return match.department_name || val;
+    }
+  }
+
   if (fieldKey === 'tier1_approval' && typeof val === 'string' && val.trim().toLowerCase() === 'direct manager') {
     return 'Direct Manager';
   }
@@ -2271,7 +2301,7 @@ function resolveCompanyForRecord(rowData) {
 
   if (rowData.company_shortname) return rowData.company_shortname;
 
-  const idToResolve = rowData.company_entity || rowData.company_id;
+  const idToResolve = rowData.company_entity || rowData.company_id || rowData.my_company;
 
   if (idToResolve && selectCache['my_company']) {
     if (!selectCache['my_company_index_by_id']) {
@@ -2300,12 +2330,15 @@ function resolveCompanyForRecord(rowData) {
 
     if (req && req.requester) {
       if (selectCache['employee']) {
-        if (!selectCache['employee_index_by_email'] || selectCache['employee_index_by_email'].size !== selectCache['employee'].length) {
+        if (!selectCache['employee_index_by_email_or_id'] || selectCache['employee_index_by_email_or_id'].size === 0) {
           const m = new Map();
-          selectCache['employee'].forEach(x => { if (x.email) m.set(x.email.toLowerCase(), x); });
-          selectCache['employee_index_by_email'] = m;
+          selectCache['employee'].forEach(x => {
+            if (x.email) m.set(x.email.toLowerCase(), x);
+            if (x.employee_id) m.set(x.employee_id.toLowerCase(), x);
+          });
+          selectCache['employee_index_by_email_or_id'] = m;
         }
-        const emp = selectCache['employee_index_by_email'].get(req.requester.toLowerCase());
+        const emp = selectCache['employee_index_by_email_or_id'].get(req.requester.toLowerCase());
 
         if (emp) {
           if (emp.company_shortname) return emp.company_shortname;
@@ -3263,7 +3296,7 @@ function buildDropdownFiltersHTML(moduleKey) {
         }
       } else {
         for (const k of Object.keys(companyCounts)) companyCounts[k] = 0;
-        data.forEach(r => { const val = resolveCompanyKey(r.company_id); companyCounts[val] = (companyCounts[val] || 0) + 1; });
+        data.forEach(r => { const val = resolveCompanyForRecord(r); companyCounts[val] = (companyCounts[val] || 0) + 1; });
       }
       filterGroups.push({ key: 'my_company', label: 'Company', values: companyCounts });
 
