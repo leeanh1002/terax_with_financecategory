@@ -2080,16 +2080,36 @@ let activeDropdownFilters = {};
 // ============================================================
 // PERSISTENT FILTER LOGIC (LOCALSTORAGE PER USER & MODULE)
 // ============================================================
-function getFilterStorageKey(moduleKey) {
-  let empId = 'guest';
+function resolveCurrentEmployeeId() {
   try {
     const userStr = localStorage.getItem('crc_user');
-    if (userStr) {
-      const userObj = JSON.parse(userStr);
-      empId = userObj.employee_id || userObj.employeeId || userObj.email || userObj.username || userObj.id || 'guest';
+    if (!userStr) return 'guest';
+    const userObj = JSON.parse(userStr);
+
+    if (userObj.employee_id) return String(userObj.employee_id).toLowerCase().trim();
+    if (userObj.employeeId) return String(userObj.employeeId).toLowerCase().trim();
+
+    const email = (userObj.email || '').toLowerCase().trim();
+    const username = (userObj.username || '').toLowerCase().trim();
+
+    if (selectCache['employee'] && Array.isArray(selectCache['employee'])) {
+      const found = selectCache['employee'].find(e =>
+        (email && e.email && e.email.toLowerCase().trim() === email) ||
+        (username && e.username && e.username.toLowerCase().trim() === username)
+      );
+      if (found && found.employee_id) {
+        return String(found.employee_id).toLowerCase().trim();
+      }
     }
+
+    if (email) return email;
+    if (username) return username;
   } catch (e) {}
-  empId = String(empId).toLowerCase().trim().replace(/[^a-z0-9_-]/g, '_');
+  return 'guest';
+}
+
+function getFilterStorageKey(moduleKey) {
+  const empId = resolveCurrentEmployeeId().replace(/[^a-z0-9_-]/g, '_');
   return `crc_filter_${empId}_${moduleKey}`;
 }
 
