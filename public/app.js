@@ -2086,7 +2086,7 @@ function getFilterStorageKey(moduleKey) {
     const userStr = localStorage.getItem('crc_user');
     if (userStr) {
       const userObj = JSON.parse(userStr);
-      userKey = userObj.username || userObj.email || userObj.employee_id || 'guest';
+      userKey = String(userObj.email || userObj.username || userObj.employee_id || 'guest').toLowerCase().trim();
     }
   } catch (e) {}
   return `crc_filter_${userKey}_${moduleKey}`;
@@ -12145,7 +12145,12 @@ function rowMatchesDashboardFilters(viewKey, row, { searchQuery = '', excludeFil
     if (filterKey === excludeFilterKey || !(filterValues instanceof Set) || filterValues.size === 0) continue;
     const value = getDashboardFilterValue(viewKey, row, filterKey);
     const values = Array.isArray(value) ? value : [value];
-    if (!values.some(v => filterValues.has(String(v)))) return false;
+    if (!values.some(v => {
+      const vStr = String(v);
+      if (filterValues.has(vStr)) return true;
+      const vLower = vStr.toLowerCase();
+      return Array.from(filterValues).some(fv => String(fv).toLowerCase() === vLower);
+    })) return false;
   }
   return true;
 }
