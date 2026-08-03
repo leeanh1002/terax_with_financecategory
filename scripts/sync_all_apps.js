@@ -5,6 +5,7 @@ const { Client } = require('ssh2');
 
 const SRC_DIR = '/opt/app/dev/crc_app';
 const FILES_TO_SYNC = [
+  'public/index.html',
   'public/config.js',
   'public/app.js',
   'server/routes/support.js',
@@ -16,7 +17,7 @@ const FILES_TO_SYNC = [
 
 const LOCAL_TARGETS = [
   '/opt/app/terax',
-  ...Array.from({ length: 15 }, (_, i) => `/opt/app/terax${i + 1}`)
+  ...Array.from({ length: 15 }, (_, i) => `/opt/app/demoapp${String(i + 1).padStart(2, '0')}`)
 ];
 
 const SSH_CONFIG = {
@@ -117,7 +118,7 @@ async function main() {
   console.log('\n--- 3. Restarting Kubernetes deployments ---');
   const deployments = [
     'crc-app-deployment',
-    ...Array.from({ length: 15 }, (_, i) => `terax${i + 1}-deployment`)
+    ...Array.from({ length: 15 }, (_, i) => `crc-deployment-demoapp${String(i + 1).padStart(2, '0')}`)
   ];
 
   for (const dep of deployments) {
