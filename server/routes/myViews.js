@@ -253,7 +253,7 @@ router.get('/:viewType', async (req, res) => {
       `;
       values = [empId];
     } else if (viewType === 'my-approval') {
-      // Requests where user is one of the tier approvers
+      // Requests where user is an approver in approval_flow with pending approval status
       query = `
         SELECT r.*, mc.company_shortname as company_id, p.policy_name 
         FROM request r
@@ -262,16 +262,11 @@ router.get('/:viewType', async (req, res) => {
         LEFT JOIN policy_and_program p ON r.request_type = p.policy_id::text
         WHERE r.sr_status != 'Draft'
           ${isSuperAdmin ? '' : 'AND r.deleted_at IS NULL'}
-          AND (
-            (LOWER(COALESCE(r.tier_1_status, '')) = 'pending approval' AND (LOWER(r.tier_1_approval) = LOWER($1) OR LOWER(r.tier_1_approval) = LOWER($2))) OR
-            (LOWER(COALESCE(r.tier_2_status, '')) = 'pending approval' AND (LOWER(r.tier_2_approval) = LOWER($1) OR LOWER(r.tier_2_approval) = LOWER($2))) OR
-            (LOWER(COALESCE(r.tier_3_status, '')) = 'pending approval' AND (LOWER(r.tier_3_approval) = LOWER($1) OR LOWER(r.tier_3_approval) = LOWER($2))) OR
-            EXISTS (
-              SELECT 1
-              FROM jsonb_array_elements(r.approval_flow->'steps') AS step
-              WHERE LOWER(step->>'status') = 'pending approval'
-                AND (LOWER(step->>'approver') = LOWER($1) OR LOWER(step->>'approver') = LOWER($2))
-            )
+          AND EXISTS (
+            SELECT 1
+            FROM jsonb_array_elements(r.approval_flow->'steps') AS step
+            WHERE LOWER(step->>'status') = 'pending approval'
+              AND (LOWER(step->>'approver') = LOWER($1) OR LOWER(step->>'approver') = LOWER($2))
           )
         ORDER BY r.created_date DESC NULLS LAST
         LIMIT 1000
