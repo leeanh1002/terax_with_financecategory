@@ -131,21 +131,18 @@ const CREATOR = 'EMP-1001'; // Neo Duong
     const pool9 = [...empIds].sort(() => Math.random() - 0.5).slice(0, 9);
     const [t1a, t1b, t1c, t2a, t2b, t2c, t3a, t3b, t3c] = pool9;
 
-    const ALL_ELEMENTS = ['Expense Report','Payment Voucher','Service Contract','Asset Request',
-      'Travel Request','Vendor Invoice','Budget Approval','Procurement Request',
-      'IT Equipment','Office Supplies','Software License','Training Request',
-      'Maintenance Order','Legal Review','HR Approval','Finance Sign-off'];
+    const ALL_ELEMENTS = ['CONTRACT', 'EXPENSE', 'PAYMENT', 'SERVICE', 'ASSET'];
 
     // ── 2. Seed processes (policy_and_program) ────────────────────────────────
     console.log('\n=== SEEDING PROCESSES ===');
     const processes = [
-      { id:'1', name:'IT Procurement Process',    type:'Process', t1:t1a, t2:t2a, t3:t3a, lvl:'3', dept:'674', pri:'High',     els:pick(ALL_ELEMENTS,5) },
-      { id:'2', name:'HR Onboarding Request',     type:'Process', t1:t1b, t2:t2a, t3:null,  lvl:'2', dept:'670', pri:'Medium',  els:pick(ALL_ELEMENTS,4) },
-      { id:'3', name:'General Service Request',   type:'Process', t1:t1c, t2:t2b, t3:null,  lvl:'2', dept:'678', pri:'Low',    els:pick(ALL_ELEMENTS,6) },
-      { id:'4', name:'Finance & Budget Approval', type:'Process', t1:t1a, t2:t2c, t3:t3b,  lvl:'3', dept:'671', pri:'Critical',els:pick(ALL_ELEMENTS,5) },
-      { id:'5', name:'Payment Request (RPM)',     type:'Process', t1:t1a, t2:t2a, t3:t3a,  lvl:'3', dept:'671', pri:'High',   els:['Payment Voucher','Vendor Invoice','Budget Approval','Finance Sign-off'] },
-      { id:'6', name:'Admin & Office Management', type:'Process', t1:t1b, t2:t3a, t3:null,  lvl:'2', dept:'672', pri:'Low',    els:pick(ALL_ELEMENTS,4) },
-      { id:'7', name:'Legal & Compliance Review', type:'Policy',  t1:t3a, t2:t3b, t3:null,  lvl:'2', dept:'673', pri:'Critical',els:['Legal Review','Finance Sign-off','HR Approval'] },
+      { id:'1', name:'IT Procurement Process',    type:'Process', t1:t1a, t2:t2a, t3:t3a, lvl:'3', dept:'674', pri:'High',     els:['ASSET', 'CONTRACT', 'SERVICE'] },
+      { id:'2', name:'HR Onboarding Request',     type:'Process', t1:t1b, t2:t2a, t3:null,  lvl:'2', dept:'670', pri:'Medium',  els:['CONTRACT'] },
+      { id:'3', name:'General Service Request',   type:'Process', t1:t1c, t2:t2b, t3:null,  lvl:'2', dept:'678', pri:'Low',    els:['SERVICE'] },
+      { id:'4', name:'Finance & Budget Approval', type:'Process', t1:t1a, t2:t2c, t3:t3b,  lvl:'3', dept:'671', pri:'Critical',els:['EXPENSE', 'PAYMENT'] },
+      { id:'5', name:'Payment Request (RPM)',     type:'Process', t1:t1a, t2:t2a, t3:t3a,  lvl:'3', dept:'671', pri:'High',   els:['EXPENSE', 'PAYMENT'] },
+      { id:'6', name:'Admin & Office Management', type:'Process', t1:t1b, t2:t3a, t3:null,  lvl:'2', dept:'672', pri:'Low',    els:['ASSET', 'SERVICE'] },
+      { id:'7', name:'Legal & Compliance Review', type:'Policy',  t1:t3a, t2:t3b, t3:null,  lvl:'2', dept:'673', pri:'Critical',els:['CONTRACT'] },
     ];
 
     for (const p of processes) {
