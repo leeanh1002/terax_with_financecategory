@@ -2097,8 +2097,11 @@ window.savePersistedFilters = function (moduleKey) {
   try {
     const key = getFilterStorageKey(moduleKey);
     const dropdownFiltersObj = {};
-    const filters = activeDropdownFilters[moduleKey] || {};
-    for (const [fKey, fSet] of Object.entries(filters)) {
+
+    const isDashboard = ['my_request', 'my_approval', 'my_task', 'my_team'].includes(moduleKey);
+    const filterSource = isDashboard ? dashboardFilters : (activeDropdownFilters[moduleKey] || {});
+
+    for (const [fKey, fSet] of Object.entries(filterSource)) {
       if (fSet && fSet instanceof Set && fSet.size > 0) {
         dropdownFiltersObj[fKey] = Array.from(fSet);
       }
@@ -2125,11 +2128,22 @@ window.loadPersistedFilters = function (moduleKey) {
     if (!saved) return;
     const payload = JSON.parse(saved);
 
+    const isDashboard = ['my_request', 'my_approval', 'my_task', 'my_team'].includes(moduleKey);
+
     if (payload.dropdownFilters && typeof payload.dropdownFilters === 'object') {
-      if (!activeDropdownFilters[moduleKey]) activeDropdownFilters[moduleKey] = {};
-      for (const [fKey, valArray] of Object.entries(payload.dropdownFilters)) {
-        if (Array.isArray(valArray) && valArray.length > 0) {
-          activeDropdownFilters[moduleKey][fKey] = new Set(valArray);
+      if (isDashboard) {
+        dashboardFilters = {};
+        for (const [fKey, valArray] of Object.entries(payload.dropdownFilters)) {
+          if (Array.isArray(valArray) && valArray.length > 0) {
+            dashboardFilters[fKey] = new Set(valArray);
+          }
+        }
+      } else {
+        if (!activeDropdownFilters[moduleKey]) activeDropdownFilters[moduleKey] = {};
+        for (const [fKey, valArray] of Object.entries(payload.dropdownFilters)) {
+          if (Array.isArray(valArray) && valArray.length > 0) {
+            activeDropdownFilters[moduleKey][fKey] = new Set(valArray);
+          }
         }
       }
     }
@@ -11764,7 +11778,7 @@ async function loadDashboardView(viewKey) {
     const res = await dataPromise;
     dashboardData = res.data || [];
     currentData = dashboardData;
-    dashboardFilters = {};
+    loadPersistedFilters(viewKey);
 
     // Pre-compute expensive resolved values once per record (major perf fix)
     dashboardData.forEach(r => {
@@ -12283,12 +12297,14 @@ window.toggleDashboardFilter = function (viewKey, filterKey, filterValue, checke
     dashboardFilters[filterKey].delete(filterValue);
     if (dashboardFilters[filterKey].size === 0) delete dashboardFilters[filterKey];
   }
+  savePersistedFilters(viewKey);
   currentDashboardPage = 1;
   applyDashboardFilters(viewKey);
 };
 
 window.clearDashboardFilters = function (viewKey) {
   dashboardFilters = {};
+  savePersistedFilters(viewKey);
   currentDashboardPage = 1;
   // Uncheck all checkboxes
   document.querySelectorAll('.dv-filter-option input[type="checkbox"]').forEach(cb => cb.checked = false);
