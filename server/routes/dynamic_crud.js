@@ -1263,7 +1263,6 @@ router.get('/:tableName/:id', async (req, res) => {
               );
             }
 
-<<<<<<< HEAD
             let isTaggedInComment = false;
             if (targetRequest.request_id) {
               try {
@@ -1288,22 +1287,8 @@ router.get('/:tableName/:id', async (req, res) => {
               try {
                 const mgrRes = await pool.query(
                   `SELECT 1 FROM "employee" 
-=======
-          const isDirectlyInvolved = (
-            userEmployeeId === requester || userEmployeeId === creator ||
-            srOwnerArr.includes(userEmployeeId) || userEmployeeId === policyLead ||
-            userEmployeeId === tier1Approver || userEmployeeId === tier2Approver || userEmployeeId === tier3Approver ||
-            isInApprovalFlow || isTaggedInComment
-          );
-          
-          let isManager = false;
-          if (!isDirectlyInvolved && srOwnerArr.length > 0) {
-            try {
-              const mgrRes = await pool.query(
-                `SELECT 1 FROM "employee" 
->>>>>>> c4f2400 (feat: migrate tier columns to approval_flow jsonb, fix permissions & update 3-column approval status display)
-                 WHERE LOWER(employee_id) = ANY($1) AND LOWER(direct_manager) = $2 
-                 LIMIT 1`,
+                   WHERE LOWER(employee_id) = ANY($1) AND LOWER(direct_manager) = $2 
+                   LIMIT 1`,
                   [srOwnerArr, userEmployeeId]
                 );
                 isManager = mgrRes.rows.length > 0;
