@@ -187,6 +187,9 @@ const CREATOR = 'EMP-1001'; // Neo Duong
       ['ERP System Integration Services',            '3'],
       ['Q4 Budget Planning Resources',               '4'],
       ['Compliance Training Materials',              '2'],
+      ['Payment Request for Q3 Software Licences',   '5'],
+      ['Vendor Payment for Server Maintenance',      '5'],
+      ['Office Expansion Deposit Payment',           '5']
     ];
 
     const seededReqs = [];
@@ -205,7 +208,7 @@ const CREATOR = 'EMP-1001'; // Neo Duong
       const owner      = pick(empIds.filter(e => e !== requester));
       const proc       = processes.find(p => p.id === policyId);
 
-      const req = { request_id:rid, request_type:title, sr_status:srStatus,
+      const req = { request_id:rid, request_type:policyId, sr_status:srStatus,
                     process_status:pStatus, description:'Request for '+title+'. Submitted for departmental processing.',
                     requester, sr_owner:owner, policy_id_ref:policyId };
       if (!validate(requestSchema, req, rid)) continue;
@@ -232,7 +235,7 @@ const CREATOR = 'EMP-1001'; // Neo Duong
            policy_lead, elements,
            created_by, created_date, updated_by, updated_date, company_id, log)
         VALUES ($1,$2,$3,$4::text[],$5,$6,$7,$8,$9::jsonb,$10,$11::text[],$12,$13,$14,$15,'1','[]')
-      `, [rid, title, requester, [owner],
+      `, [rid, policyId, requester, [owner],
           'Request for '+title+'. Submitted for departmental processing.',
           srStatus, pStatus, proc ? proc.lvl : '1',
           JSON.stringify({steps: flowSteps}),
