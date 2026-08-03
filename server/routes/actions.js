@@ -55,31 +55,6 @@ const normalizeEmail = (email) => {
   return email.toLowerCase().trim().replace(/@mps-aisa\.com$/, '@mps-asia.com');
 };
 
-const normalizeIdentity = (value) => String(value || '').trim().toLowerCase();
-const getUserIdentities = (user) => [
-  user && user.employee_id,
-  user && user.email,
-  user && user.username,
-  user && user.full_name
-].map(normalizeIdentity).filter(Boolean);
-
-const isApprovedStatus = (status) => normalizeIdentity(status).startsWith('approved');
-const isPendingStatus = (status) => normalizeIdentity(status) === 'pending approval';
-
-function getCurrentApprovalTierFromColumns(record) {
-  if (!record) return null;
-  if (isPendingStatus(record.tier_1_status) && normalizeIdentity(record.tier_1_approval)) {
-    return { level: 1, approver: record.tier_1_approval };
-  }
-  if (isApprovedStatus(record.tier_1_status) && isPendingStatus(record.tier_2_status) && normalizeIdentity(record.tier_2_approval)) {
-    return { level: 2, approver: record.tier_2_approval };
-  }
-  if (isApprovedStatus(record.tier_1_status) && isApprovedStatus(record.tier_2_status) && isPendingStatus(record.tier_3_status) && normalizeIdentity(record.tier_3_approval)) {
-    return { level: 3, approver: record.tier_3_approval };
-  }
-  return null;
-}
-
 
 // Map of action logic definitions
 // 'when': A function that takes (record, user) and returns true if the business logic allows the action to appear
@@ -134,11 +109,28 @@ const ACTION_LOGIC = {
     icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle;"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1" ry="1"/><polyline points="9 14 11 16 15 11"/></svg>`,
     when: (r, u) => {
       if (!r.sr_status || !['pending approval', 'submitted'].includes(r.sr_status.toLowerCase())) return false;
-      const currentTier = getCurrentApprovalTierFromColumns(r);
-      if (!currentTier) return false;
-      const curApprover = normalizeIdentity(currentTier.approver);
-      const identities = getUserIdentities(u);
-      return (curApprover && identities.includes(curApprover)) || (u && u.role && u.role.toUpperCase() === 'SUPER ADMIN');
+      if (!r.approval_flow) return false;
+      let flow = null;
+      try {
+        flow = typeof r.approval_flow === 'string' ? JSON.parse(r.approval_flow) : r.approval_flow;
+      } catch (e) { return false; }
+      if (!flow || !flow.steps) return false;
+      const curLevel = flow.current_level;
+      if (curLevel > flow.total_levels) return false;
+      const curStep = flow.steps[curLevel - 1];
+      if (!curStep || (curStep.status && curStep.status.toLowerCase() !== 'pending approval')) return false;
+
+      let approvers = [null];
+      if (r.approval_flow && typeof r.approval_flow === 'string') {
+        try {
+          const fl = JSON.parse(r.approval_flow);
+          if (fl.steps) fl.steps.forEach(s => approvers[s.level] = s.approver);
+        } catch(e) {}
+      } else if (r.approval_flow && r.approval_flow.steps) {
+        r.approval_flow.steps.forEach(s => approvers[s.level] = s.approver);
+      }
+      const curApprover = approvers[curLevel];
+      return (curApprover && curApprover.toLowerCase() === u.email.toLowerCase()) || (u && u.role && u.role.toUpperCase() === 'SUPER ADMIN');
     }
   },
   'reject_request': {
@@ -146,11 +138,25 @@ const ACTION_LOGIC = {
     icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle;"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1" ry="1"/><line x1="10" y1="11" x2="14" y2="15"/><line x1="14" y1="11" x2="10" y2="15"/></svg>`,
     when: (r, u) => {
       if (!r.sr_status || !['pending approval', 'submitted'].includes(r.sr_status.toLowerCase())) return false;
-      const currentTier = getCurrentApprovalTierFromColumns(r);
-      if (!currentTier) return false;
-      const curApprover = normalizeIdentity(currentTier.approver);
-      const identities = getUserIdentities(u);
-      return (curApprover && identities.includes(curApprover)) || (u && u.role && u.role.toUpperCase() === 'SUPER ADMIN');
+      if (!r.approval_flow) return false;
+      let flow = typeof r.approval_flow === 'string' ? JSON.parse(r.approval_flow) : r.approval_flow;
+      if (!flow || !flow.steps) return false;
+      const curLevel = flow.current_level;
+      if (curLevel > flow.total_levels) return false;
+      const curStep = flow.steps[curLevel - 1];
+      if (!curStep || (curStep.status && curStep.status.toLowerCase() !== 'pending approval')) return false;
+
+      let approvers = [null];
+      if (r.approval_flow && typeof r.approval_flow === 'string') {
+        try {
+          const fl = JSON.parse(r.approval_flow);
+          if (fl.steps) fl.steps.forEach(s => approvers[s.level] = s.approver);
+        } catch(e) {}
+      } else if (r.approval_flow && r.approval_flow.steps) {
+        r.approval_flow.steps.forEach(s => approvers[s.level] = s.approver);
+      }
+      const curApprover = approvers[curLevel];
+      return (curApprover && curApprover.toLowerCase() === u.email.toLowerCase()) || (u && u.role && u.role.toUpperCase() === 'SUPER ADMIN');
     }
   },
   'ACT-REQUEST-016': {
@@ -489,12 +495,41 @@ router.get('/:tableName/:recordId', async (req, res) => {
           // Append Tier dynamically if the action is approve_request or reject_request
           if (actionId === 'approve_request' || actionId === 'reject_request') {
             try {
-              const currentTier = getCurrentApprovalTierFromColumns(record);
-              if (currentTier && currentTier.level) {
-                label = `${label} (Tier ${currentTier.level})`;
+              const flow = typeof record.approval_flow === 'string' ? JSON.parse(record.approval_flow) : record.approval_flow;
+              if (flow && flow.current_level) {
+                if (actionId === 'approve_request') {
+                  const level = flow.current_level;
+                  let emails = [null];
+                  if (flow && flow.steps) {
+                    flow.steps.forEach(s => emails[s.level] = s.approver);
+                  }
+                  let checkLevel = level;
+                  let approvedCount = 0;
+                  while (checkLevel <= flow.total_levels) {
+                    const approverEmailForThisLevel = emails[checkLevel]?.toLowerCase();
+                    const isApprover = approverEmailForThisLevel === user.email.toLowerCase();
+                    const isSuperAdmin = user.role && user.role.toUpperCase() === 'SUPER ADMIN';
+                    if (isApprover || (isSuperAdmin && checkLevel === level)) {
+                      approvedCount++;
+                      if (!isApprover) {
+                        break;
+                      }
+                      checkLevel++;
+                    } else {
+                      break;
+                    }
+                  }
+                  if (approvedCount > 1) {
+                    label = (rule.display_name && rule.display_name.trim() !== '') ? rule.display_name.trim() : 'Approve';
+                  } else {
+                    label = `${label} (Tier ${level})`;
+                  }
+                } else {
+                  label = `${label} (Tier ${flow.current_level})`;
+                }
               }
             } catch (e) {
-              console.warn('Error resolving approval tier for dynamic label:', e);
+              console.warn('Error parsing approval_flow for dynamic label:', e);
             }
           }
 
@@ -708,7 +743,6 @@ router.post('/execute', async (req, res) => {
       await client.query(
         `UPDATE request
          SET sr_status = 'Pending Approval',
-             tier_1_status = 'Pending Approval',
              sr_submitted_date = CURRENT_TIMESTAMP,
              approval_flow = $2,
              log = COALESCE(log, '[]'::jsonb) || $3::jsonb
@@ -752,71 +786,65 @@ router.post('/execute', async (req, res) => {
         throw new Error("Approval Flow data is missing or invalid");
       }
       if (!flow) throw new Error("Approval Flow data is missing");
-      if (!Array.isArray(flow.steps)) throw new Error("Approval Flow steps are missing");
-      if (!flow.audit_log) flow.audit_log = [];
+      const level = flow.current_level;
+      const stepIdx = level - 1;
 
-      const tierApproversFromRecord = [record.tier_1_approval, record.tier_2_approval, record.tier_3_approval];
-      const tierStatusesFromRecord = [record.tier_1_status, record.tier_2_status, record.tier_3_status];
-      let maxConfiguredTier = 0;
-      for (let idx = 0; idx < 3; idx++) {
-        if (String(tierApproversFromRecord[idx] || '').trim()) maxConfiguredTier = idx + 1;
-      }
-      if (maxConfiguredTier === 0) {
-        maxConfiguredTier = Number(flow.total_levels) || flow.steps.length;
-      }
-      if (maxConfiguredTier > 0) {
-        const oldStepsByLevel = new Map(flow.steps.map(step => [Number(step.level), step]));
-        flow.steps = [];
-        for (let tier = 1; tier <= maxConfiguredTier; tier++) {
-          const oldStep = oldStepsByLevel.get(tier) || {};
-          flow.steps.push({
-            level: tier,
-            approver: tierApproversFromRecord[tier - 1] || oldStep.approver || null,
-            status: tierStatusesFromRecord[tier - 1] || oldStep.status || 'Not started yet',
-            action_by: oldStep.action_by || null,
-            action_date: oldStep.action_date || null
-          });
+      if (action_id === 'approve_request') {
+        let level = flow.current_level;
+        let emails = [null];
+        if (flow && flow.steps) {
+          flow.steps.forEach(s => emails[s.level] = s.approver);
+        }
+        let logUpdates = [];
+        let dateUpdates = [];
+        console.log(`[APPROVE] record_id=${record_id}, user=${user.email}, level=${level}, emails=${emails.join(',')}`);
+
+        const currentApprover = (emails[level] || '').toLowerCase();
+        const userIdentities = [user.employee_id, user.email, user.username]
+          .filter(Boolean)
+          .map(v => String(v).toLowerCase());
+        const isCurrentApprover = userIdentities.includes(currentApprover);
+        const isSuperAdminUser = user.role && user.role.toUpperCase() === 'SUPER ADMIN';
+        if (!isCurrentApprover && !isSuperAdminUser) {
+          throw new Error(`You are not authorized to approve Tier ${level}`);
         }
         flow.total_levels = maxConfiguredTier;
       }
 
-      const firstPendingIdx = flow.steps.findIndex(step =>
-        String(step.status || '').trim().toLowerCase() === 'pending approval'
-      );
-      const activeStepIdx = firstPendingIdx >= 0 ? firstPendingIdx : Math.max((Number(flow.current_level) || 1) - 1, 0);
-      const activeLevel = Number(flow.steps[activeStepIdx]?.level) || (activeStepIdx + 1);
-      flow.current_level = activeLevel;
+        while (level <= flow.total_levels) {
+          const stepIdx = level - 1;
+          const approverForThisLevel = (emails[level] || '').toLowerCase();
+          const isApprover = userIdentities.includes(approverForThisLevel);
+          const isSuperAdmin = user.role && user.role.toUpperCase() === 'SUPER ADMIN';
 
-      const userIdentities = [user.employee_id, user.email, user.username, user.full_name]
-        .filter(Boolean)
-        .map(v => String(v).trim().toLowerCase());
-      const isSuperAdminUser = user.role && user.role.toUpperCase() === 'SUPER ADMIN';
-      const activeApprover = String(flow.steps[activeStepIdx]?.approver || '').trim().toLowerCase();
-      const isCurrentApprover = userIdentities.includes(activeApprover);
+          console.log(`[APPROVE] Loop iteration for level ${level}. isApprover=${isApprover}, isSuperAdmin=${isSuperAdmin}, flow.current_level=${flow.current_level}`);
 
-      if (!flow.steps[activeStepIdx] || String(flow.steps[activeStepIdx].status || '').trim().toLowerCase() !== 'pending approval') {
-        throw new Error('This request is not pending approval');
-      }
+          if (isApprover || (isSuperAdmin && level === flow.current_level)) {
+            const tzTimeStr = new Date().toISOString();
 
-      if (!isCurrentApprover && !isSuperAdminUser) {
-        throw new Error(`You are not authorized to approve Tier ${activeLevel}`);
-      }
+            flow.steps[stepIdx].status = 'Approved';
+            flow.steps[stepIdx].action_by = user.email || user.employee_id;
+            flow.steps[stepIdx].action_date = tzTimeStr;
+            const logMsg = JSON.stringify({ timestamp: tzTimeStr, user: (user.employee_id || user.email), action: `approved Tier ${level}` }, null, 2);
+            flow.audit_log.push(JSON.parse(logMsg));
 
-      if (action_id === 'approve_request') {
-        const level = activeLevel;
-        let dateUpdates = [];
+            logUpdates.push(logMsg);
 
-        const tzTimeStr = new Date().toISOString();
-        flow.steps[activeStepIdx].status = 'Approved';
-        flow.steps[activeStepIdx].action_by = user.email || user.employee_id;
-        flow.steps[activeStepIdx].action_date = tzTimeStr;
-        const logEntry = { timestamp: tzTimeStr, user: (user.employee_id || user.email), action: `approved Tier ${level}` };
-        flow.audit_log.push(logEntry);
-
-        if (level >= 1 && level <= 3) {
-          dateUpdates.push(`tier_${level}_update_date = CURRENT_TIMESTAMP`);
+            // If the user approved this level via override (i.e., not the designated approver),
+            // we must not cascade to subsequent levels.
+            if (!isApprover) {
+              level++;
+              break;
+            }
+            level++;
+          } else {
+            break;
+          }
         }
 
+        flow.current_level = level;
+
+        console.log(`[APPROVE] Finished loop. new level=${level}, total=${flow.total_levels}`);
         let finalSrStatus = null;
         const nextStepIdx = flow.steps.findIndex(step =>
           Number(step.level) > level &&
@@ -832,29 +860,21 @@ router.post('/execute', async (req, res) => {
           finalSrStatus = 'Approved';
         }
 
+        // Safety fallback: if all steps in the flow are Approved, always set sr_status to Approved
         if (!finalSrStatus) {
-          const activeSteps = flow.steps.filter(step => String(step.approver || '').trim());
-          const allStepsApproved = activeSteps.length > 0 && activeSteps.every(s => String(s.status || '').toLowerCase().startsWith('approved'));
+          const allStepsApproved = flow.steps.length > 0 && flow.steps.every(s => s.status && s.status.toLowerCase() === 'approved');
           if (allStepsApproved) {
             finalSrStatus = 'Approved';
             flow.current_level = Number(flow.total_levels) + 1;
           }
         }
 
+        console.log(`[APPROVE] Executing final combined UPDATE for current_level=${flow.current_level}`);
+
         let updateClauses = [`approval_flow = $2`, `updated_by = $3`];
         let values = [record_id, JSON.stringify(flow), user.employee_id || user.email];
         let valIdx = 4;
 
-        const tierStatuses = [1, 2, 3].map(tier => {
-          const step = flow.steps.find(s => Number(s.level) === tier);
-          return step ? step.status : null;
-        });
-        updateClauses.push(
-          `tier_1_status = $${valIdx++}`,
-          `tier_2_status = $${valIdx++}`,
-          `tier_3_status = $${valIdx++}`
-        );
-        values.push(...tierStatuses);
 
         if (finalSrStatus) {
           updateClauses.push(`sr_status = $${valIdx++}`);
@@ -862,7 +882,7 @@ router.post('/execute', async (req, res) => {
 
           // Automation: Update linked payment or invoice status when request is approved
           const requestType = record.request_type;
-          if (requestType === '5') {
+          if (requestType === '5' || requestType === 'RPM') {
             try {
               await client.query(
                 `UPDATE "payment" SET payment_status = 'Ready for payment', updated_by = $2 WHERE payment_request = $1`,
@@ -889,14 +909,17 @@ router.post('/execute', async (req, res) => {
           updateClauses.push(...dateUpdates);
         }
 
-        updateClauses.push(`log = COALESCE(log, '[]'::jsonb) || $${valIdx++}::jsonb`);
-        values.push(JSON.stringify([logEntry]));
+        if (logUpdates.length > 0) {
+          const parsedLogEntries = logUpdates.map(msg => JSON.parse(msg));
+          updateClauses.push(`log = COALESCE(log, '[]'::jsonb) || $${valIdx++}::jsonb`);
+          values.push(JSON.stringify(parsedLogEntries));
+        }
 
         await client.query(`UPDATE request SET ${updateClauses.join(', ')} WHERE request_id = $1`, values);
 
       } else { // Reject
-        const level = activeLevel;
-        const stepIdx = activeStepIdx;
+        const level = flow.current_level;
+        const stepIdx = level - 1;
 
         const tzTimeStr = new Date().toISOString();
 
@@ -906,30 +929,11 @@ router.post('/execute', async (req, res) => {
         const logMsg = JSON.stringify({ timestamp: tzTimeStr, user: (user.employee_id || user.email), action: `rejected Tier ${level}` }, null, 2);
         flow.audit_log.push(JSON.parse(logMsg));
 
-        let dateUpdates = [];
-        if (level >= 1 && level <= 3) {
-          dateUpdates.push(`tier_${level}_update_date = CURRENT_TIMESTAMP`);
-        }
-
         let updateClauses = [
           `approval_flow = $2`, `sr_status = 'Rejected'`, `updated_by = $3`,
           `log = COALESCE(log, '[]'::jsonb) || $4::jsonb`
         ];
         let rejectValues = [record_id, JSON.stringify(flow), user.employee_id || user.email, JSON.stringify([JSON.parse(logMsg)])];
-        let rejectValIdx = 5;
-        const tierStatuses = [1, 2, 3].map(tier => {
-          const step = flow.steps.find(s => Number(s.level) === tier);
-          return step ? step.status : null;
-        });
-        updateClauses.push(
-          `tier_1_status = $${rejectValIdx++}`,
-          `tier_2_status = $${rejectValIdx++}`,
-          `tier_3_status = $${rejectValIdx++}`
-        );
-        rejectValues.push(...tierStatuses);
-        if (dateUpdates.length > 0) {
-          updateClauses.push(...dateUpdates);
-        }
 
         await client.query(
           `UPDATE request SET ${updateClauses.join(', ')} WHERE request_id = $1`,
@@ -975,7 +979,7 @@ router.post('/execute', async (req, res) => {
 
       // AUTOMATION: If this request is a Payment Request (type '5') and it is started,
       // update the corresponding payment's status to 'Ready for payment'
-      if (record.request_type === '5') {
+      if (record.request_type === '5' || record.request_type === 'RPM') {
         try {
           await client.query(
             `UPDATE "payment" SET payment_status = 'Ready for payment', updated_by = $2 WHERE payment_request = $1`,
@@ -990,17 +994,34 @@ router.post('/execute', async (req, res) => {
     } else if (action_id === 'payment_req_outgoing') {
       // Outgoing: Submit for payment → tạo request mới, update status = 'Submitted for payment'
       const newPaymentStatus = 'Submitted for payment';
-      const newRequestType = '5'; // Payment Request type ID
+      const newRequestType = 'RPM'; // Payment Request type ID (RPM)
 
-      // Count existing child requests (how many payments for this request have payment_request)
-      const countRes = await client.query(`
-        SELECT COUNT(*) as cnt 
-        FROM payment 
-        WHERE request = $1 AND payment_request IS NOT NULL AND payment_request != ''
-      `, [record.request]);
+      const vnDate = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Ho_Chi_Minh' }));
+      const dd = String(vnDate.getDate()).padStart(2, '0');
+      const mm = String(vnDate.getMonth() + 1).padStart(2, '0');
+      const yy = String(vnDate.getFullYear()).slice(-2);
+      const dateStr = `${dd}${mm}${yy}`;
 
-      const childCount = parseInt(countRes.rows[0].cnt, 10);
-      const newPaymentReqId = `${record.request}-${childCount + 1}`;
+      const requesterEmail = user.email || '';
+      const prefixEmail = requesterEmail.includes('@') ? requesterEmail.split('@')[0] : requesterEmail;
+      const initials = prefixEmail.slice(0, 2).toUpperCase() || 'XX';
+      const prefix = `${newRequestType}-${dateStr}-${initials}-`;
+
+      // Get next sequence number
+      const seqResult = await client.query(
+        `SELECT request_id FROM request WHERE request_id LIKE $1`,
+        [`${prefix}%`]
+      );
+      let maxSeq = 0;
+      seqResult.rows.forEach(row => {
+        const parts = row.request_id.split('-');
+        const seqPart = parts[parts.length - 1];
+        const seqNum = parseInt(seqPart, 10);
+        if (!isNaN(seqNum) && seqNum > maxSeq) {
+          maxSeq = seqNum;
+        }
+      });
+      const newPaymentReqId = `${prefix}${maxSeq + 1}`;
 
       // Update payment status và payment_request ID
       await client.query(`
@@ -1061,10 +1082,10 @@ router.post('/execute', async (req, res) => {
           created_by, updated_by
         ) VALUES (
           $1, $2, $3, $4, $5, 
-          $6, $7, $8, $9, $10, 
-          CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, $11, $12, $13, 
-          $14, $15, $16, $17, $18, 
-          $19, $20
+          $6, $7, 
+          CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 
+          $8, $9, $10, $11, $12, 
+          $13, $14
         )
       `, [
         requestData.request_id,

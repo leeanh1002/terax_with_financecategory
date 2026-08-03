@@ -27,6 +27,19 @@ if (process.env.DATABASE_URL && process.env.DATABASE_URL.includes('crc_helpdesk_
 pool.query(`
   DO $$
   BEGIN
+    -- Drop obsolete tier approval columns from request table if they exist
+    IF EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'request' AND column_name = 'tier_1_approval') THEN
+      EXECUTE 'ALTER TABLE "request" DROP COLUMN IF EXISTS "tier_1_approval"';
+      EXECUTE 'ALTER TABLE "request" DROP COLUMN IF EXISTS "tier_1_status"';
+      EXECUTE 'ALTER TABLE "request" DROP COLUMN IF EXISTS "tier_1_update_date"';
+      EXECUTE 'ALTER TABLE "request" DROP COLUMN IF EXISTS "tier_2_approval"';
+      EXECUTE 'ALTER TABLE "request" DROP COLUMN IF EXISTS "tier_2_status"';
+      EXECUTE 'ALTER TABLE "request" DROP COLUMN IF EXISTS "tier_2_update_date"';
+      EXECUTE 'ALTER TABLE "request" DROP COLUMN IF EXISTS "tier_3_approval"';
+      EXECUTE 'ALTER TABLE "request" DROP COLUMN IF EXISTS "tier_3_status"';
+      EXECUTE 'ALTER TABLE "request" DROP COLUMN IF EXISTS "tier_3_update_date"';
+    END IF;
+
     IF EXISTS (SELECT FROM pg_tables WHERE schemaname = current_schema() AND tablename = 'request_detail') THEN
       EXECUTE 'ALTER TABLE request_detail RENAME TO "comment"';
     END IF;
@@ -161,9 +174,65 @@ pool.query(`
       EXECUTE 'UPDATE "expense" ex SET my_company = mc.company_shortname FROM "request" r JOIN "employee" e ON r.requester = e.employee_id JOIN "my_company" mc ON e.company_id = mc.my_company_id WHERE ex.request = r.request_id';
     END IF;
 
-    -- Add current_owner to request table
-    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'request' AND column_name = 'current_owner') THEN
-      EXECUTE 'ALTER TABLE "request" ADD COLUMN current_owner TEXT';
+    
+
+    -- Seed Payment Request process (policy_id = '5') if not exists or ensure valid users
+    IF EXISTS (SELECT FROM pg_tables WHERE schemaname = current_schema() AND tablename = 'policy_and_program') THEN
+      EXECUTE '
+        DO $seed$
+        DECLARE
+          v_emp1 TEXT;
+          v_emp2 TEXT;
+        BEGIN
+          SELECT employee_id INTO v_emp1 FROM employee ORDER BY employee_id LIMIT 1;
+          SELECT employee_id INTO v_emp2 FROM employee ORDER BY employee_id LIMIT 1 OFFSET 1;
+          
+          IF v_emp1 IS NULL THEN
+            v_emp1 := ''EMP-001'';
+          END IF;
+          IF v_emp2 IS NULL THEN
+            v_emp2 := v_emp1;
+          END IF;
+
+          INSERT INTO policy_and_program (
+            policy_id, policy_type, policy_name, description, 
+            approval_level, company_id, 
+            tier1_approval, tier2_approval, policy_lead, sr_owner
+          ) VALUES (
+            ''5'', ''Finance'', ''Payment'', ''Yêu cầu thực hiện thanh toán'', 
+            ''Tier 2'', ''1'', 
+            v_emp1, v_emp2, v_emp1, v_emp1
+          ) ON CONFLICT (policy_id) DO UPDATE SET
+            policy_type = EXCLUDED.policy_type,
+            policy_name = EXCLUDED.policy_name,
+            description = EXCLUDED.description,
+            approval_level = EXCLUDED.approval_level,
+            company_id = EXCLUDED.company_id,
+            tier1_approval = EXCLUDED.tier1_approval,
+            tier2_approval = EXCLUDED.tier2_approval,
+            policy_lead = EXCLUDED.policy_lead,
+            sr_owner = EXCLUDED.sr_owner;
+
+          INSERT INTO policy_and_program (
+            policy_id, policy_type, policy_name, description, 
+            approval_level, company_id, 
+            tier1_approval, tier2_approval, policy_lead, sr_owner
+          ) VALUES (
+            ''RPM'', ''Finance'', ''Payment'', ''Yêu cầu thực hiện thanh toán'', 
+            ''Tier 2'', ''1'', 
+            v_emp1, v_emp2, v_emp1, v_emp1
+          ) ON CONFLICT (policy_id) DO UPDATE SET
+            policy_type = EXCLUDED.policy_type,
+            policy_name = EXCLUDED.policy_name,
+            description = EXCLUDED.description,
+            approval_level = EXCLUDED.approval_level,
+            company_id = EXCLUDED.company_id,
+            tier1_approval = EXCLUDED.tier1_approval,
+            tier2_approval = EXCLUDED.tier2_approval,
+            policy_lead = EXCLUDED.policy_lead,
+            sr_owner = EXCLUDED.sr_owner;
+        END $seed$;
+      ';
     END IF;
 
     -- Ensure legacy request databases have the approval tier columns before
@@ -257,58 +326,167 @@ pool.query(`
         EXECUTE 'ALTER TABLE request ALTER COLUMN tier_3_update_date TYPE timestamp without time zone';
       END IF;
 
-      UPDATE request SET tier_1_update_date = tier_1_update_date - INTERVAL '7 hours' WHERE tier_1_update_date IS NOT NULL;
-      UPDATE request SET tier_2_update_date = tier_2_update_date - INTERVAL '7 hours' WHERE tier_2_update_date IS NOT NULL;
-      UPDATE request SET tier_3_update_date = tier_3_update_date - INTERVAL '7 hours' WHERE tier_3_update_date IS NOT NULL;
+      IF EXISTS (SELECT FROM information_schema.columns WHERE table_name = 'request' AND column_name = 'tier_1_update_date') THEN
+        EXECUTE 'UPDATE request SET tier_1_update_date = tier_1_update_date - INTERVAL ''7 hours'' WHERE tier_1_update_date IS NOT NULL';
+        EXECUTE 'UPDATE request SET tier_2_update_date = tier_2_update_date - INTERVAL ''7 hours'' WHERE tier_2_update_date IS NOT NULL';
+        EXECUTE 'UPDATE request SET tier_3_update_date = tier_3_update_date - INTERVAL ''7 hours'' WHERE tier_3_update_date IS NOT NULL';
+      END IF;
 
       INSERT INTO system_setup (key, value, updated_at) VALUES ('migration_tier_dates_utc', 'done', CURRENT_TIMESTAMP);
     END IF;
   END $$;
 
-  CREATE OR REPLACE FUNCTION public.enforce_request_submit_status()
-  RETURNS trigger AS $$
+  -- Dynamic check for tier columns presence
+  DO $dyn_trg$
   BEGIN
-    IF LOWER(COALESCE(NEW.sr_status, '')) IN ('submit', 'submitted', 'pending approval') THEN
-      NEW.sr_status := 'Pending Approval';
+    IF EXISTS (SELECT FROM information_schema.columns WHERE table_name = 'request' AND column_name = 'tier_1_status') THEN
+      EXECUTE '
+        CREATE OR REPLACE FUNCTION public.enforce_request_submit_status()
+        RETURNS trigger AS $trg$
+        BEGIN
+          IF LOWER(COALESCE(NEW.sr_status, '''')) IN (''submit'', ''submitted'', ''pending approval'') THEN
+            NEW.sr_status := ''Pending Approval'';
+            IF NEW.sr_submitted_date IS NULL THEN
+              NEW.sr_submitted_date := CURRENT_TIMESTAMP;
+            END IF;
+          ELSIF LOWER(COALESCE(NEW.sr_status, '''')) = ''draft''
+            AND LOWER(COALESCE(NEW.tier_1_status, '''')) NOT LIKE ''approved%'' THEN
+            NEW.tier_1_status := ''Not started yet'';
+            NEW.tier_1_update_date := NULL;
+            NEW.tier_2_status := ''Not started yet'';
+            NEW.tier_2_update_date := NULL;
+            NEW.tier_3_status := ''Not started yet'';
+            NEW.tier_3_update_date := NULL;
+            NEW.process_status := ''Not started yet'';
 
-      IF NEW.sr_submitted_date IS NULL THEN
-        NEW.sr_submitted_date := CURRENT_TIMESTAMP;
-      END IF;
-    ELSIF LOWER(COALESCE(NEW.sr_status, '')) = 'draft'
-      AND LOWER(COALESCE(NEW.tier_1_status, '')) NOT LIKE 'approved%' THEN
-      NEW.tier_1_status := 'Not started yet';
-      NEW.tier_1_update_date := NULL;
-      NEW.tier_2_status := 'Not started yet';
-      NEW.tier_2_update_date := NULL;
-      NEW.tier_3_status := 'Not started yet';
-      NEW.tier_3_update_date := NULL;
-      NEW.process_status := 'Not started yet';
-
-      IF NEW.approval_flow IS NOT NULL AND jsonb_typeof(NEW.approval_flow) = 'object' AND NEW.approval_flow ? 'steps' THEN
-        NEW.approval_flow := jsonb_set(
-          NEW.approval_flow,
-          '{steps}',
-          (
-            SELECT jsonb_agg(
-              jsonb_set(
-                jsonb_set(
-                  jsonb_set(step, '{status}', to_jsonb('Not started yet'::text), true),
-                  '{action_by}', 'null'::jsonb, true
+            IF NEW.approval_flow IS NOT NULL AND jsonb_typeof(NEW.approval_flow) = ''object'' AND NEW.approval_flow ? ''steps'' THEN
+              NEW.approval_flow := jsonb_set(
+                NEW.approval_flow,
+                ''{steps}'',
+                (
+                  SELECT jsonb_agg(
+                    jsonb_set(
+                      jsonb_set(
+                        jsonb_set(step, ''{status}'', to_jsonb(''Not started yet''::text), true),
+                        ''{action_by}'', ''null''::jsonb, true
+                      ),
+                      ''{action_date}'', ''null''::jsonb, true
+                    )
+                    ORDER BY ord
+                  )
+                  FROM jsonb_array_elements(NEW.approval_flow->''steps'') WITH ORDINALITY AS s(step, ord)
                 ),
-                '{action_date}', 'null'::jsonb, true
-              )
-              ORDER BY ord
-            )
-            FROM jsonb_array_elements(NEW.approval_flow->'steps') WITH ORDINALITY AS s(step, ord)
-          ),
-          true
-        );
-      END IF;
-    END IF;
+                true
+              );
+            END IF;
+          END IF;
+          RETURN NEW;
+        END;
+        $trg$ LANGUAGE plpgsql;
+      ';
 
-    RETURN NEW;
-  END;
-  $$ LANGUAGE plpgsql;
+      EXECUTE '
+        UPDATE public.request
+        SET tier_1_status = ''Not started yet'',
+            tier_1_update_date = NULL,
+            tier_2_status = ''Not started yet'',
+            tier_2_update_date = NULL,
+            tier_3_status = ''Not started yet'',
+            tier_3_update_date = NULL,
+            process_status = ''Not started yet'',
+            approval_flow = CASE
+              WHEN approval_flow IS NOT NULL AND jsonb_typeof(approval_flow) = ''object'' AND approval_flow ? ''steps''
+              THEN jsonb_set(
+                approval_flow,
+                ''{steps}'',
+                (
+                  SELECT jsonb_agg(
+                    jsonb_set(
+                      jsonb_set(
+                        jsonb_set(step, ''{status}'', to_jsonb(''Not started yet''::text), true),
+                        ''{action_by}'', ''null''::jsonb, true
+                      ),
+                      ''{action_date}'', ''null''::jsonb, true
+                    )
+                    ORDER BY ord
+                  )
+                  FROM jsonb_array_elements(approval_flow->''steps'') WITH ORDINALITY AS s(step, ord)
+                ),
+                true
+              )
+              ELSE approval_flow
+            END
+        WHERE LOWER(COALESCE(sr_status, '''')) = ''draft''
+          AND LOWER(COALESCE(tier_1_status, '''')) NOT LIKE ''approved%'';
+      ';
+    ELSE
+      EXECUTE '
+        CREATE OR REPLACE FUNCTION public.enforce_request_submit_status()
+        RETURNS trigger AS $trg$
+        BEGIN
+          IF LOWER(COALESCE(NEW.sr_status, '''')) IN (''submit'', ''submitted'', ''pending approval'') THEN
+            NEW.sr_status := ''Pending Approval'';
+            IF NEW.sr_submitted_date IS NULL THEN
+              NEW.sr_submitted_date := CURRENT_TIMESTAMP;
+            END IF;
+          ELSIF LOWER(COALESCE(NEW.sr_status, '''')) = ''draft'' THEN
+            NEW.process_status := ''Not started yet'';
+
+            IF NEW.approval_flow IS NOT NULL AND jsonb_typeof(NEW.approval_flow) = ''object'' AND NEW.approval_flow ? ''steps'' THEN
+              NEW.approval_flow := jsonb_set(
+                NEW.approval_flow,
+                ''{steps}'',
+                (
+                  SELECT jsonb_agg(
+                    jsonb_set(
+                      jsonb_set(
+                        jsonb_set(step, ''{status}'', to_jsonb(''Not started yet''::text), true),
+                        ''{action_by}'', ''null''::jsonb, true
+                      ),
+                      ''{action_date}'', ''null''::jsonb, true
+                    )
+                    ORDER BY ord
+                  )
+                  FROM jsonb_array_elements(NEW.approval_flow->''steps'') WITH ORDINALITY AS s(step, ord)
+                ),
+                true
+              );
+            END IF;
+          END IF;
+          RETURN NEW;
+        END;
+        $trg$ LANGUAGE plpgsql;
+      ';
+
+      EXECUTE '
+        UPDATE public.request
+        SET process_status = ''Not started yet'',
+            approval_flow = CASE
+              WHEN approval_flow IS NOT NULL AND jsonb_typeof(approval_flow) = ''object'' AND approval_flow ? ''steps''
+              THEN jsonb_set(
+                approval_flow,
+                ''{steps}'',
+                (
+                  SELECT jsonb_agg(
+                    jsonb_set(
+                      jsonb_set(
+                        jsonb_set(step, ''{status}'', to_jsonb(''Not started yet''::text), true),
+                        ''{action_by}'', ''null''::jsonb, true
+                      ),
+                      ''{action_date}'', ''null''::jsonb, true
+                    )
+                    ORDER BY ord
+                  )
+                  FROM jsonb_array_elements(approval_flow->''steps'') WITH ORDINALITY AS s(step, ord)
+                ),
+                true
+              )
+              ELSE approval_flow
+            END
+        WHERE LOWER(COALESCE(sr_status, '''')) = ''draft'';
+      ';
+    END IF;
+  END $dyn_trg$;
 
   DROP TRIGGER IF EXISTS trg_request_submit_status ON public.request;
 
@@ -323,39 +501,6 @@ pool.query(`
       sr_submitted_date = COALESCE(sr_submitted_date, CURRENT_TIMESTAMP)
   WHERE LOWER(COALESCE(sr_status, '')) IN ('submit', 'submitted', 'pending approval')
     AND sr_status IS DISTINCT FROM 'Pending Approval';
-
-  UPDATE public.request
-  SET tier_1_status = 'Not started yet',
-      tier_1_update_date = NULL,
-      tier_2_status = 'Not started yet',
-      tier_2_update_date = NULL,
-      tier_3_status = 'Not started yet',
-      tier_3_update_date = NULL,
-      process_status = 'Not started yet',
-      approval_flow = CASE
-        WHEN approval_flow IS NOT NULL AND jsonb_typeof(approval_flow) = 'object' AND approval_flow ? 'steps'
-        THEN jsonb_set(
-          approval_flow,
-          '{steps}',
-          (
-            SELECT jsonb_agg(
-              jsonb_set(
-                jsonb_set(
-                  jsonb_set(step, '{status}', to_jsonb('Not started yet'::text), true),
-                  '{action_by}', 'null'::jsonb, true
-                ),
-                '{action_date}', 'null'::jsonb, true
-              )
-              ORDER BY ord
-            )
-            FROM jsonb_array_elements(approval_flow->'steps') WITH ORDINALITY AS s(step, ord)
-          ),
-          true
-        )
-        ELSE approval_flow
-      END
-  WHERE LOWER(COALESCE(sr_status, '')) = 'draft'
-    AND LOWER(COALESCE(tier_1_status, '')) NOT LIKE 'approved%';
 
   -- Rename sr_owner to sr_coordinator in ticket table if it exists
   DO $$
@@ -1288,5 +1433,21 @@ async function seedDefaultPermissions() {
       [table_name, column_name]
     );
   }
+
+  // ── 3. Clean up obsolete columns from column_permissions ──────────────────
+  await pool.query(
+    `DELETE FROM column_permissions
+     WHERE id IN (
+       SELECT cp.id
+       FROM column_permissions cp
+       LEFT JOIN information_schema.columns c
+         ON cp.table_name = c.table_name
+         AND cp.column_name = c.column_name
+         AND c.table_schema = current_schema()
+       WHERE c.column_name IS NULL
+         AND cp.table_name NOT IN (${placeholders})
+     )`,
+    EXCLUDED_TABLES
+  );
 }
 
