@@ -3504,9 +3504,23 @@ function buildDropdownFiltersHTML(moduleKey) {
 
   let html = '';
   for (const group of filterGroups) {
-    if (!group.values) continue;
-    const sortedEntries = Object.entries(group.values);
+    if (filters[group.key] instanceof Set) {
+      filters[group.key].forEach(val => {
+        if (group.values[val] === undefined) {
+          group.values[val] = 0;
+        }
+      });
+    }
+
+    const sortedEntries = Object.entries(group.values).sort((a, b) => b[1] - a[1]);
     const groupUniqueKey = `${moduleKey}_${group.key}`;
+
+    const hasCheckedInRemaining = sortedEntries.slice(5).some(([val]) => filters[group.key] instanceof Set && filters[group.key].has(val));
+    if (hasCheckedInRemaining) {
+      if (!window.expandedFilterGroups) window.expandedFilterGroups = new Set();
+      window.expandedFilterGroups.add(groupUniqueKey);
+    }
+
     const isExpanded = window.expandedFilterGroups && window.expandedFilterGroups.has(groupUniqueKey);
     const showMore = sortedEntries.length > 5;
     const first5 = showMore ? sortedEntries.slice(0, 5) : sortedEntries;
@@ -12056,8 +12070,23 @@ function buildFilterSidebar(viewKey, data) {
 
   let html = '';
   for (const group of filterGroups) {
+    if (dashboardFilters[group.key] instanceof Set) {
+      dashboardFilters[group.key].forEach(val => {
+        if (group.values[val] === undefined) {
+          group.values[val] = 0;
+        }
+      });
+    }
+
     const sortedEntries = Object.entries(group.values).sort((a, b) => b[1] - a[1]);
     const groupUniqueKey = `${viewKey}_${group.key}`;
+
+    const hasCheckedInRemaining = sortedEntries.slice(5).some(([val]) => dashboardFilters[group.key] instanceof Set && dashboardFilters[group.key].has(val));
+    if (hasCheckedInRemaining) {
+      if (!window.expandedFilterGroups) window.expandedFilterGroups = new Set();
+      window.expandedFilterGroups.add(groupUniqueKey);
+    }
+
     const isExpanded = window.expandedFilterGroups && window.expandedFilterGroups.has(groupUniqueKey);
     const showMore = sortedEntries.length > 5;
     const first5 = showMore ? sortedEntries.slice(0, 5) : sortedEntries;
