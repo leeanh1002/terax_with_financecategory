@@ -6561,9 +6561,12 @@ function buildDetailViewHTML(moduleKey, record) {
         if (!childMod) continue;
         const isComment = childKey === 'comment' || childKey === 'ticket_comment';
 
-        // Correctly resolve parent foreign key for nested entities
         let foreignKey = ['my_request', 'my_approval', 'my_task', 'my_team', 'request'].includes(moduleKey) ? 'request' : moduleKey;
         if (childKey === 'ticket_comment') foreignKey = 'ticket';
+        if ((moduleKey === 'employee' || moduleKey === 'employee_active') && childKey === 'request') foreignKey = 'requester';
+        if ((moduleKey === 'employee' || moduleKey === 'employee_active') && childKey === 'asset') foreignKey = 'current_owner';
+        if ((moduleKey === 'employee' || moduleKey === 'employee_active') && childKey === 'expense') foreignKey = 'employee';
+        if ((moduleKey === 'employee' || moduleKey === 'employee_active') && childKey === 'payment') foreignKey = 'employee';
         let foreignVal = pkVal;
         if ((moduleKey === 'my_company' || moduleKey === 'company') && childMod && childMod.fields) {
           const compField = childMod.fields.find(f => f.optionsFrom === 'my_company' || f.optionsFrom === 'company' || f.key === 'my_company' || f.key === 'company_id' || f.key === 'company_entity');
@@ -7053,7 +7056,7 @@ window.filterChildTableSearch = function (childKey, parentKey, parentPkVal, quer
   loadChildTable(childKey, parentKey, parentPkVal, filteredData);
 };
 
-const REQUEST_CHILD_RELOAD_MODULES = ['expense', 'service', 'payment', 'asset', 'comment', 'contract'];
+const REQUEST_CHILD_RELOAD_MODULES = ['request', 'expense', 'service', 'payment', 'asset', 'comment', 'contract'];
 
 function getActiveHashModule() {
   return (window.location.hash || '').replace('#', '').split('/')[0] || currentModule;
@@ -7065,6 +7068,7 @@ function normalizeRequestParentKey(parentKey) {
 
 function getChildSortTime(row) {
   const candidates = [
+    row.sr_created_date,
     row.created_date,
     row.comment_date,
     row.updated_date,
@@ -7514,11 +7518,12 @@ async function loadChildTable(childKey, parentKey, parentPkVal, customData) {
   else if (['my_request', 'my_approval', 'my_task', 'my_team'].includes(parentKey)) {
     fkCol = 'request';
   }
-  else if (parentKey === 'employee') {
-    if (childKey === 'request') fkCol = 'requester';
-    else if (childKey === 'expense') fkCol = 'employee';
-    else if (childKey === 'payment') fkCol = 'employee';
-    else if (childKey === 'asset') fkCol = 'current_owner';
+  else if (parentKey === 'employee' || parentKey === 'employee_active') {
+    if (childKey === 'request') fkCol = 'employee_related';
+    else if (childKey === 'expense') fkCol = 'employee_related';
+    else if (childKey === 'payment') fkCol = 'employee_related';
+    else if (childKey === 'asset') fkCol = 'employee_related';
+    else if (childKey === 'service') fkCol = 'employee_related';
   }
   else if (parentKey === 'operation_program') {
     if (childKey === 'expense') fkCol = 'expense';
