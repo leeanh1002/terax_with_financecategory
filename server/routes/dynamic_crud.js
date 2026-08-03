@@ -490,8 +490,7 @@ router.get('/:tableName', async (req, res) => {
             $${valIdx} = ANY(COALESCE("request"."sr_owner", ARRAY[]::text[])) OR
             "request"."tier_1_approval" = $${valIdx} OR
             "request"."tier_2_approval" = $${valIdx} OR
-            "request"."tier_3_approval" = $${valIdx} OR
-            "request"."current_owner" = $${valIdx}
+            "request"."tier_3_approval" = $${valIdx}
         )
       )`);
       values.push(filters.employee_related);

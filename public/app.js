@@ -8210,7 +8210,7 @@ async function loadChildTable(childKey, parentKey, parentPkVal, customData) {
                    <table class="table modern-table" style="width: 100%; min-width: max-content; border-collapse: collapse; margin: 0;">
                      <thead>
                        <tr style="border-bottom: 1px solid #E2E8F0; background: #F8FAFC;">
-                         ${(childKey === 'mtr' && parentKey === 'account') ? `<th style="padding: 12px 14px; text-align: center; font-size:11px; font-weight: 600; text-transform: uppercase; color: #64748B; letter-spacing: 0.5px; white-space: nowrap;">Actions</th>` : ''}
+                         ${((childKey === 'mtr' && parentKey === 'account') || (['request', 'my_request', 'my_approval', 'my_task', 'my_team'].includes(parentKey) && isChildTableActionAllowed(childKey, 'add', parentKey))) ? `<th style="padding: 12px 14px; text-align: center; font-size:11px; font-weight: 600; text-transform: uppercase; color: #64748B; letter-spacing: 0.5px; white-space: nowrap;">Actions</th>` : ''}
                          ${cols.map(c => `<th style="padding: 12px 14px; text-align: left; font-size:11px; font-weight: 600; text-transform: uppercase; color: #64748B; letter-spacing: 0.5px; white-space: nowrap;">${escapeHTML(t(c.labelKey || ('col.' + c.key), c.label))}</th>`).join('')}
                        </tr>
                      </thead>
@@ -8228,6 +8228,12 @@ async function loadChildTable(childKey, parentKey, parentPkVal, customData) {
                              ${(childKey === 'mtr' && parentKey === 'account') ? `
                                <td style="padding: 6px 14px; text-align: center;" onclick="event.stopPropagation();">
                                  <button type="button" class="btn btn-outline btn-sm" onclick="event.stopPropagation(); duplicateRecord('mtr', '${pkVal}')" title="Copy / Duplicate" style="display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; border: 1px solid #E5E7EB; border-radius: 6px; background: #FFFFFF; color: #475569; cursor: pointer; transition: all 0.2s;" onmouseover="this.style.borderColor='var(--accent)'; this.style.color='var(--accent)'" onmouseout="this.style.borderColor='#E5E7EB'; this.style.color='#475569'">
+                                   <span class="material-symbols-rounded" style="font-size: 16px;">content_copy</span>
+                                 </button>
+                               </td>
+                             ` : (['request', 'my_request', 'my_approval', 'my_task', 'my_team'].includes(parentKey) && isChildTableActionAllowed(childKey, 'add', parentKey)) ? `
+                               <td style="padding: 6px 14px; text-align: center;" onclick="event.stopPropagation();">
+                                 <button type="button" class="btn btn-outline btn-sm" onclick="event.stopPropagation(); duplicateRecord('${childKey}', '${pkVal}')" title="Copy / Duplicate" style="display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; border: 1px solid #E5E7EB; border-radius: 6px; background: #FFFFFF; color: #475569; cursor: pointer; transition: all 0.2s;" onmouseover="this.style.borderColor='var(--accent)'; this.style.color='var(--accent)'" onmouseout="this.style.borderColor='#E5E7EB'; this.style.color='#475569'">
                                    <span class="material-symbols-rounded" style="font-size: 16px;">content_copy</span>
                                  </button>
                                </td>

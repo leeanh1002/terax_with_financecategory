@@ -441,8 +441,7 @@ const MODULES = {
       { key: 'tier_3_approval', label: 'Tier 3', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name' },
       { key: 'sr_owner', label: 'SR Owner', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name' },
       { key: 'policy_lead', label: 'Policy Lead', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name' },
-      { key: 'current_owner', label: 'Current Owner', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name' },
-      { key: 'process_status', label: 'Process Status', badge: true },
+            { key: 'process_status', label: 'Process Status', badge: true },
     ],
     fields: [
       { section: 'requester' },
@@ -467,8 +466,7 @@ const MODULES = {
       { key: 'elements', label: 'ELEMENTS', type: 'multiselect', options: ['Expense', 'Payment', 'Invoice', 'MTR', 'Service', 'Asset', 'Contract'], createHidden: true, editReadonly: true, full: true },
       { key: 'comment', label: 'COMMENT', type: 'textarea', full: true },
       { key: 'file', label: 'FILE', type: 'file', full: true },
-      { key: 'current_owner', label: 'CURRENT OWNER', type: 'select', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name', full: true },
-    ],
+          ],
     detailFields: [
       { section: 'request information' },
       { key: 'non_standard', label: 'Non Standard' },
@@ -487,8 +485,7 @@ const MODULES = {
       { section: 'process information' },
       { key: 'policy_lead', label: 'Policy Lead' },
       { key: 'sr_owner', label: 'SR Owner' },
-      { key: 'current_owner', label: 'Current Owner' },
-      { key: 'process_start_date', label: 'Process Start Date' },
+            { key: 'process_start_date', label: 'Process Start Date' },
       { key: 'process_end_date', label: 'Process End Date' },
     ],
     displayName: (r) => {
