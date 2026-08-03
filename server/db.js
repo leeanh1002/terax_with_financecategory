@@ -27,6 +27,19 @@ if (process.env.DATABASE_URL && process.env.DATABASE_URL.includes('crc_helpdesk_
 pool.query(`
   DO $$
   BEGIN
+    -- Drop obsolete tier approval columns from request table if they exist
+    IF EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'request' AND column_name = 'tier_1_approval') THEN
+      EXECUTE 'ALTER TABLE "request" DROP COLUMN IF EXISTS "tier_1_approval"';
+      EXECUTE 'ALTER TABLE "request" DROP COLUMN IF EXISTS "tier_1_status"';
+      EXECUTE 'ALTER TABLE "request" DROP COLUMN IF EXISTS "tier_1_update_date"';
+      EXECUTE 'ALTER TABLE "request" DROP COLUMN IF EXISTS "tier_2_approval"';
+      EXECUTE 'ALTER TABLE "request" DROP COLUMN IF EXISTS "tier_2_status"';
+      EXECUTE 'ALTER TABLE "request" DROP COLUMN IF EXISTS "tier_2_update_date"';
+      EXECUTE 'ALTER TABLE "request" DROP COLUMN IF EXISTS "tier_3_approval"';
+      EXECUTE 'ALTER TABLE "request" DROP COLUMN IF EXISTS "tier_3_status"';
+      EXECUTE 'ALTER TABLE "request" DROP COLUMN IF EXISTS "tier_3_update_date"';
+    END IF;
+
     IF EXISTS (SELECT FROM pg_tables WHERE schemaname = current_schema() AND tablename = 'request_detail') THEN
       EXECUTE 'ALTER TABLE request_detail RENAME TO "comment"';
     END IF;
