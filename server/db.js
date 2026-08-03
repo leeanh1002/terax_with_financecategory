@@ -166,7 +166,7 @@ pool.query(`
     -- Seed Payment Request process (policy_id = '5') if not exists or ensure valid users
     IF EXISTS (SELECT FROM pg_tables WHERE schemaname = current_schema() AND tablename = 'policy_and_program') THEN
       EXECUTE '
-        DO $$
+        DO $seed$
         DECLARE
           v_emp1 TEXT;
           v_emp2 TEXT;
@@ -199,7 +199,7 @@ pool.query(`
             tier2_approval = EXCLUDED.tier2_approval,
             policy_lead = EXCLUDED.policy_lead,
             sr_owner = EXCLUDED.sr_owner;
-        END $$;
+        END $seed$;
       ';
     END IF;
 
