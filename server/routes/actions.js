@@ -707,7 +707,7 @@ router.post('/execute', async (req, res) => {
       }
       await client.query(
         `UPDATE request
-         SET sr_status = 'Submitted',
+         SET sr_status = 'Pending Approval',
              tier_1_status = 'Pending Approval',
              sr_submitted_date = CURRENT_TIMESTAMP,
              approval_flow = $2,
