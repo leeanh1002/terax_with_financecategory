@@ -7962,7 +7962,10 @@ async function loadChildTable(childKey, parentKey, parentPkVal, customData) {
       contentPane.selectedInlineTags = [];
 
       const empMap = {};
-      empOpts.forEach(o => { if (o.email) empMap[o.email] = o.full_name || o.email.split('@')[0]; });
+      empOpts.forEach(o => {
+        if (o.email) empMap[o.email.toLowerCase()] = o.full_name || o.email.split('@')[0];
+        if (o.employee_id) empMap[o.employee_id.toLowerCase()] = o.full_name || o.employee_id;
+      });
 
       sortChildRowsNewestFirst(childKey, data);
 
@@ -8058,7 +8061,8 @@ async function loadChildTable(childKey, parentKey, parentPkVal, customData) {
          </div>`;
       } else {
         data.forEach(cmt => {
-          const authorName = empMap[cmt.created_by] || cmt.created_by || 'System';
+          const createdByKey = (cmt.created_by || '').toLowerCase();
+          const authorName = empMap[createdByKey] || cmt.created_by || 'System';
           const authorInitial = authorName.substring(0, 1).toUpperCase();
           const date = formatDateTime(cmt.created_date) || '';
           const content = escapeHTML(cmt.comment || '');
