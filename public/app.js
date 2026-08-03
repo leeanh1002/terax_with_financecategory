@@ -509,6 +509,122 @@ window.getFormattedRequestCode = function (record) {
   return `${processCode}-${dateStr}-${reqPrefix}-${reqNum}`;
 };
 
+function formatFileNameDisplay(val) {
+  if (!val) return '';
+  if (typeof val !== 'string') return String(val);
+  if (val.startsWith('data:')) return 'Attached File';
+  const raw = val.split('/').pop().split('?')[0];
+  const cleanName = raw.replace(/^(upload_\d+_\d*_?|\d{10,}_?)/i, '') || raw || 'Attachment';
+  return cleanName;
+}
+
+window.getBadgeStyles = function (status) {
+  const s = String(status || '').toLowerCase().trim();
+  if (['active', 'approved', 'completed', 'ready for payment', 'ready to issue', 'issued', 'paid', 'yes', 'true', 'success'].includes(s) || s.includes('approved') || s.includes('completed')) {
+    return 'background: #ECFDF5; color: #10B981; border: 1px solid rgba(16, 185, 129, 0.2);';
+  }
+  if (['inactive', 'resigned', 'rejected', 'cancelled', 'failed', 'no', 'false', 'void', 'closed'].includes(s) || s.includes('rejected') || s.includes('cancel')) {
+    return 'background: #FEF2F2; color: #EF4444; border: 1px solid rgba(239, 68, 68, 0.2);';
+  }
+  if (s.includes('approval') || s.includes('warn')) {
+    return 'background: #FFFBEB; color: #F59E0B; border: 1px solid rgba(245, 158, 11, 0.2);';
+  }
+  if (['processing', 'pending'].includes(s) || s.includes('pending') || s.includes('processing')) {
+    return 'background: #EFF6FF; color: #3B82F6; border: 1px solid rgba(59, 130, 246, 0.2);';
+  }
+  if (s.includes('draft') || s.includes('not started')) {
+    return 'background: #F3F4F6; color: #6B7280; border: 1px solid rgba(107, 114, 128, 0.2);';
+  }
+  return 'background: #FFF1E8; color: #F97316; border: 1px solid rgba(249, 115, 22, 0.2);';
+};
+
+function renderApprovalFlowWidget(record) {
+  let flow = record ? record.approval_flow : null;
+  if (typeof flow === 'string') {
+    try { flow = JSON.parse(flow); } catch(e) {}
+  }
+  
+  if (!flow || !Array.isArray(flow.steps) || flow.steps.length === 0) {
+    const fallbackSteps = [];
+    if (record && (record.policy_lead || record.sr_owner)) {
+      if (record.policy_lead) {
+        fallbackSteps.push({ level: 1, approver: record.policy_lead, status: record.sr_status === 'Approved' ? 'Approved' : (record.sr_status === 'Rejected' ? 'Rejected' : 'Pending Approval') });
+      }
+      if (record.sr_owner) {
+        const srOwnerVal = Array.isArray(record.sr_owner) ? record.sr_owner.join(', ') : record.sr_owner;
+        fallbackSteps.push({ level: 2, approver: srOwnerVal, status: record.sr_status === 'Approved' ? 'Approved' : 'Not started yet' });
+      }
+    }
+    if (fallbackSteps.length > 0) {
+      flow = { steps: fallbackSteps };
+    } else {
+      return `<div style="padding: 12px; color: #94A3B8; font-size: 13px; font-style: italic;">—</div>`;
+    }
+  }
+  
+  let html = `<div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px 20px; width: 100%;">`;
+  
+  flow.steps.forEach((step, idx) => {
+    const level = step.level || (idx + 1);
+    const status = step.status || 'Not started yet';
+    const statusLower = status.toLowerCase();
+    
+    let statusIcon = 'radio_button_unchecked';
+    if (statusLower === 'approved') {
+      statusIcon = 'check_circle';
+    } else if (statusLower === 'pending approval') {
+      statusIcon = 'hourglass_top';
+    } else if (statusLower === 'rejected') {
+      statusIcon = 'cancel';
+    }
+    
+    const approverVal = step.approver || '';
+    const approverObj = (typeof selectCache !== 'undefined' && selectCache['employee']) ? selectCache['employee'].find(e => String(e.employee_id).toLowerCase() === String(approverVal).toLowerCase() || String(e.email).toLowerCase() === String(approverVal).toLowerCase()) : null;
+    const approverName = approverObj ? approverObj.full_name : (approverVal || '—');
+    
+    const actionByVal = step.action_by || '';
+    const actionByObj = (actionByVal && typeof selectCache !== 'undefined' && selectCache['employee']) ? selectCache['employee'].find(e => String(e.employee_id).toLowerCase() === String(actionByVal).toLowerCase() || String(e.email).toLowerCase() === String(actionByVal).toLowerCase()) : null;
+    const actionByName = actionByObj ? actionByObj.full_name : actionByVal;
+    
+    const actionDate = step.action_date ? formatDateTime(step.action_date) : null;
+    let dateStr = '—';
+    if (actionDate) {
+      dateStr = actionByName && actionByName !== approverName ? `${actionDate} (By ${actionByName})` : actionDate;
+    }
+    
+    // Column 1: Tier N Approver
+    html += `
+      <div class="field-row" style="grid-column: span 1; display: flex; flex-direction: column; gap: 4px; min-height: unset; justify-content: flex-start; box-sizing: border-box; padding: 0;">
+        <div style="font-size: 13px; font-weight: 500; color: #6B7280; line-height: 1.3;">Tier ${level} Approver</div>
+        <div style="font-size: 14px; font-weight: 400; color: #111827; word-break: break-word; line-height: 1.4;">${escapeHTML(approverName)}</div>
+      </div>
+    `;
+    
+    // Column 2: Tier N Status
+    html += `
+      <div class="field-row" style="grid-column: span 1; display: flex; flex-direction: column; gap: 4px; min-height: unset; justify-content: flex-start; box-sizing: border-box; padding: 0;">
+        <div style="font-size: 13px; font-weight: 500; color: #6B7280; line-height: 1.3;">Tier ${level} Status</div>
+        <div style="font-size: 14px; font-weight: 400; color: #111827; word-break: break-word; line-height: 1.4;">
+          <span style="display: inline-flex; align-items: center; padding: 4px 8px; border-radius: 6px; font-size: 12px; font-weight: 600; ${getBadgeStyles(status)}">
+            ${escapeHTML(t_val(status))}
+          </span>
+        </div>
+      </div>
+    `;
+    
+    // Column 3: Tier N Update Date
+    html += `
+      <div class="field-row" style="grid-column: span 1; display: flex; flex-direction: column; gap: 4px; min-height: unset; justify-content: flex-start; box-sizing: border-box; padding: 0;">
+        <div style="font-size: 13px; font-weight: 500; color: #6B7280; line-height: 1.3;">Tier ${level} Update Date</div>
+        <div style="font-size: 14px; font-weight: 400; color: #111827; word-break: break-word; line-height: 1.4;">${escapeHTML(dateStr)}</div>
+      </div>
+    `;
+  });
+  
+  html += `</div>`;
+  return html;
+}
+
 function formatDateTime(val) {
   if (!val) return '';
 
@@ -605,8 +721,20 @@ function canUserEditRecord(moduleKey, record) {
   const actualModule = ['my_request', 'my_approval', 'my_task', 'my_team', 'request'].includes(moduleKey) ? 'request' : moduleKey;
 
   if (actualModule === 'request') {
-    const tier1Status = (record.tier_1_status || '').toLowerCase().trim();
-    const isTier1Approved = tier1Status.startsWith('approved');
+    let isTier1Approved = false;
+    let flow = record.approval_flow;
+    if (typeof flow === 'string') {
+      try { flow = JSON.parse(flow); } catch(e) {}
+    }
+    if (flow && Array.isArray(flow.steps)) {
+      const step1 = flow.steps.find(s => s.level === 1);
+      if (step1 && String(step1.status || '').toLowerCase().startsWith('approved')) {
+        isTier1Approved = true;
+      }
+    } else {
+      const tier1Status = (record.tier_1_status || '').toLowerCase().trim();
+      isTier1Approved = tier1Status.startsWith('approved');
+    }
     const srStatus = (record.sr_status || 'Draft').toLowerCase().trim();
     const isLockedStatus = ['completed', 'closed', 'cancelled'].includes(srStatus);
 
@@ -747,8 +875,20 @@ function canUserDeleteRecord(moduleKey, record) {
   const actualModule = ['my_request', 'my_approval', 'my_task', 'my_team', 'request'].includes(moduleKey) ? 'request' : moduleKey;
 
   if (actualModule === 'request') {
-    const tier1Status = (record.tier_1_status || '').toLowerCase().trim();
-    const isTier1Approved = tier1Status.startsWith('approved');
+    let isTier1Approved = false;
+    let flow = record.approval_flow;
+    if (typeof flow === 'string') {
+      try { flow = JSON.parse(flow); } catch(e) {}
+    }
+    if (flow && Array.isArray(flow.steps)) {
+      const step1 = flow.steps.find(s => s.level === 1);
+      if (step1 && String(step1.status || '').toLowerCase().startsWith('approved')) {
+        isTier1Approved = true;
+      }
+    } else {
+      const tier1Status = (record.tier_1_status || '').toLowerCase().trim();
+      isTier1Approved = tier1Status.startsWith('approved');
+    }
     const srStatus = (record.sr_status || 'Draft').toLowerCase().trim();
     const isLockedStatus = ['completed', 'closed', 'cancelled'].includes(srStatus);
 
@@ -1177,6 +1317,21 @@ async function getSelectOptions(moduleKey) {
       });
     }
     selectCache[moduleKey] = data;
+    if (moduleKey === 'employee') {
+      try {
+        const map = {};
+        data.forEach(e => {
+          if (e.employee_id) {
+            const empId = String(e.employee_id).toLowerCase().trim();
+            if (e.email) map[e.email.toLowerCase().trim()] = empId;
+            if (e.username) map[e.username.toLowerCase().trim()] = empId;
+          }
+        });
+        localStorage.setItem('crc_employee_map', JSON.stringify(map));
+      } catch (err) {
+        console.warn('Failed to update crc_employee_map:', err);
+      }
+    }
     delete inFlightSelectRequests[moduleKey];
     return data;
   }).catch(err => {
@@ -1380,6 +1535,36 @@ async function prefetchLookups(moduleKey, dataArr = typeof currentData !== 'unde
 
 function resolveLookupValue(moduleKey, fieldKey, val) {
   if (val === null || val === undefined || val === '') return val;
+
+  if (['company_id', 'my_company', 'company_entity'].includes(fieldKey)) {
+    if (selectCache['my_company']) {
+      if (!selectCache['my_company_index_id'] || selectCache['my_company_index_id'].size !== selectCache['my_company'].length) {
+        const idMap = new Map();
+        selectCache['my_company'].forEach(x => {
+          idMap.set(String(x.my_company_id), x);
+          idMap.set(String(x.company_shortname), x);
+        });
+        selectCache['my_company_index_id'] = idMap;
+      }
+      const match = selectCache['my_company_index_id'].get(String(val));
+      if (match) return match.company_shortname || match.company_fullname || val;
+    }
+  }
+
+  if (fieldKey === 'department_id') {
+    if (selectCache['department']) {
+      if (!selectCache['department_index_id'] || selectCache['department_index_id'].size !== selectCache['department'].length) {
+        const idMap = new Map();
+        selectCache['department'].forEach(x => {
+          idMap.set(String(x.department_id), x);
+          idMap.set(String(x.department_name), x);
+        });
+        selectCache['department_index_id'] = idMap;
+      }
+      const match = selectCache['department_index_id'].get(String(val));
+      if (match) return match.department_name || val;
+    }
+  }
 
   if (fieldKey === 'tier1_approval' && typeof val === 'string' && val.trim().toLowerCase() === 'direct manager') {
     return 'Direct Manager';
@@ -1924,6 +2109,8 @@ async function loadModule(moduleKey, skipFetch = false) {
   // selectCache = {}; // REMOVED: Keep cache for performance
   if (!skipFetch) selectedIds.clear();
 
+  loadPersistedFilters(moduleKey);
+
   if (moduleStates[moduleKey] && moduleStates[moduleKey].search !== undefined) {
     currentSearch = moduleStates[moduleKey].search;
   } else if (!skipFetch) {
@@ -1959,6 +2146,142 @@ async function loadModule(moduleKey, skipFetch = false) {
 // ============================================================
 let activeDropdownFilters = {};
 
+// ============================================================
+// PERSISTENT FILTER LOGIC (LOCALSTORAGE PER USER & MODULE)
+// ============================================================
+function resolveCurrentEmployeeId() {
+  try {
+    const userStr = localStorage.getItem('crc_user');
+    if (!userStr) return 'guest';
+    const userObj = JSON.parse(userStr);
+
+    if (userObj.employee_id) return String(userObj.employee_id).toLowerCase().trim();
+    if (userObj.employeeId) return String(userObj.employeeId).toLowerCase().trim();
+
+    const email = (userObj.email || '').toLowerCase().trim();
+    const username = (userObj.username || '').toLowerCase().trim();
+
+    const mapStr = localStorage.getItem('crc_employee_map');
+    if (mapStr) {
+      const map = JSON.parse(mapStr);
+      if (email && map[email]) return map[email];
+      if (username && map[username]) return map[username];
+    }
+
+    if (selectCache['employee'] && Array.isArray(selectCache['employee'])) {
+      const found = selectCache['employee'].find(e =>
+        (email && e.email && e.email.toLowerCase().trim() === email) ||
+        (username && e.username && e.username.toLowerCase().trim() === username)
+      );
+      if (found && found.employee_id) {
+        const empId = String(found.employee_id).toLowerCase().trim();
+        try {
+          const map = mapStr ? JSON.parse(mapStr) : {};
+          if (email) map[email] = empId;
+          if (username) map[username] = empId;
+          localStorage.setItem('crc_employee_map', JSON.stringify(map));
+        } catch (e) {}
+        return empId;
+      }
+    }
+
+    if (email) return email;
+    if (username) return username;
+  } catch (e) {}
+  return 'guest';
+}
+
+function getFilterStorageKey(moduleKey) {
+  const empId = resolveCurrentEmployeeId().replace(/[^a-z0-9_-]/g, '_');
+  return `crc_filter_${empId}_${moduleKey}`;
+}
+
+function isFilterValueChecked(filterSet, val) {
+  if (!(filterSet instanceof Set) || filterSet.size === 0) return false;
+  const valStr = String(val).trim();
+  if (filterSet.has(valStr)) return true;
+  const valLower = valStr.toLowerCase();
+  for (const fv of filterSet) {
+    if (String(fv).trim().toLowerCase() === valLower) return true;
+  }
+  return false;
+}
+
+window.savePersistedFilters = function (moduleKey) {
+  if (!moduleKey) return;
+  try {
+    const key = getFilterStorageKey(moduleKey);
+    const dropdownFiltersObj = {};
+
+    const isDashboard = ['my_request', 'my_approval', 'my_task', 'my_team'].includes(moduleKey);
+    const filterSource = isDashboard ? dashboardFilters : (activeDropdownFilters[moduleKey] || {});
+
+    for (const [fKey, fSet] of Object.entries(filterSource)) {
+      if (fSet && fSet instanceof Set && fSet.size > 0) {
+        dropdownFiltersObj[fKey] = Array.from(fSet);
+      }
+    }
+    const search = moduleStates[moduleKey]?.search || '';
+    const serverSearch = moduleStates[moduleKey]?.serverSearch || '';
+
+    const payload = {
+      dropdownFilters: dropdownFiltersObj,
+      search: search,
+      serverSearch: serverSearch
+    };
+    console.log('[FilterCache Debug] Saving filters under key:', key, 'payload:', payload);
+    localStorage.setItem(key, JSON.stringify(payload));
+  } catch (e) {
+    console.warn('[FilterCache] Failed to save filter state:', e);
+  }
+};
+
+window.loadPersistedFilters = function (moduleKey) {
+  if (!moduleKey) return;
+  const isDashboard = ['my_request', 'my_approval', 'my_task', 'my_team'].includes(moduleKey);
+
+  if (isDashboard) {
+    dashboardFilters = {};
+  } else {
+    activeDropdownFilters[moduleKey] = {};
+  }
+
+  try {
+    const key = getFilterStorageKey(moduleKey);
+    const saved = localStorage.getItem(key);
+    console.log('[FilterCache Debug] Loading filters under key:', key, 'saved value:', saved);
+    if (!saved) return;
+    const payload = JSON.parse(saved);
+
+    if (payload.dropdownFilters && typeof payload.dropdownFilters === 'object') {
+      if (isDashboard) {
+        for (const [fKey, valArray] of Object.entries(payload.dropdownFilters)) {
+          if (Array.isArray(valArray) && valArray.length > 0) {
+            dashboardFilters[fKey] = new Set(valArray);
+          }
+        }
+      } else {
+        activeDropdownFilters[moduleKey] = {};
+        for (const [fKey, valArray] of Object.entries(payload.dropdownFilters)) {
+          if (Array.isArray(valArray) && valArray.length > 0) {
+            activeDropdownFilters[moduleKey][fKey] = new Set(valArray);
+          }
+        }
+      }
+    }
+
+    if (!moduleStates[moduleKey]) moduleStates[moduleKey] = {};
+    if (payload.search && !moduleStates[moduleKey].search) {
+      moduleStates[moduleKey].search = payload.search;
+    }
+    if (payload.serverSearch && !moduleStates[moduleKey].serverSearch) {
+      moduleStates[moduleKey].serverSearch = payload.serverSearch;
+    }
+  } catch (e) {
+    console.warn('[FilterCache] Failed to load filter state:', e);
+  }
+};
+
 function getFiscalYear(dateVal) {
   if (!dateVal) return 'N/A';
   const d = new Date(dateVal);
@@ -1978,7 +2301,7 @@ function resolveCompanyForRecord(rowData) {
 
   if (rowData.company_shortname) return rowData.company_shortname;
 
-  const idToResolve = rowData.company_entity || rowData.company_id;
+  const idToResolve = rowData.company_entity || rowData.company_id || rowData.my_company;
 
   if (idToResolve && selectCache['my_company']) {
     if (!selectCache['my_company_index_by_id']) {
@@ -2007,12 +2330,15 @@ function resolveCompanyForRecord(rowData) {
 
     if (req && req.requester) {
       if (selectCache['employee']) {
-        if (!selectCache['employee_index_by_email'] || selectCache['employee_index_by_email'].size !== selectCache['employee'].length) {
+        if (!selectCache['employee_index_by_email_or_id'] || selectCache['employee_index_by_email_or_id'].size === 0) {
           const m = new Map();
-          selectCache['employee'].forEach(x => { if (x.email) m.set(x.email.toLowerCase(), x); });
-          selectCache['employee_index_by_email'] = m;
+          selectCache['employee'].forEach(x => {
+            if (x.email) m.set(x.email.toLowerCase(), x);
+            if (x.employee_id) m.set(x.employee_id.toLowerCase(), x);
+          });
+          selectCache['employee_index_by_email_or_id'] = m;
         }
-        const emp = selectCache['employee_index_by_email'].get(req.requester.toLowerCase());
+        const emp = selectCache['employee_index_by_email_or_id'].get(req.requester.toLowerCase());
 
         if (emp) {
           if (emp.company_shortname) return emp.company_shortname;
@@ -2970,7 +3296,7 @@ function buildDropdownFiltersHTML(moduleKey) {
         }
       } else {
         for (const k of Object.keys(companyCounts)) companyCounts[k] = 0;
-        data.forEach(r => { const val = resolveCompanyKey(r.company_id); companyCounts[val] = (companyCounts[val] || 0) + 1; });
+        data.forEach(r => { const val = resolveCompanyForRecord(r); companyCounts[val] = (companyCounts[val] || 0) + 1; });
       }
       filterGroups.push({ key: 'my_company', label: 'Company', values: companyCounts });
 
@@ -3302,9 +3628,23 @@ function buildDropdownFiltersHTML(moduleKey) {
 
   let html = '';
   for (const group of filterGroups) {
-    if (!group.values) continue;
-    const sortedEntries = Object.entries(group.values);
+    if (filters[group.key] instanceof Set) {
+      filters[group.key].forEach(val => {
+        if (group.values[val] === undefined) {
+          group.values[val] = 0;
+        }
+      });
+    }
+
+    const sortedEntries = Object.entries(group.values).sort((a, b) => b[1] - a[1]);
     const groupUniqueKey = `${moduleKey}_${group.key}`;
+
+    const hasCheckedInRemaining = sortedEntries.slice(5).some(([val]) => isFilterValueChecked(filters[group.key], val));
+    if (hasCheckedInRemaining) {
+      if (!window.expandedFilterGroups) window.expandedFilterGroups = new Set();
+      window.expandedFilterGroups.add(groupUniqueKey);
+    }
+
     const isExpanded = window.expandedFilterGroups && window.expandedFilterGroups.has(groupUniqueKey);
     const showMore = sortedEntries.length > 5;
     const first5 = showMore ? sortedEntries.slice(0, 5) : sortedEntries;
@@ -3314,7 +3654,7 @@ function buildDropdownFiltersHTML(moduleKey) {
       <div class="dv-filter-group">
         <div class="dv-filter-group-title">${group.label}</div>
         ${first5.map(([val, count]) => {
-      const isChecked = filters[group.key] instanceof Set && filters[group.key].has(val) ? 'checked' : '';
+      const isChecked = isFilterValueChecked(filters[group.key], val) ? 'checked' : '';
       let displayVal = val;
       if (group.key === 'month') {
         const monthNames = {
@@ -3385,6 +3725,8 @@ window.toggleTableFilter = function (moduleKey, filterKey, filterValue, checked)
     }
   }
 
+  savePersistedFilters(moduleKey);
+
   // Reset pagination to page 1 when filtering
   if (!moduleStates[moduleKey]) moduleStates[moduleKey] = {};
   moduleStates[moduleKey].page = 1;
@@ -3400,6 +3742,7 @@ window.toggleTableFilter = function (moduleKey, filterKey, filterValue, checked)
 
 window.clearTableFilters = function (moduleKey) {
   activeDropdownFilters[moduleKey] = {};
+  savePersistedFilters(moduleKey);
 
   if (!moduleStates[moduleKey]) moduleStates[moduleKey] = {};
   moduleStates[moduleKey].page = 1;
@@ -3625,6 +3968,7 @@ window.triggerRowRevert = async function (tableName, recordId, logId) {
 };
 
 async function renderTableView(moduleKey, page = 1, skipFetch = false) {
+  loadPersistedFilters(moduleKey);
   const mod = MODULES[moduleKey];
   const meta = getModuleMeta(moduleKey);
   const content = document.getElementById('content');
@@ -3797,7 +4141,7 @@ async function renderTableView(moduleKey, page = 1, skipFetch = false) {
 
     const dropdownFiltersHTML = buildDropdownFiltersHTML(moduleKey);
     const isSidebarModule = (moduleKey === 'employee' || moduleKey === 'employee_active' || moduleKey === 'payment' || moduleKey === 'expense' || moduleKey === 'invoice' || moduleKey === 'request' || moduleKey === 'service' || moduleKey === 'asset' || moduleKey === 'mtr' || moduleKey === 'account' || moduleKey === 'my_company' || moduleKey === 'request_activity_log' || !!(mod && mod.groupBy));
-    const noAddButtonModules = new Set(['my_company', 'employee', 'employee_active', 'payment', 'expense', 'invoice', 'account', 'service', 'asset', 'policy', 'my_approval', 'my_task', 'my_team']);
+    const noAddButtonModules = new Set(['employee', 'employee_active', 'payment', 'expense', 'invoice', 'account', 'service', 'asset', 'my_approval', 'my_task', 'my_team']);
 
     const actionsHTML = `
       ${await buildActionButtons(moduleKey)}
@@ -4235,6 +4579,7 @@ const debouncedFilterTable = debounce((moduleKey, query) => {
   currentSearch = query.toLowerCase();
   if (!moduleStates[moduleKey]) moduleStates[moduleKey] = {};
   moduleStates[moduleKey].search = currentSearch;
+  savePersistedFilters(moduleKey);
   applyAllFilters(moduleKey);
 }, 250);
 
@@ -4448,6 +4793,7 @@ window.triggerGlobalSearch = function (moduleKey, query) {
   if (!moduleStates[moduleKey]) moduleStates[moduleKey] = {};
   moduleStates[moduleKey].serverSearch = query.trim();
   moduleStates[moduleKey].page = 1;
+  savePersistedFilters(moduleKey);
   loadModule(moduleKey, false);
 };
 
@@ -5800,25 +6146,7 @@ function buildDetailViewHTML(moduleKey, record) {
       return 'badge-blue';
     };
 
-    const getBadgeStyles = (status) => {
-      const s = String(status || '').toLowerCase().trim();
-      if (['active', 'approved', 'completed', 'ready for payment', 'ready to issue', 'issued', 'paid', 'yes', 'true', 'success'].includes(s) || s.includes('approved') || s.includes('completed')) {
-        return 'background: #ECFDF5; color: #10B981; border: 1px solid rgba(16, 185, 129, 0.2);';
-      }
-      if (['inactive', 'resigned', 'rejected', 'cancelled', 'failed', 'no', 'false', 'void', 'closed'].includes(s) || s.includes('rejected') || s.includes('cancel')) {
-        return 'background: #FEF2F2; color: #EF4444; border: 1px solid rgba(239, 68, 68, 0.2);';
-      }
-      if (s.includes('approval') || s.includes('warn')) {
-        return 'background: #FFFBEB; color: #F59E0B; border: 1px solid rgba(245, 158, 11, 0.2);';
-      }
-      if (['processing', 'pending'].includes(s) || s.includes('pending') || s.includes('processing')) {
-        return 'background: #EFF6FF; color: #3B82F6; border: 1px solid rgba(59, 130, 246, 0.2);';
-      }
-      if (s.includes('draft') || s.includes('not started')) {
-        return 'background: #F3F4F6; color: #6B7280; border: 1px solid rgba(107, 114, 128, 0.2);';
-      }
-      return 'background: #FFF1E8; color: #F97316; border: 1px solid rgba(249, 115, 22, 0.2);';
-    };
+    const getBadgeStyles = window.getBadgeStyles;
 
     // Dynamically build Header Title
     let headerTitle = '';
@@ -6138,6 +6466,15 @@ function buildDetailViewHTML(moduleKey, record) {
         val = resolveLookupValue(moduleKey, row.key, val);
       }
 
+      if (row.key === 'approval_flow') {
+        const colSpan = `grid-column: span ${gridCols};`;
+        return `
+          <div class="field-row" style="${colSpan} display: flex; flex-direction: column; gap: 4px; min-height: unset; justify-content: flex-start; box-sizing: border-box; padding: 0; width: 100%;">
+            ${renderApprovalFlowWidget(record)}
+          </div>
+        `;
+      }
+
       if (val instanceof Array) {
         val = val.map(v => typeof v === 'object' ? JSON.stringify(v) : v).join(', ');
       }
@@ -6205,8 +6542,8 @@ function buildDetailViewHTML(moduleKey, record) {
         if (lowerVal.match(/[.](jpeg|jpg|gif|png|webp|svg)/) || lowerVal.includes('data:image')) {
           valHTML = `<a href="${escapeHTML(val)}" target="_blank" style="display:inline-block;"><img src="${escapeHTML(val)}" style="max-width:200px; max-height:200px; border-radius:8px; border:1px solid #E2E8F0;" /></a>`;
         } else {
-          const fileName = val.split('/').pop() || 'Download File';
-          valHTML = `<a href="${escapeHTML(val)}" target="_blank" style="display:inline-flex; align-items:center; gap:6px; color:#2563EB; font-weight:600; text-decoration:none;"><span class="material-symbols-rounded" style="font-size:16px;">download</span> ${escapeHTML(fileName)}</a>`;
+          const cleanFileName = formatFileNameDisplay(val);
+          valHTML = `<a href="${escapeHTML(val)}" target="_blank" download="${escapeHTML(cleanFileName)}" style="display:inline-flex; align-items:center; gap:6px; color:#2563EB; font-weight:600; text-decoration:none;"><span class="material-symbols-rounded" style="font-size:16px;">attach_file</span> ${escapeHTML(cleanFileName)}</a>`;
         }
       } else if (row.key === 'changes') {
         let formattedChanges = '';
@@ -7658,7 +7995,10 @@ async function loadChildTable(childKey, parentKey, parentPkVal, customData) {
       contentPane.selectedInlineTags = [];
 
       const empMap = {};
-      empOpts.forEach(o => { if (o.email) empMap[o.email] = o.full_name || o.email.split('@')[0]; });
+      empOpts.forEach(o => {
+        if (o.email) empMap[o.email.toLowerCase()] = o.full_name || o.email.split('@')[0];
+        if (o.employee_id) empMap[o.employee_id.toLowerCase()] = o.full_name || o.employee_id;
+      });
 
       sortChildRowsNewestFirst(childKey, data);
 
@@ -7754,7 +8094,8 @@ async function loadChildTable(childKey, parentKey, parentPkVal, customData) {
          </div>`;
       } else {
         data.forEach(cmt => {
-          const authorName = empMap[cmt.created_by] || cmt.created_by || 'System';
+          const createdByKey = (cmt.created_by || '').toLowerCase();
+          const authorName = empMap[createdByKey] || cmt.created_by || 'System';
           const authorInitial = authorName.substring(0, 1).toUpperCase();
           const date = formatDateTime(cmt.created_date) || '';
           const content = escapeHTML(cmt.comment || '');
@@ -7762,11 +8103,14 @@ async function loadChildTable(childKey, parentKey, parentPkVal, customData) {
           if (cmt.file || cmt.link) {
             attachmentsHtml += `<div style="margin-top:10px; display:flex; flex-direction:column; gap:6px;">`;
             if (cmt.file) {
-              if (String(cmt.file).startsWith('data:image')) {
-                attachmentsHtml += `<div style="border:1px solid var(--border); border-radius:6px; overflow:hidden; display:inline-block; max-width:100%; cursor:pointer;" onclick="const m=document.createElement('div');m.style.position='fixed';m.style.inset='0';m.style.background='rgba(0,0,0,0.8)';m.style.zIndex='9999';m.style.display='flex';m.style.alignItems='center';m.style.justifyContent='center';m.onclick=()=>m.remove();const i=document.createElement('img');i.src='${cmt.file}';i.style.maxWidth='90%';i.style.maxHeight='90%';i.style.borderRadius='8px';m.appendChild(i);document.body.appendChild(m);"><img src="${cmt.file}" style="width:100%; height:auto; display:block; max-height:200px; object-fit:contain;" title="Click to enlarge" /></div>`;
+              const fileStr = String(cmt.file);
+              const isImg = fileStr.startsWith('data:image') || /\.(png|jpe?g|gif|webp|bmp|svg)(\?.*)?$/i.test(fileStr);
+              if (isImg) {
+                attachmentsHtml += `<div style="border:1px solid var(--border); border-radius:6px; overflow:hidden; display:inline-block; max-width:100%; cursor:pointer;" onclick="const m=document.createElement('div');m.style.position='fixed';m.style.inset='0';m.style.background='rgba(0,0,0,0.8)';m.style.zIndex='9999';m.style.display='flex';m.style.alignItems='center';m.style.justifyContent='center';m.onclick=()=>m.remove();const i=document.createElement('img');i.src='${fileStr}';i.style.maxWidth='90%';i.style.maxHeight='90%';i.style.borderRadius='8px';m.appendChild(i);document.body.appendChild(m);"><img src="${fileStr}" style="width:100%; height:auto; display:block; max-height:200px; object-fit:contain;" title="Click to enlarge" /></div>`;
               } else {
-                const downloadFileName = (currentRecord?.sr_id || parentPkVal || parentKey) + '_attachment_' + (cmt.comment_id || '');
-                attachmentsHtml += `<a href="${cmt.file}" download="${downloadFileName}" style="display:inline-flex; align-items:center; gap:6px; padding:6px 12px; background:var(--bg-hover); border:1px solid var(--border); border-radius:6px; font-size:10px; color:var(--text); text-decoration:none;"><span class="material-symbols-rounded" style="font-size:13px;">attach_file</span> ${downloadFileName}</a>`;
+                const rawName = formatFileNameDisplay(fileStr);
+                const downloadFileName = escapeHTML(rawName);
+                attachmentsHtml += `<a href="${fileStr}" target="_blank" download="${downloadFileName}" style="display:inline-flex; align-items:center; gap:6px; padding:6px 12px; background:var(--bg-hover); border:1px solid var(--border); border-radius:6px; font-size:11px; color:var(--text); text-decoration:none;"><span class="material-symbols-rounded" style="font-size:14px;">attach_file</span> ${downloadFileName}</a>`;
               }
             }
             if (cmt.link) {
@@ -7927,7 +8271,7 @@ async function loadChildTable(childKey, parentKey, parentPkVal, customData) {
                    <table class="table modern-table" style="width: 100%; min-width: max-content; border-collapse: collapse; margin: 0;">
                      <thead>
                        <tr style="border-bottom: 1px solid #E2E8F0; background: #F8FAFC;">
-                         ${(childKey === 'mtr' && parentKey === 'account') ? `<th style="padding: 12px 14px; text-align: center; font-size:11px; font-weight: 600; text-transform: uppercase; color: #64748B; letter-spacing: 0.5px; white-space: nowrap;">Actions</th>` : ''}
+                         ${((childKey === 'mtr' && parentKey === 'account') || (['request', 'my_request', 'my_approval', 'my_task', 'my_team'].includes(parentKey) && isChildTableActionAllowed(childKey, 'add', parentKey))) ? `<th style="padding: 12px 14px; text-align: center; font-size:11px; font-weight: 600; text-transform: uppercase; color: #64748B; letter-spacing: 0.5px; white-space: nowrap;">Actions</th>` : ''}
                          ${cols.map(c => `<th style="padding: 12px 14px; text-align: left; font-size:11px; font-weight: 600; text-transform: uppercase; color: #64748B; letter-spacing: 0.5px; white-space: nowrap;">${escapeHTML(t(c.labelKey || ('col.' + c.key), c.label))}</th>`).join('')}
                        </tr>
                      </thead>
@@ -7945,6 +8289,12 @@ async function loadChildTable(childKey, parentKey, parentPkVal, customData) {
                              ${(childKey === 'mtr' && parentKey === 'account') ? `
                                <td style="padding: 6px 14px; text-align: center;" onclick="event.stopPropagation();">
                                  <button type="button" class="btn btn-outline btn-sm" onclick="event.stopPropagation(); duplicateRecord('mtr', '${pkVal}')" title="Copy / Duplicate" style="display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; border: 1px solid #E5E7EB; border-radius: 6px; background: #FFFFFF; color: #475569; cursor: pointer; transition: all 0.2s;" onmouseover="this.style.borderColor='var(--accent)'; this.style.color='var(--accent)'" onmouseout="this.style.borderColor='#E5E7EB'; this.style.color='#475569'">
+                                   <span class="material-symbols-rounded" style="font-size: 16px;">content_copy</span>
+                                 </button>
+                               </td>
+                             ` : (['request', 'my_request', 'my_approval', 'my_task', 'my_team'].includes(parentKey) && isChildTableActionAllowed(childKey, 'add', parentKey)) ? `
+                               <td style="padding: 6px 14px; text-align: center;" onclick="event.stopPropagation();">
+                                 <button type="button" class="btn btn-outline btn-sm" onclick="event.stopPropagation(); duplicateRecord('${childKey}', '${pkVal}')" title="Copy / Duplicate" style="display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; border: 1px solid #E5E7EB; border-radius: 6px; background: #FFFFFF; color: #475569; cursor: pointer; transition: all 0.2s;" onmouseover="this.style.borderColor='var(--accent)'; this.style.color='var(--accent)'" onmouseout="this.style.borderColor='#E5E7EB'; this.style.color='#475569'">
                                    <span class="material-symbols-rounded" style="font-size: 16px;">content_copy</span>
                                  </button>
                                </td>
@@ -8145,6 +8495,11 @@ window.submitInlineComment = async function (btn, parentKey, parentPkVal, childK
   const fileEl = commentBox.querySelector('#inline-comment-file-b64');
   const nameEl = commentBox.querySelector('#inline-file-name');
 
+  if (nameEl && nameEl.textContent.includes('Uploading')) {
+    showToast(typeof t === 'function' ? t('msg.file_uploading', 'File is still uploading, please wait a moment...') : 'File is still uploading, please wait a moment...', 'warning');
+    return;
+  }
+
   const text = textEl ? textEl.value : '';
   const link = linkEl ? linkEl.value : '';
   const file = fileEl ? fileEl.value : '';
@@ -8165,7 +8520,7 @@ window.submitInlineComment = async function (btn, parentKey, parentPkVal, childK
     comment: text,
     link: link,
     file: file,
-    tag: tags.join(',')
+  tag: tags.join(',')
   };
 
   try {
@@ -8187,55 +8542,162 @@ window.submitInlineComment = async function (btn, parentKey, parentPkVal, childK
   }
 };
 
+function renderGmailProgressHTML(fileName, fileSizeMB, pct, isUploaded = false, error = null) {
+  const isComplete = pct >= 100 || isUploaded;
+  const barColor = error ? '#ef4444' : (isComplete ? '#10b981' : '#f97316');
+  const pctText = error ? 'Failed' : (isComplete ? '100% (Completed)' : `${pct}%`);
+  const statusIcon = error ? 'error' : (isComplete ? 'check_circle' : 'upload');
+
+  return `
+    <div class="gmail-attachment-card" style="background:#F8FAFC; border:1px solid #E2E8F0; border-radius:8px; padding:8px 12px; margin-top:6px; display:flex; flex-direction:column; gap:6px; box-shadow:0 1px 2px rgba(0,0,0,0.03);">
+      <div style="display:flex; align-items:center; gap:8px;">
+        <span class="material-symbols-rounded" style="font-size:18px; color:${barColor};">${statusIcon}</span>
+        <div style="display:flex; flex-direction:column; flex:1; min-width:0;">
+          <span style="font-size:12px; font-weight:600; color:#1E293B; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHTML(fileName)}</span>
+          <span style="font-size:10px; color:#64748B;">${fileSizeMB ? fileSizeMB + ' MB' : ''}</span>
+        </div>
+        <span style="font-size:11px; font-weight:700; color:${barColor}; min-width:40px; text-align:right;">${pctText}</span>
+        <button onclick="window.removeInlineAttachment(this)" style="background:none; border:none; font-size:16px; color:#94A3B8; cursor:pointer; padding:0 4px; line-height:1;" title="Remove file">×</button>
+      </div>
+      <div style="height:5px; background:#E2E8F0; border-radius:3px; overflow:hidden; position:relative;">
+        <div style="height:100%; width:${pct}%; background:${barColor}; border-radius:3px; transition:width 0.2s ease-out;"></div>
+      </div>
+    </div>
+  `;
+}
+
+window.removeInlineAttachment = function (btn) {
+  const commentBox = btn.closest('.inline-comment-box');
+  if (!commentBox) return;
+  const input = commentBox.querySelector('#inline-comment-file');
+  const b64Input = commentBox.querySelector('#inline-comment-file-b64');
+  const progressContainer = commentBox.querySelector('#inline-file-progress');
+  const sendBtn = commentBox.querySelector('button[onclick*="submitInlineComment"]');
+
+  if (input) input.value = '';
+  if (b64Input) b64Input.value = '';
+  if (progressContainer) progressContainer.innerHTML = '';
+  if (sendBtn) sendBtn.disabled = false;
+};
+
 window.handleInlineFileChange = function (input) {
   const file = input.files[0];
   const commentBox = input.closest('.inline-comment-box');
   if (!commentBox) return;
-  const nameSpan = commentBox.querySelector('#inline-file-name');
+
+  let progressContainer = commentBox.querySelector('#inline-file-progress');
+  if (!progressContainer) {
+    progressContainer = document.createElement('div');
+    progressContainer.id = 'inline-file-progress';
+    const actionRow = commentBox.querySelector('button[onclick*="submitInlineComment"]').closest('div');
+    actionRow.parentNode.insertBefore(progressContainer, actionRow.nextSibling);
+  }
+
   const b64Input = commentBox.querySelector('#inline-comment-file-b64');
+  const sendBtn = commentBox.querySelector('button[onclick*="submitInlineComment"]');
+
   if (file) {
-    if (file.size > 5 * 1024 * 1024) {
-      showToast(typeof t === 'function' ? t('toast.file_too_large', 'File too large! Max size is 5MB.') : 'File too large! Max size is 5MB.', 'error');
+    if (file.size > 10 * 1024 * 1024) {
+      showToast(typeof t === 'function' ? t('toast.file_too_large', 'File too large! Max size is 10MB.') : 'File too large! Max size is 10MB.', 'error');
       input.value = '';
-      if (nameSpan) nameSpan.textContent = '';
+      if (progressContainer) progressContainer.innerHTML = '';
       if (b64Input) b64Input.value = '';
       return;
     }
-    if (nameSpan) nameSpan.textContent = file.name;
-    const isImage = file.type.startsWith('image/');
-    const reader = new FileReader();
-    reader.onload = function (e) {
-      if (isImage) {
-        const img = new Image();
-        img.onload = function () {
-          const MAX_SIZE = 800;
-          let width = img.width;
-          let height = img.height;
-          if (width > height && width > MAX_SIZE) {
-            height *= MAX_SIZE / width;
-            width = MAX_SIZE;
-          } else if (height > MAX_SIZE) {
-            width *= MAX_SIZE / height;
-            height = MAX_SIZE;
-          }
-          const canvas = document.createElement('canvas');
-          canvas.width = Math.round(width);
-          canvas.height = Math.round(height);
-          const ctx = canvas.getContext('2d');
-          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-          if (b64Input) b64Input.value = canvas.toDataURL('image/jpeg', 0.8);
-        };
-        img.src = e.target.result;
-      } else {
+
+    const fileSizeMB = (file.size / 1024 / 1024).toFixed(2);
+    progressContainer.innerHTML = renderGmailProgressHTML(file.name, fileSizeMB, 0);
+    if (sendBtn) sendBtn.disabled = true;
+
+    if (file.size > 200 * 1024) {
+      uploadBinaryFile(file, pct => {
+        if (progressContainer) progressContainer.innerHTML = renderGmailProgressHTML(file.name, fileSizeMB, pct);
+      })
+        .then(url => {
+          if (b64Input) b64Input.value = url;
+          if (progressContainer) progressContainer.innerHTML = renderGmailProgressHTML(file.name, fileSizeMB, 100, true);
+          if (sendBtn) sendBtn.disabled = false;
+        })
+        .catch(err => {
+          console.error('Inline chunked upload failed:', err);
+          showToast('File upload failed: ' + err.message, 'error');
+          if (progressContainer) progressContainer.innerHTML = renderGmailProgressHTML(file.name, fileSizeMB, 0, false, err.message);
+          if (sendBtn) sendBtn.disabled = false;
+        });
+    } else {
+      const reader = new FileReader();
+      reader.onload = function (e) {
         if (b64Input) b64Input.value = e.target.result;
-      }
-    };
-    reader.readAsDataURL(file);
+        if (progressContainer) progressContainer.innerHTML = renderGmailProgressHTML(file.name, fileSizeMB, 100, true);
+        if (sendBtn) sendBtn.disabled = false;
+      };
+      reader.readAsDataURL(file);
+    }
   } else {
-    if (nameSpan) nameSpan.textContent = '';
+    if (progressContainer) progressContainer.innerHTML = '';
     if (b64Input) b64Input.value = '';
   }
 };
+
+async function uploadBinaryFile(file, onProgress) {
+  const token = localStorage.getItem('crc_token');
+  const headers = {};
+  if (token) headers['Authorization'] = `Bearer ${token}`;
+
+  const CHUNK_SIZE = 750 * 1024; // 750 KB per chunk (guaranteed 100% under 1MB limit!)
+  const totalChunks = Math.ceil(file.size / CHUNK_SIZE);
+  const uploadId = Date.now() + '_' + Math.floor(Math.random() * 10000);
+  let finalUrl = null;
+
+  for (let i = 0; i < totalChunks; i++) {
+    const start = i * CHUNK_SIZE;
+    const end = Math.min(file.size, start + CHUNK_SIZE);
+    const chunk = file.slice(start, end);
+
+    if (typeof onProgress === 'function') {
+      const pct = Math.round(((i + 1) / totalChunks) * 100);
+      onProgress(pct);
+    }
+
+    const res = await fetch(`/api/upload-chunk?name=${encodeURIComponent(file.name)}&uploadId=${uploadId}&chunkIndex=${i}&totalChunks=${totalChunks}`, {
+      method: 'POST',
+      headers: {
+        ...headers,
+        'Content-Type': 'application/octet-stream'
+      },
+      body: chunk
+    });
+
+    const json = await res.json();
+    if (!res.ok || !json.success) {
+      throw new Error(json.error || `Chunk ${i + 1}/${totalChunks} upload failed`);
+    }
+    if (json.url) finalUrl = json.url;
+  }
+
+  return finalUrl;
+}
+
+function processInlineNonImage(file, dataUrl, b64Input, nameSpan) {
+  if (file && file.size > 200 * 1024) {
+    if (nameSpan) nameSpan.textContent = file.name + ' (Uploading 0%)...';
+    uploadBinaryFile(file, pct => {
+      if (nameSpan) nameSpan.textContent = `${file.name} (Uploading ${pct}%)...`;
+    })
+      .then(url => {
+        if (b64Input) b64Input.value = url;
+        if (nameSpan) nameSpan.textContent = file.name + ' (Uploaded)';
+      })
+      .catch(err => {
+        console.error('Inline chunked binary upload failed:', err);
+        if (b64Input) b64Input.value = dataUrl;
+        if (nameSpan) nameSpan.textContent = file.name;
+      });
+  } else {
+    if (b64Input) b64Input.value = dataUrl;
+    if (nameSpan) nameSpan.textContent = file.name;
+  }
+}
 
 window.replyToComment = function (btn, authorEmail, commentId, pKey, pPkVal) {
   const wrapper = btn.closest('.comments-wrapper');
@@ -9050,12 +9512,13 @@ async function renderFieldHTML(moduleKey, field, record) {
     html += `<datalist id="${listId}">${uniqueVals.map(v => `<option value="${v}">`).join('')}</datalist>`;
   } else if (field.type === 'file') {
     const acceptStr = field.accept ? `accept="${field.accept}"` : '';
-    const displayVal = val ? 'File attached' : 'Choose File or Drag & Drop here';
+    const cleanName = val ? formatFileNameDisplay(val) : '';
+    const displayVal = val ? cleanName : 'Choose File or Drag & Drop here';
     html += `
       <div class="file-upload-container" onclick="document.getElementById('f-${field.key}').click()">
-        <span class="material-symbols-rounded file-upload-icon">upload_file</span>
-        <div class="file-upload-text">${displayVal}</div>
-        <div class="file-upload-hint">Max file size: 20MB (PDF, DOC, DOCX, XLS, XLSX, PNG, JPG)</div>
+        <span class="material-symbols-rounded file-upload-icon">${val ? 'attach_file' : 'upload_file'}</span>
+        <div class="file-upload-text">${escapeHTML(displayVal)}</div>
+        <div class="file-upload-hint">Max file size: 10MB (PDF, DOC, DOCX, XLS, XLSX, PNG, JPG)</div>
         <input type="file" id="f-${field.key}" name="${field.key}" ${acceptStr} onchange="handleFileChange(this, '${field.key}')" style="display: none;" />
       </div>
     `;
@@ -9065,7 +9528,7 @@ async function renderFieldHTML(moduleKey, field, record) {
     if (val && val.startsWith('data:image')) {
       html += `<img src="${val}" alt="Preview" style="max-width:100px; max-height:100px; border-radius:4px;" />`;
     } else if (val) {
-      html += `<span style="font-size:11px;color:var(--text-muted)">File attached</span>`;
+      html += `<div style="display:inline-flex; align-items:center; gap:6px; font-size:11px; color:var(--accent); font-weight:600;"><span class="material-symbols-rounded" style="font-size:14px;">attach_file</span> ${escapeHTML(cleanName)}</div>`;
     }
     html += `</div>`;
   } else {
@@ -9436,72 +9899,109 @@ function collectFormData(moduleKey) {
   return data;
 }
 
+function processNonImageFile(file, dataUrl, hiddenEl, previewEl, textEl, fieldKey) {
+  if (previewEl) previewEl.style.display = 'none';
+
+  if (file && file.size > 10 * 1024 * 1024) {
+    showToast(typeof t === 'function' ? t('toast.file_too_large', 'File too large! Max size is 10MB.') : 'File too large! Max size is 10MB.', 'error');
+    if (hiddenEl) hiddenEl.value = '';
+    if (textEl) textEl.textContent = 'Choose File or Drag & Drop here';
+    return;
+  }
+
+  const fileSizeMB = (file.size / 1024 / 1024).toFixed(2);
+
+  if (file && file.size > 200 * 1024) {
+    if (textEl) textEl.innerHTML = renderGmailProgressHTML(file.name, fileSizeMB, 0);
+    uploadBinaryFile(file, pct => {
+      if (textEl) textEl.innerHTML = renderGmailProgressHTML(file.name, fileSizeMB, pct);
+    })
+      .then(url => {
+        if (hiddenEl) hiddenEl.value = url;
+        if (textEl) textEl.innerHTML = renderGmailProgressHTML(file.name, fileSizeMB, 100, true);
+        const formEl = document.getElementById(`f-${fieldKey}`);
+        if (formEl) formEl.dispatchEvent(new Event('change'));
+      })
+      .catch(err => {
+        console.error('Binary chunked upload failed:', err);
+        showToast('File upload failed: ' + err.message, 'error');
+        if (textEl) textEl.innerHTML = renderGmailProgressHTML(file.name, fileSizeMB, 0, false, err.message);
+      });
+  } else {
+    if (hiddenEl) hiddenEl.value = dataUrl;
+    if (textEl) textEl.innerHTML = renderGmailProgressHTML(file.name, fileSizeMB, 100, true);
+    const formEl = document.getElementById(`f-${fieldKey}`);
+    if (formEl) formEl.dispatchEvent(new Event('change'));
+  }
+}
+
 function handleFileChange(inputProxy, fieldKey) {
   const file = inputProxy.files[0];
   if (!file) return;
 
-  const isImage = file.type.startsWith('image/');
-  const reader = new FileReader();
+  const hiddenEl = document.getElementById(`f-${fieldKey}-base64`);
+  const previewEl = document.getElementById(`preview-${fieldKey}`);
+  const container = inputProxy.closest('.file-upload-container');
+  const textEl = container ? container.querySelector('.file-upload-text') : null;
 
-  reader.onload = function (e) {
-    const hiddenEl = document.getElementById(`f-${fieldKey}-base64`);
-    const previewEl = document.getElementById(`preview-${fieldKey}`);
+  if (file.size > 10 * 1024 * 1024) {
+    showToast(typeof t === 'function' ? t('toast.file_too_large', 'File too large! Max size is 10MB.') : 'File too large! Max size is 10MB.', 'error');
+    inputProxy.value = '';
+    if (hiddenEl) hiddenEl.value = '';
+    if (textEl) textEl.textContent = 'Choose File or Drag & Drop here';
+    return;
+  }
 
-    if (isImage) {
-      const img = new Image();
-      img.onload = function () {
-        const MAX_SIZE = 300;
-        let width = img.width;
-        let height = img.height;
+  if (file.size > 200 * 1024) {
+    processNonImageFile(file, null, hiddenEl, previewEl, textEl, fieldKey);
+  } else {
+    const isImage = file.type.startsWith('image/');
+    const reader = new FileReader();
 
-        if (width > height && width > MAX_SIZE) {
-          height *= MAX_SIZE / width;
-          width = MAX_SIZE;
-        } else if (height > MAX_SIZE) {
-          width *= MAX_SIZE / height;
-          height = MAX_SIZE;
-        }
+    reader.onload = function (e) {
+      if (isImage) {
+        const img = new Image();
+        img.onload = function () {
+          const MAX_SIZE = 800;
+          let width = img.width;
+          let height = img.height;
 
-        const canvas = document.createElement('canvas');
-        canvas.width = Math.round(width);
-        canvas.height = Math.round(height);
-        const ctx = canvas.getContext('2d');
-        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          if (width > height && width > MAX_SIZE) {
+            height *= MAX_SIZE / width;
+            width = MAX_SIZE;
+          } else if (height > MAX_SIZE) {
+            width *= MAX_SIZE / height;
+            width = MAX_SIZE;
+          }
 
-        // Compress to JPEG for high performance, 75% quality
-        const compressedBase64 = canvas.toDataURL('image/jpeg', 0.75);
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.round(width);
+          canvas.height = Math.round(height);
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
 
-        if (hiddenEl) hiddenEl.value = compressedBase64;
-        if (previewEl) {
-          previewEl.src = compressedBase64;
-          previewEl.style.display = 'block';
-        }
+          const compressedBase64 = canvas.toDataURL('image/jpeg', 0.70);
 
-        // Trigger validation check manually
-        const formEl = document.getElementById(`f-${fieldKey}`);
-        if (formEl) formEl.dispatchEvent(new Event('change'));
-      };
-      img.src = e.target.result;
-    } else {
-      const base64Str = e.target.result;
-      if (hiddenEl) hiddenEl.value = base64Str;
-      if (previewEl) {
-        previewEl.style.display = 'none';
+          if (hiddenEl) hiddenEl.value = compressedBase64;
+          if (previewEl) {
+            previewEl.src = compressedBase64;
+            previewEl.style.display = 'block';
+          }
+          if (textEl) textEl.textContent = `Attached: ${file.name} (${(file.size / 1024 / 1024).toFixed(2)} MB)`;
+
+          const formEl = document.getElementById(`f-${fieldKey}`);
+          if (formEl) formEl.dispatchEvent(new Event('change'));
+        };
+        img.onerror = function () {
+          processNonImageFile(file, e.target.result, hiddenEl, previewEl, textEl, fieldKey);
+        };
+        img.src = e.target.result;
+      } else {
+        processNonImageFile(file, e.target.result, hiddenEl, previewEl, textEl, fieldKey);
       }
-
-      // Trigger validation check manually
-      const formEl = document.getElementById(`f-${fieldKey}`);
-      if (formEl) formEl.dispatchEvent(new Event('change'));
-    }
-
-    // Update container text label
-    const container = inputProxy.closest('.file-upload-container');
-    if (container) {
-      const textEl = container.querySelector('.file-upload-text');
-      if (textEl) textEl.textContent = `Attached: ${file.name} (${(file.size / 1024 / 1024).toFixed(2)} MB)`;
-    }
-  };
-  reader.readAsDataURL(file);
+    };
+    reader.readAsDataURL(file);
+  }
 }
 
 function getWriteEndpoint(mod) {
@@ -10402,16 +10902,20 @@ window.isActionAllowedWithContext = function (childKey, actionId, parentKey) {
 
 window.isChildTableActionAllowed = function (childKey, actionId, parentKey = currentModule) {
   let normalizedParentKey = parentKey;
-
   const hashModule = window.location.hash.replace('#', '').split('/')[0];
-  const noChildAddDetailViews = ['my_request', 'my_approval', 'my_company'];
+
+  // Auto allow adding child tables under my_company detail view
+  if (actionId === 'add' && (hashModule === 'my_company' || normalizedParentKey === 'my_company' || currentModule === 'my_company')) {
+    return true;
+  }
+
+  const noChildAddDetailViews = ['my_request', 'my_approval'];
   const isNoChildAddDetailView = noChildAddDetailViews.includes(hashModule)
     || noChildAddDetailViews.includes(normalizedParentKey)
     || noChildAddDetailViews.includes(currentModule);
-  const isAllowedMyCompanyChildAdd = childKey === 'department' || childKey === 'operation_program';
 
   // These detail views never show child table add buttons, regardless of role.
-  if (actionId === 'add' && isNoChildAddDetailView && !(hashModule === 'my_company' && isAllowedMyCompanyChildAdd)) {
+  if (actionId === 'add' && isNoChildAddDetailView) {
     return false;
   }
 
@@ -11337,16 +11841,35 @@ function getFiscalYear(dateStr) {
 }
 
 function getApprovalStatusForUser(record) {
+  if (!record) return 'N/A';
   const email = (authUser && authUser.email) ? authUser.email.toLowerCase() : '';
-  if (!email) return 'N/A';
-  // Determine which tier the user is
-  if (record.tier_1_approval && record.tier_1_approval.toLowerCase() === email) {
+  const empId = (authUser && authUser.employee_id) ? authUser.employee_id.toLowerCase() : '';
+  const username = (authUser && authUser.username) ? authUser.username.toLowerCase() : '';
+  if (!email && !empId && !username) return 'N/A';
+
+  // Try parsing approval_flow first
+  let flow = record.approval_flow;
+  if (typeof flow === 'string') {
+    try { flow = JSON.parse(flow); } catch(e) {}
+  }
+  if (flow && Array.isArray(flow.steps)) {
+    const userStep = flow.steps.find(step => {
+      const app = String(step.approver || '').toLowerCase().trim();
+      return app === email || app === empId || app === username;
+    });
+    if (userStep) {
+      return userStep.status || 'Not started yet';
+    }
+  }
+
+  // Fallback to legacy fields
+  if (record.tier_1_approval && [email, empId, username].includes(record.tier_1_approval.toLowerCase().trim())) {
     return record.tier_1_status || 'Not started yet';
   }
-  if (record.tier_2_approval && record.tier_2_approval.toLowerCase() === email) {
+  if (record.tier_2_approval && [email, empId, username].includes(record.tier_2_approval.toLowerCase().trim())) {
     return record.tier_2_status || 'Not started yet';
   }
-  if (record.tier_3_approval && record.tier_3_approval.toLowerCase() === email) {
+  if (record.tier_3_approval && [email, empId, username].includes(record.tier_3_approval.toLowerCase().trim())) {
     return record.tier_3_status || 'Not started yet';
   }
   return 'N/A';
@@ -11373,21 +11896,28 @@ function resolvePolicyName(policyId) {
   return policyId;
 }
 
-function resolveEmployeeName(email) {
-  if (!email) return '';
+function resolveEmployeeName(val) {
+  if (!val) return '';
   if (selectCache['employee']) {
     if (!selectCache['employee_index_by_email'] || selectCache['employee_index_by_email'].size !== selectCache['employee'].length) {
       const m = new Map();
       selectCache['employee'].forEach(x => { if (x.email) m.set(x.email.toLowerCase(), x); });
       selectCache['employee_index_by_email'] = m;
     }
-    const e = selectCache['employee_index_by_email'].get(email.toLowerCase());
-    if (e) return e.full_name || email;
+    if (!selectCache['employee_index_by_id'] || selectCache['employee_index_by_id'].size !== selectCache['employee'].length) {
+      const m = new Map();
+      selectCache['employee'].forEach(x => { if (x.employee_id) m.set(x.employee_id.toLowerCase(), x); });
+      selectCache['employee_index_by_id'] = m;
+    }
+    const valLc = val.toLowerCase().trim();
+    const e = selectCache['employee_index_by_id'].get(valLc) || selectCache['employee_index_by_email'].get(valLc);
+    if (e) return e.full_name || val;
   }
-  return email;
+  return val;
 }
 
 async function loadDashboardView(viewKey) {
+  loadPersistedFilters(viewKey);
   const meta = DASHBOARD_META[viewKey];
   if (!meta) return;
 
@@ -11426,7 +11956,7 @@ async function loadDashboardView(viewKey) {
     const res = await dataPromise;
     dashboardData = res.data || [];
     currentData = dashboardData;
-    dashboardFilters = {};
+    loadPersistedFilters(viewKey);
 
     // Pre-compute expensive resolved values once per record (major perf fix)
     dashboardData.forEach(r => {
@@ -11660,10 +12190,10 @@ function buildFilterSidebar(viewKey, data) {
     });
     filterGroups.push({ key: 'rating_status', label: 'Rating', values: ratingCounts });
   } else if (viewKey === 'my_approval') {
-    // Approval Status
-    const apCounts = {};
-    data.forEach(r => { const s = getApprovalStatusForUser(r); apCounts[s] = (apCounts[s] || 0) + 1; });
-    filterGroups.push({ key: 'approval_status', label: 'SR Status', values: apCounts });
+    // SR Status filter
+    const srCounts = {};
+    data.forEach(r => { const s = r.sr_status || 'Unknown'; srCounts[s] = (srCounts[s] || 0) + 1; });
+    filterGroups.push({ key: 'sr_status', label: 'SR Status', values: srCounts });
 
     // Process Status
     const psCounts = {};
@@ -11675,10 +12205,10 @@ function buildFilterSidebar(viewKey, data) {
     data.forEach(r => { const s = r.process_status || 'Unknown'; psCounts[s] = (psCounts[s] || 0) + 1; });
     filterGroups.push({ key: 'process_status', label: 'Process Status', values: psCounts });
 
-    // Approval Status filter
-    const apCounts = {};
-    data.forEach(r => { const s = getApprovalStatusForUser(r); apCounts[s] = (apCounts[s] || 0) + 1; });
-    filterGroups.push({ key: 'approval_status', label: 'SR Status', values: apCounts });
+    // SR Status filter
+    const srCounts = {};
+    data.forEach(r => { const s = r.sr_status || 'Unknown'; srCounts[s] = (srCounts[s] || 0) + 1; });
+    filterGroups.push({ key: 'sr_status', label: 'SR Status', values: srCounts });
   } else if (viewKey === 'my_team') {
     // SR Owner filter — sr_owner is TEXT[], handle array
     const ownerCounts = {};
@@ -11703,8 +12233,23 @@ function buildFilterSidebar(viewKey, data) {
 
   let html = '';
   for (const group of filterGroups) {
+    if (dashboardFilters[group.key] instanceof Set) {
+      dashboardFilters[group.key].forEach(val => {
+        if (group.values[val] === undefined) {
+          group.values[val] = 0;
+        }
+      });
+    }
+
     const sortedEntries = Object.entries(group.values).sort((a, b) => b[1] - a[1]);
     const groupUniqueKey = `${viewKey}_${group.key}`;
+
+    const hasCheckedInRemaining = sortedEntries.slice(5).some(([val]) => isFilterValueChecked(dashboardFilters[group.key], val));
+    if (hasCheckedInRemaining) {
+      if (!window.expandedFilterGroups) window.expandedFilterGroups = new Set();
+      window.expandedFilterGroups.add(groupUniqueKey);
+    }
+
     const isExpanded = window.expandedFilterGroups && window.expandedFilterGroups.has(groupUniqueKey);
     const showMore = sortedEntries.length > 5;
     const first5 = showMore ? sortedEntries.slice(0, 5) : sortedEntries;
@@ -11714,7 +12259,7 @@ function buildFilterSidebar(viewKey, data) {
       <div class="dv-filter-group">
         <div class="dv-filter-group-title">${group.label}</div>
         ${first5.map(([val, count]) => {
-      const isChecked = dashboardFilters[group.key] instanceof Set && dashboardFilters[group.key].has(val) ? 'checked' : '';
+      const isChecked = isFilterValueChecked(dashboardFilters[group.key], val) ? 'checked' : '';
       return `
             <label class="dv-filter-option">
               <input type="checkbox" data-filter-key="${group.key}" data-filter-value="${escapeHTML(val)}" ${isChecked}
@@ -11793,7 +12338,7 @@ function rowMatchesDashboardFilters(viewKey, row, { searchQuery = '', excludeFil
     if (filterKey === excludeFilterKey || !(filterValues instanceof Set) || filterValues.size === 0) continue;
     const value = getDashboardFilterValue(viewKey, row, filterKey);
     const values = Array.isArray(value) ? value : [value];
-    if (!values.some(v => filterValues.has(String(v)))) return false;
+    if (!values.some(v => isFilterValueChecked(filterValues, v))) return false;
   }
   return true;
 }
@@ -11806,14 +12351,13 @@ function getCurrentStep(r) {
   if (r.sr_status === 'Draft') return 'Not started';
   if (r.process_status === 'Not started yet') return 'Not started';
 
-  if (r.tier_1_status === 'Pending Approval' || r.tier_1_status === 'Not started yet' || !r.tier_1_status) {
-    return 'Manager Approval';
+  let flow = r.approval_flow;
+  if (typeof flow === 'string') {
+    try { flow = JSON.parse(flow); } catch(e) {}
   }
-  if (r.tier_2_status === 'Pending Approval' || r.tier_2_status === 'Not started yet' || !r.tier_2_status) {
-    return 'Director Approval';
-  }
-  if (r.tier_3_status === 'Pending Approval' || r.tier_3_status === 'Not started yet' || !r.tier_3_status) {
-    return 'Final Review';
+  if (flow && Array.isArray(flow.steps) && flow.steps.length > 0) {
+    const pendingStep = flow.steps.find(s => s.status && s.status.toLowerCase() === 'pending approval');
+    if (pendingStep) return `Tier ${pendingStep.level} Approval`;
   }
   return 'Processing';
 }
@@ -11946,12 +12490,14 @@ window.toggleDashboardFilter = function (viewKey, filterKey, filterValue, checke
     dashboardFilters[filterKey].delete(filterValue);
     if (dashboardFilters[filterKey].size === 0) delete dashboardFilters[filterKey];
   }
+  savePersistedFilters(viewKey);
   currentDashboardPage = 1;
   applyDashboardFilters(viewKey);
 };
 
 window.clearDashboardFilters = function (viewKey) {
   dashboardFilters = {};
+  savePersistedFilters(viewKey);
   currentDashboardPage = 1;
   // Uncheck all checkboxes
   document.querySelectorAll('.dv-filter-option input[type="checkbox"]').forEach(cb => cb.checked = false);
@@ -12107,6 +12653,7 @@ const debouncedFilterDashboardTable = debounce((viewKey, query) => {
   if (!moduleStates[viewKey]) moduleStates[viewKey] = {};
   moduleStates[viewKey].search = query;
   currentDashboardPage = 1;
+  savePersistedFilters(viewKey);
   applyDashboardFilters(viewKey);
 }, 250);
 
@@ -12117,6 +12664,7 @@ window.filterDashboardTable = function (viewKey, query) {
 window.triggerDashboardGlobalSearch = function (viewKey, query) {
   if (!moduleStates[viewKey]) moduleStates[viewKey] = {};
   moduleStates[viewKey].serverSearch = query;
+  savePersistedFilters(viewKey);
   loadDashboardView(viewKey);
 };
 
@@ -13212,11 +13760,8 @@ window.submitRequestForm = async function (status, moduleKey, pkVal) {
   if (statusInput) {
     statusInput.value = status;
   }
-  const requestSubmitData = status === 'Submitted'
-    ? {
-      sr_status: 'Submitted',
-      tier_1_status: 'Pending Approval'
-    }
+  const requestSubmitData = ['Submitted', 'Pending Approval', 'Submit'].includes(status)
+    ? { sr_status: 'Pending Approval' }
     : { sr_status: status };
 
   const draftBtn = document.getElementById('form-modal-draft');
