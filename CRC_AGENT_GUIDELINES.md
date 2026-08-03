@@ -27,3 +27,13 @@ This document outlines the core architecture, established patterns, and strict g
 - Use `zod` for any new complex data validation needs in the backend.
 
 Always review existing code patterns before introducing new libraries or architectures.
+
+## 5. Seeding Data Guidelines (MANDATORY)
+
+When seeding or mock-populating data, you MUST strictly adhere to the application state machines and validation logic:
+- **Request Statuses**: The `sr_status` column in the `request` table must ONLY use: `['Draft', 'Pending Approval', 'Approved', 'Rejected', 'Closed', 'Cancelled']`.
+- **Process Statuses**: The `process_status` column in the `request` table must ONLY use: `['Not started yet', 'Processing', 'Completed']`.
+  - Align them logically: `Draft`, `Pending Approval`, `Rejected`, `Cancelled` mapped to `Not started yet`; `Closed` mapped to `Completed`; `Approved` mapped to `Not started yet`, `Processing`, or `Completed`.
+- **Payment Types**: The `payment_type` column in the `payment` table must ONLY contain: `'Outgoing'` or `'Incoming'`.
+- **Cleanup**: Always clear audit logs (`audit_logs`), backup tables, notifications (`notification`), and push subscriptions (`push_subscriptions`) when executing a clean database reset.
+

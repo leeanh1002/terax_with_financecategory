@@ -721,8 +721,20 @@ function canUserEditRecord(moduleKey, record) {
   const actualModule = ['my_request', 'my_approval', 'my_task', 'my_team', 'request'].includes(moduleKey) ? 'request' : moduleKey;
 
   if (actualModule === 'request') {
-    const tier1Status = (record.tier_1_status || '').toLowerCase().trim();
-    const isTier1Approved = tier1Status.startsWith('approved');
+    let isTier1Approved = false;
+    let flow = record.approval_flow;
+    if (typeof flow === 'string') {
+      try { flow = JSON.parse(flow); } catch(e) {}
+    }
+    if (flow && Array.isArray(flow.steps)) {
+      const step1 = flow.steps.find(s => s.level === 1);
+      if (step1 && String(step1.status || '').toLowerCase().startsWith('approved')) {
+        isTier1Approved = true;
+      }
+    } else {
+      const tier1Status = (record.tier_1_status || '').toLowerCase().trim();
+      isTier1Approved = tier1Status.startsWith('approved');
+    }
     const srStatus = (record.sr_status || 'Draft').toLowerCase().trim();
     const isLockedStatus = ['completed', 'closed', 'cancelled'].includes(srStatus);
 
@@ -863,8 +875,20 @@ function canUserDeleteRecord(moduleKey, record) {
   const actualModule = ['my_request', 'my_approval', 'my_task', 'my_team', 'request'].includes(moduleKey) ? 'request' : moduleKey;
 
   if (actualModule === 'request') {
-    const tier1Status = (record.tier_1_status || '').toLowerCase().trim();
-    const isTier1Approved = tier1Status.startsWith('approved');
+    let isTier1Approved = false;
+    let flow = record.approval_flow;
+    if (typeof flow === 'string') {
+      try { flow = JSON.parse(flow); } catch(e) {}
+    }
+    if (flow && Array.isArray(flow.steps)) {
+      const step1 = flow.steps.find(s => s.level === 1);
+      if (step1 && String(step1.status || '').toLowerCase().startsWith('approved')) {
+        isTier1Approved = true;
+      }
+    } else {
+      const tier1Status = (record.tier_1_status || '').toLowerCase().trim();
+      isTier1Approved = tier1Status.startsWith('approved');
+    }
     const srStatus = (record.sr_status || 'Draft').toLowerCase().trim();
     const isLockedStatus = ['completed', 'closed', 'cancelled'].includes(srStatus);
 
@@ -1511,6 +1535,36 @@ async function prefetchLookups(moduleKey, dataArr = typeof currentData !== 'unde
 
 function resolveLookupValue(moduleKey, fieldKey, val) {
   if (val === null || val === undefined || val === '') return val;
+
+  if (['company_id', 'my_company', 'company_entity'].includes(fieldKey)) {
+    if (selectCache['my_company']) {
+      if (!selectCache['my_company_index_id'] || selectCache['my_company_index_id'].size !== selectCache['my_company'].length) {
+        const idMap = new Map();
+        selectCache['my_company'].forEach(x => {
+          idMap.set(String(x.my_company_id), x);
+          idMap.set(String(x.company_shortname), x);
+        });
+        selectCache['my_company_index_id'] = idMap;
+      }
+      const match = selectCache['my_company_index_id'].get(String(val));
+      if (match) return match.company_shortname || match.company_fullname || val;
+    }
+  }
+
+  if (fieldKey === 'department_id') {
+    if (selectCache['department']) {
+      if (!selectCache['department_index_id'] || selectCache['department_index_id'].size !== selectCache['department'].length) {
+        const idMap = new Map();
+        selectCache['department'].forEach(x => {
+          idMap.set(String(x.department_id), x);
+          idMap.set(String(x.department_name), x);
+        });
+        selectCache['department_index_id'] = idMap;
+      }
+      const match = selectCache['department_index_id'].get(String(val));
+      if (match) return match.department_name || val;
+    }
+  }
 
   if (fieldKey === 'tier1_approval' && typeof val === 'string' && val.trim().toLowerCase() === 'direct manager') {
     return 'Direct Manager';
@@ -2247,7 +2301,7 @@ function resolveCompanyForRecord(rowData) {
 
   if (rowData.company_shortname) return rowData.company_shortname;
 
-  const idToResolve = rowData.company_entity || rowData.company_id;
+  const idToResolve = rowData.company_entity || rowData.company_id || rowData.my_company;
 
   if (idToResolve && selectCache['my_company']) {
     if (!selectCache['my_company_index_by_id']) {
@@ -2276,12 +2330,15 @@ function resolveCompanyForRecord(rowData) {
 
     if (req && req.requester) {
       if (selectCache['employee']) {
-        if (!selectCache['employee_index_by_email'] || selectCache['employee_index_by_email'].size !== selectCache['employee'].length) {
+        if (!selectCache['employee_index_by_email_or_id'] || selectCache['employee_index_by_email_or_id'].size === 0) {
           const m = new Map();
-          selectCache['employee'].forEach(x => { if (x.email) m.set(x.email.toLowerCase(), x); });
-          selectCache['employee_index_by_email'] = m;
+          selectCache['employee'].forEach(x => {
+            if (x.email) m.set(x.email.toLowerCase(), x);
+            if (x.employee_id) m.set(x.employee_id.toLowerCase(), x);
+          });
+          selectCache['employee_index_by_email_or_id'] = m;
         }
-        const emp = selectCache['employee_index_by_email'].get(req.requester.toLowerCase());
+        const emp = selectCache['employee_index_by_email_or_id'].get(req.requester.toLowerCase());
 
         if (emp) {
           if (emp.company_shortname) return emp.company_shortname;
@@ -3239,7 +3296,7 @@ function buildDropdownFiltersHTML(moduleKey) {
         }
       } else {
         for (const k of Object.keys(companyCounts)) companyCounts[k] = 0;
-        data.forEach(r => { const val = resolveCompanyKey(r.company_id); companyCounts[val] = (companyCounts[val] || 0) + 1; });
+        data.forEach(r => { const val = resolveCompanyForRecord(r); companyCounts[val] = (companyCounts[val] || 0) + 1; });
       }
       filterGroups.push({ key: 'my_company', label: 'Company', values: companyCounts });
 
@@ -4084,7 +4141,7 @@ async function renderTableView(moduleKey, page = 1, skipFetch = false) {
 
     const dropdownFiltersHTML = buildDropdownFiltersHTML(moduleKey);
     const isSidebarModule = (moduleKey === 'employee' || moduleKey === 'employee_active' || moduleKey === 'payment' || moduleKey === 'expense' || moduleKey === 'invoice' || moduleKey === 'request' || moduleKey === 'service' || moduleKey === 'asset' || moduleKey === 'mtr' || moduleKey === 'account' || moduleKey === 'my_company' || moduleKey === 'request_activity_log' || !!(mod && mod.groupBy));
-    const noAddButtonModules = new Set(['my_company', 'employee', 'employee_active', 'payment', 'expense', 'invoice', 'account', 'service', 'asset', 'policy', 'my_approval', 'my_task', 'my_team']);
+    const noAddButtonModules = new Set(['employee', 'employee_active', 'payment', 'expense', 'invoice', 'account', 'service', 'asset', 'my_approval', 'my_task', 'my_team']);
 
     const actionsHTML = `
       ${await buildActionButtons(moduleKey)}
@@ -6865,7 +6922,11 @@ function buildDetailViewHTML(moduleKey, record) {
         const displayStyle = childKey === allChildren[0] ? 'flex' : 'none';
         const hideAddInMyApprovalChildren = moduleKey === 'my_approval'
           && ['expense', 'payment', 'invoice', 'mtr', 'service', 'asset'].includes(childKey);
-        const showChildAddButton = !hideAddInMyApprovalChildren && isChildTableActionAllowed(childKey, 'add', moduleKey);
+        const hideAddInEmployeeChildren = (moduleKey === 'employee' || moduleKey === 'employee_active')
+          && ['asset', 'service', 'expense', 'payment'].includes(childKey);
+        const showChildAddButton = !hideAddInMyApprovalChildren
+          && !hideAddInEmployeeChildren
+          && isChildTableActionAllowed(childKey, 'add', moduleKey);
 
         html += `
           <div class="tab-pane" id="tab-pane-${childKey}" style="display:${displayStyle}; flex-direction:column; height:100%; width:100%; min-height:0;">
@@ -7938,7 +7999,10 @@ async function loadChildTable(childKey, parentKey, parentPkVal, customData) {
       contentPane.selectedInlineTags = [];
 
       const empMap = {};
-      empOpts.forEach(o => { if (o.email) empMap[o.email] = o.full_name || o.email.split('@')[0]; });
+      empOpts.forEach(o => {
+        if (o.email) empMap[o.email.toLowerCase()] = o.full_name || o.email.split('@')[0];
+        if (o.employee_id) empMap[o.employee_id.toLowerCase()] = o.full_name || o.employee_id;
+      });
 
       sortChildRowsNewestFirst(childKey, data);
 
@@ -8034,7 +8098,8 @@ async function loadChildTable(childKey, parentKey, parentPkVal, customData) {
          </div>`;
       } else {
         data.forEach(cmt => {
-          const authorName = empMap[cmt.created_by] || cmt.created_by || 'System';
+          const createdByKey = (cmt.created_by || '').toLowerCase();
+          const authorName = empMap[createdByKey] || cmt.created_by || 'System';
           const authorInitial = authorName.substring(0, 1).toUpperCase();
           const date = formatDateTime(cmt.created_date) || '';
           const content = escapeHTML(cmt.comment || '');
@@ -10841,16 +10906,20 @@ window.isActionAllowedWithContext = function (childKey, actionId, parentKey) {
 
 window.isChildTableActionAllowed = function (childKey, actionId, parentKey = currentModule) {
   let normalizedParentKey = parentKey;
-
   const hashModule = window.location.hash.replace('#', '').split('/')[0];
-  const noChildAddDetailViews = ['my_request', 'my_approval', 'my_company'];
+
+  // Auto allow adding child tables under my_company detail view
+  if (actionId === 'add' && (hashModule === 'my_company' || normalizedParentKey === 'my_company' || currentModule === 'my_company')) {
+    return true;
+  }
+
+  const noChildAddDetailViews = ['my_request', 'my_approval'];
   const isNoChildAddDetailView = noChildAddDetailViews.includes(hashModule)
     || noChildAddDetailViews.includes(normalizedParentKey)
     || noChildAddDetailViews.includes(currentModule);
-  const isAllowedMyCompanyChildAdd = childKey === 'department' || childKey === 'operation_program';
 
   // These detail views never show child table add buttons, regardless of role.
-  if (actionId === 'add' && isNoChildAddDetailView && !(hashModule === 'my_company' && isAllowedMyCompanyChildAdd)) {
+  if (actionId === 'add' && isNoChildAddDetailView) {
     return false;
   }
 
@@ -11776,16 +11845,35 @@ function getFiscalYear(dateStr) {
 }
 
 function getApprovalStatusForUser(record) {
+  if (!record) return 'N/A';
   const email = (authUser && authUser.email) ? authUser.email.toLowerCase() : '';
-  if (!email) return 'N/A';
-  // Determine which tier the user is
-  if (record.tier_1_approval && record.tier_1_approval.toLowerCase() === email) {
+  const empId = (authUser && authUser.employee_id) ? authUser.employee_id.toLowerCase() : '';
+  const username = (authUser && authUser.username) ? authUser.username.toLowerCase() : '';
+  if (!email && !empId && !username) return 'N/A';
+
+  // Try parsing approval_flow first
+  let flow = record.approval_flow;
+  if (typeof flow === 'string') {
+    try { flow = JSON.parse(flow); } catch(e) {}
+  }
+  if (flow && Array.isArray(flow.steps)) {
+    const userStep = flow.steps.find(step => {
+      const app = String(step.approver || '').toLowerCase().trim();
+      return app === email || app === empId || app === username;
+    });
+    if (userStep) {
+      return userStep.status || 'Not started yet';
+    }
+  }
+
+  // Fallback to legacy fields
+  if (record.tier_1_approval && [email, empId, username].includes(record.tier_1_approval.toLowerCase().trim())) {
     return record.tier_1_status || 'Not started yet';
   }
-  if (record.tier_2_approval && record.tier_2_approval.toLowerCase() === email) {
+  if (record.tier_2_approval && [email, empId, username].includes(record.tier_2_approval.toLowerCase().trim())) {
     return record.tier_2_status || 'Not started yet';
   }
-  if (record.tier_3_approval && record.tier_3_approval.toLowerCase() === email) {
+  if (record.tier_3_approval && [email, empId, username].includes(record.tier_3_approval.toLowerCase().trim())) {
     return record.tier_3_status || 'Not started yet';
   }
   return 'N/A';
@@ -11812,18 +11900,24 @@ function resolvePolicyName(policyId) {
   return policyId;
 }
 
-function resolveEmployeeName(email) {
-  if (!email) return '';
+function resolveEmployeeName(val) {
+  if (!val) return '';
   if (selectCache['employee']) {
     if (!selectCache['employee_index_by_email'] || selectCache['employee_index_by_email'].size !== selectCache['employee'].length) {
       const m = new Map();
       selectCache['employee'].forEach(x => { if (x.email) m.set(x.email.toLowerCase(), x); });
       selectCache['employee_index_by_email'] = m;
     }
-    const e = selectCache['employee_index_by_email'].get(email.toLowerCase());
-    if (e) return e.full_name || email;
+    if (!selectCache['employee_index_by_id'] || selectCache['employee_index_by_id'].size !== selectCache['employee'].length) {
+      const m = new Map();
+      selectCache['employee'].forEach(x => { if (x.employee_id) m.set(x.employee_id.toLowerCase(), x); });
+      selectCache['employee_index_by_id'] = m;
+    }
+    const valLc = val.toLowerCase().trim();
+    const e = selectCache['employee_index_by_id'].get(valLc) || selectCache['employee_index_by_email'].get(valLc);
+    if (e) return e.full_name || val;
   }
-  return email;
+  return val;
 }
 
 async function loadDashboardView(viewKey) {
@@ -12100,10 +12194,10 @@ function buildFilterSidebar(viewKey, data) {
     });
     filterGroups.push({ key: 'rating_status', label: 'Rating', values: ratingCounts });
   } else if (viewKey === 'my_approval') {
-    // Approval Status
-    const apCounts = {};
-    data.forEach(r => { const s = getApprovalStatusForUser(r); apCounts[s] = (apCounts[s] || 0) + 1; });
-    filterGroups.push({ key: 'approval_status', label: 'SR Status', values: apCounts });
+    // SR Status filter
+    const srCounts = {};
+    data.forEach(r => { const s = r.sr_status || 'Unknown'; srCounts[s] = (srCounts[s] || 0) + 1; });
+    filterGroups.push({ key: 'sr_status', label: 'SR Status', values: srCounts });
 
     // Process Status
     const psCounts = {};
@@ -12115,10 +12209,10 @@ function buildFilterSidebar(viewKey, data) {
     data.forEach(r => { const s = r.process_status || 'Unknown'; psCounts[s] = (psCounts[s] || 0) + 1; });
     filterGroups.push({ key: 'process_status', label: 'Process Status', values: psCounts });
 
-    // Approval Status filter
-    const apCounts = {};
-    data.forEach(r => { const s = getApprovalStatusForUser(r); apCounts[s] = (apCounts[s] || 0) + 1; });
-    filterGroups.push({ key: 'approval_status', label: 'SR Status', values: apCounts });
+    // SR Status filter
+    const srCounts = {};
+    data.forEach(r => { const s = r.sr_status || 'Unknown'; srCounts[s] = (srCounts[s] || 0) + 1; });
+    filterGroups.push({ key: 'sr_status', label: 'SR Status', values: srCounts });
   } else if (viewKey === 'my_team') {
     // SR Owner filter — sr_owner is TEXT[], handle array
     const ownerCounts = {};

@@ -27,6 +27,19 @@ if (process.env.DATABASE_URL && process.env.DATABASE_URL.includes('crc_helpdesk_
 pool.query(`
   DO $$
   BEGIN
+    -- Drop obsolete tier approval columns from request table if they exist
+    IF EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'request' AND column_name = 'tier_1_approval') THEN
+      EXECUTE 'ALTER TABLE "request" DROP COLUMN IF EXISTS "tier_1_approval"';
+      EXECUTE 'ALTER TABLE "request" DROP COLUMN IF EXISTS "tier_1_status"';
+      EXECUTE 'ALTER TABLE "request" DROP COLUMN IF EXISTS "tier_1_update_date"';
+      EXECUTE 'ALTER TABLE "request" DROP COLUMN IF EXISTS "tier_2_approval"';
+      EXECUTE 'ALTER TABLE "request" DROP COLUMN IF EXISTS "tier_2_status"';
+      EXECUTE 'ALTER TABLE "request" DROP COLUMN IF EXISTS "tier_2_update_date"';
+      EXECUTE 'ALTER TABLE "request" DROP COLUMN IF EXISTS "tier_3_approval"';
+      EXECUTE 'ALTER TABLE "request" DROP COLUMN IF EXISTS "tier_3_status"';
+      EXECUTE 'ALTER TABLE "request" DROP COLUMN IF EXISTS "tier_3_update_date"';
+    END IF;
+
     IF EXISTS (SELECT FROM pg_tables WHERE schemaname = current_schema() AND tablename = 'request_detail') THEN
       EXECUTE 'ALTER TABLE request_detail RENAME TO "comment"';
     END IF;
@@ -221,6 +234,71 @@ pool.query(`
         END $seed$;
       ';
     END IF;
+
+    -- Ensure legacy request databases have the approval tier columns before
+    -- triggers and workspace views reference them.
+    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'request' AND column_name = 'tier_1_approval') THEN
+      EXECUTE 'ALTER TABLE "request" ADD COLUMN tier_1_approval TEXT';
+    END IF;
+    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'request' AND column_name = 'tier_1_status') THEN
+      EXECUTE 'ALTER TABLE "request" ADD COLUMN tier_1_status VARCHAR(100) DEFAULT ''Not started yet''';
+    END IF;
+    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'request' AND column_name = 'tier_1_update_date') THEN
+      EXECUTE 'ALTER TABLE "request" ADD COLUMN tier_1_update_date TIMESTAMP';
+    END IF;
+    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'request' AND column_name = 'tier_2_approval') THEN
+      EXECUTE 'ALTER TABLE "request" ADD COLUMN tier_2_approval TEXT';
+    END IF;
+    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'request' AND column_name = 'tier_2_status') THEN
+      EXECUTE 'ALTER TABLE "request" ADD COLUMN tier_2_status VARCHAR(100) DEFAULT ''Not started yet''';
+    END IF;
+    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'request' AND column_name = 'tier_2_update_date') THEN
+      EXECUTE 'ALTER TABLE "request" ADD COLUMN tier_2_update_date TIMESTAMP';
+    END IF;
+    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'request' AND column_name = 'tier_3_approval') THEN
+      EXECUTE 'ALTER TABLE "request" ADD COLUMN tier_3_approval TEXT';
+    END IF;
+    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'request' AND column_name = 'tier_3_status') THEN
+      EXECUTE 'ALTER TABLE "request" ADD COLUMN tier_3_status VARCHAR(100) DEFAULT ''Not started yet''';
+    END IF;
+    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'request' AND column_name = 'tier_3_update_date') THEN
+      EXECUTE 'ALTER TABLE "request" ADD COLUMN tier_3_update_date TIMESTAMP';
+    END IF;
+
+    WITH approval_backfill AS (
+      SELECT
+        r.request_id,
+        CASE
+          WHEN LOWER(COALESCE(NULLIF(p.tier1_approval, ''), 'Direct manager')) = 'direct manager'
+            AND LOWER(COALESCE(p.approval_level, '')) NOT LIKE '%tier 0%'
+          THEN NULLIF(e.direct_manager, '')
+          ELSE NULLIF(p.tier1_approval, '')
+        END AS resolved_tier_1_approval,
+        NULLIF(p.tier2_approval, '') AS resolved_tier_2_approval,
+        NULLIF(p.tier3_approval, '') AS resolved_tier_3_approval,
+        NULLIF(p.policy_lead, '') AS resolved_policy_lead,
+        NULLIF(p.sr_owner, '') AS resolved_sr_owner
+      FROM "request" r
+      JOIN policy_and_program p ON r.request_type = p.policy_id::text
+      LEFT JOIN employee e ON LOWER(e.employee_id) = LOWER(r.requester)
+        OR LOWER(e.email) = LOWER(r.requester)
+        OR LOWER(e.username) = LOWER(r.requester)
+    )
+    UPDATE "request" r
+    SET tier_1_approval = COALESCE(NULLIF(r.tier_1_approval, ''), b.resolved_tier_1_approval),
+        tier_2_approval = COALESCE(NULLIF(r.tier_2_approval, ''), b.resolved_tier_2_approval),
+        tier_3_approval = COALESCE(NULLIF(r.tier_3_approval, ''), b.resolved_tier_3_approval),
+        policy_lead = COALESCE(NULLIF(r.policy_lead, ''), b.resolved_policy_lead),
+        sr_owner = COALESCE(r.sr_owner, CASE WHEN b.resolved_sr_owner IS NULL THEN NULL ELSE ARRAY[b.resolved_sr_owner] END)
+    FROM approval_backfill b
+    WHERE r.request_id = b.request_id
+      AND (
+        NULLIF(r.tier_1_approval, '') IS NULL
+        OR NULLIF(r.tier_2_approval, '') IS NULL
+        OR NULLIF(r.tier_3_approval, '') IS NULL
+        OR NULLIF(r.policy_lead, '') IS NULL
+        OR r.sr_owner IS NULL
+      );
 
     -- Migrate cms_tenant_info domain if it exists
     IF EXISTS (SELECT FROM pg_tables WHERE schemaname = current_schema() AND tablename = 'cms_tenant_info') THEN
@@ -1355,5 +1433,21 @@ async function seedDefaultPermissions() {
       [table_name, column_name]
     );
   }
+
+  // ── 3. Clean up obsolete columns from column_permissions ──────────────────
+  await pool.query(
+    `DELETE FROM column_permissions
+     WHERE id IN (
+       SELECT cp.id
+       FROM column_permissions cp
+       LEFT JOIN information_schema.columns c
+         ON cp.table_name = c.table_name
+         AND cp.column_name = c.column_name
+         AND c.table_schema = current_schema()
+       WHERE c.column_name IS NULL
+         AND cp.table_name NOT IN (${placeholders})
+     )`,
+    EXCLUDED_TABLES
+  );
 }
 
