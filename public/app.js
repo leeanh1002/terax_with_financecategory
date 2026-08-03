@@ -2086,10 +2086,10 @@ function getFilterStorageKey(moduleKey) {
     const userStr = localStorage.getItem('crc_user');
     if (userStr) {
       const userObj = JSON.parse(userStr);
-      empId = userObj.employee_id || userObj.employeeId || 'guest';
+      empId = userObj.employee_id || userObj.employeeId || userObj.email || userObj.username || userObj.id || 'guest';
     }
   } catch (e) {}
-  empId = String(empId).toLowerCase().trim();
+  empId = String(empId).toLowerCase().trim().replace(/[^a-z0-9_-]/g, '_');
   return `crc_filter_${empId}_${moduleKey}`;
 }
 
@@ -2123,24 +2123,29 @@ window.savePersistedFilters = function (moduleKey) {
 
 window.loadPersistedFilters = function (moduleKey) {
   if (!moduleKey) return;
+  const isDashboard = ['my_request', 'my_approval', 'my_task', 'my_team'].includes(moduleKey);
+
+  if (isDashboard) {
+    dashboardFilters = {};
+  } else {
+    activeDropdownFilters[moduleKey] = {};
+  }
+
   try {
     const key = getFilterStorageKey(moduleKey);
     const saved = localStorage.getItem(key);
     if (!saved) return;
     const payload = JSON.parse(saved);
 
-    const isDashboard = ['my_request', 'my_approval', 'my_task', 'my_team'].includes(moduleKey);
-
     if (payload.dropdownFilters && typeof payload.dropdownFilters === 'object') {
       if (isDashboard) {
-        dashboardFilters = {};
         for (const [fKey, valArray] of Object.entries(payload.dropdownFilters)) {
           if (Array.isArray(valArray) && valArray.length > 0) {
             dashboardFilters[fKey] = new Set(valArray);
           }
         }
       } else {
-        if (!activeDropdownFilters[moduleKey]) activeDropdownFilters[moduleKey] = {};
+        activeDropdownFilters[moduleKey] = {};
         for (const [fKey, valArray] of Object.entries(payload.dropdownFilters)) {
           if (Array.isArray(valArray) && valArray.length > 0) {
             activeDropdownFilters[moduleKey][fKey] = new Set(valArray);
