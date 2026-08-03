@@ -11855,18 +11855,24 @@ function resolvePolicyName(policyId) {
   return policyId;
 }
 
-function resolveEmployeeName(email) {
-  if (!email) return '';
+function resolveEmployeeName(val) {
+  if (!val) return '';
   if (selectCache['employee']) {
     if (!selectCache['employee_index_by_email'] || selectCache['employee_index_by_email'].size !== selectCache['employee'].length) {
       const m = new Map();
       selectCache['employee'].forEach(x => { if (x.email) m.set(x.email.toLowerCase(), x); });
       selectCache['employee_index_by_email'] = m;
     }
-    const e = selectCache['employee_index_by_email'].get(email.toLowerCase());
-    if (e) return e.full_name || email;
+    if (!selectCache['employee_index_by_id'] || selectCache['employee_index_by_id'].size !== selectCache['employee'].length) {
+      const m = new Map();
+      selectCache['employee'].forEach(x => { if (x.employee_id) m.set(x.employee_id.toLowerCase(), x); });
+      selectCache['employee_index_by_id'] = m;
+    }
+    const valLc = val.toLowerCase().trim();
+    const e = selectCache['employee_index_by_id'].get(valLc) || selectCache['employee_index_by_email'].get(valLc);
+    if (e) return e.full_name || val;
   }
-  return email;
+  return val;
 }
 
 async function loadDashboardView(viewKey) {
