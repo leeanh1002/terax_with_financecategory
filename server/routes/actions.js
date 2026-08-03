@@ -743,7 +743,6 @@ router.post('/execute', async (req, res) => {
       await client.query(
         `UPDATE request
          SET sr_status = 'Pending Approval',
-             tier_1_status = 'Pending Approval',
              sr_submitted_date = CURRENT_TIMESTAMP,
              approval_flow = $2,
              log = COALESCE(log, '[]'::jsonb) || $3::jsonb
@@ -820,7 +819,6 @@ router.post('/execute', async (req, res) => {
 
           if (isApprover || (isSuperAdmin && level === flow.current_level)) {
             const tzTimeStr = new Date().toISOString();
-            const approvedLevel = level;
 
             flow.steps[stepIdx].status = 'Approved';
             flow.steps[stepIdx].action_by = user.email || user.employee_id;
@@ -829,9 +827,6 @@ router.post('/execute', async (req, res) => {
             flow.audit_log.push(JSON.parse(logMsg));
 
             logUpdates.push(logMsg);
-            if (approvedLevel >= 1 && approvedLevel <= 3) {
-              dateUpdates.push(`tier_${approvedLevel}_update_date = CURRENT_TIMESTAMP`);
-            }
 
             // If the user approved this level via override (i.e., not the designated approver),
             // we must not cascade to subsequent levels.
@@ -872,16 +867,6 @@ router.post('/execute', async (req, res) => {
         let values = [record_id, JSON.stringify(flow), user.employee_id || user.email];
         let valIdx = 4;
 
-        const tierStatuses = [1, 2, 3].map(tier => {
-          const step = flow.steps.find(s => Number(s.level) === tier);
-          return step ? step.status : null;
-        });
-        updateClauses.push(
-          `tier_1_status = $${valIdx++}`,
-          `tier_2_status = $${valIdx++}`,
-          `tier_3_status = $${valIdx++}`
-        );
-        values.push(...tierStatuses);
 
         if (finalSrStatus) {
           updateClauses.push(`sr_status = $${valIdx++}`);
@@ -936,30 +921,11 @@ router.post('/execute', async (req, res) => {
         const logMsg = JSON.stringify({ timestamp: tzTimeStr, user: (user.employee_id || user.email), action: `rejected Tier ${level}` }, null, 2);
         flow.audit_log.push(JSON.parse(logMsg));
 
-        let dateUpdates = [];
-        if (level >= 1 && level <= 3) {
-          dateUpdates.push(`tier_${level}_update_date = CURRENT_TIMESTAMP`);
-        }
-
         let updateClauses = [
           `approval_flow = $2`, `sr_status = 'Rejected'`, `updated_by = $3`,
           `log = COALESCE(log, '[]'::jsonb) || $4::jsonb`
         ];
         let rejectValues = [record_id, JSON.stringify(flow), user.employee_id || user.email, JSON.stringify([JSON.parse(logMsg)])];
-        let rejectValIdx = 5;
-        const tierStatuses = [1, 2, 3].map(tier => {
-          const step = flow.steps.find(s => Number(s.level) === tier);
-          return step ? step.status : null;
-        });
-        updateClauses.push(
-          `tier_1_status = $${rejectValIdx++}`,
-          `tier_2_status = $${rejectValIdx++}`,
-          `tier_3_status = $${rejectValIdx++}`
-        );
-        rejectValues.push(...tierStatuses);
-        if (dateUpdates.length > 0) {
-          updateClauses.push(...dateUpdates);
-        }
 
         await client.query(
           `UPDATE request SET ${updateClauses.join(', ')} WHERE request_id = $1`,

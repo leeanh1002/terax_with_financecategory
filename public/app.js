@@ -509,6 +509,122 @@ window.getFormattedRequestCode = function (record) {
   return `${processCode}-${dateStr}-${reqPrefix}-${reqNum}`;
 };
 
+function formatFileNameDisplay(val) {
+  if (!val) return '';
+  if (typeof val !== 'string') return String(val);
+  if (val.startsWith('data:')) return 'Attached File';
+  const raw = val.split('/').pop().split('?')[0];
+  const cleanName = raw.replace(/^(upload_\d+_\d*_?|\d{10,}_?)/i, '') || raw || 'Attachment';
+  return cleanName;
+}
+
+window.getBadgeStyles = function (status) {
+  const s = String(status || '').toLowerCase().trim();
+  if (['active', 'approved', 'completed', 'ready for payment', 'ready to issue', 'issued', 'paid', 'yes', 'true', 'success'].includes(s) || s.includes('approved') || s.includes('completed')) {
+    return 'background: #ECFDF5; color: #10B981; border: 1px solid rgba(16, 185, 129, 0.2);';
+  }
+  if (['inactive', 'resigned', 'rejected', 'cancelled', 'failed', 'no', 'false', 'void', 'closed'].includes(s) || s.includes('rejected') || s.includes('cancel')) {
+    return 'background: #FEF2F2; color: #EF4444; border: 1px solid rgba(239, 68, 68, 0.2);';
+  }
+  if (s.includes('approval') || s.includes('warn')) {
+    return 'background: #FFFBEB; color: #F59E0B; border: 1px solid rgba(245, 158, 11, 0.2);';
+  }
+  if (['processing', 'pending'].includes(s) || s.includes('pending') || s.includes('processing')) {
+    return 'background: #EFF6FF; color: #3B82F6; border: 1px solid rgba(59, 130, 246, 0.2);';
+  }
+  if (s.includes('draft') || s.includes('not started')) {
+    return 'background: #F3F4F6; color: #6B7280; border: 1px solid rgba(107, 114, 128, 0.2);';
+  }
+  return 'background: #FFF1E8; color: #F97316; border: 1px solid rgba(249, 115, 22, 0.2);';
+};
+
+function renderApprovalFlowWidget(record) {
+  let flow = record ? record.approval_flow : null;
+  if (typeof flow === 'string') {
+    try { flow = JSON.parse(flow); } catch(e) {}
+  }
+  
+  if (!flow || !Array.isArray(flow.steps) || flow.steps.length === 0) {
+    const fallbackSteps = [];
+    if (record && (record.policy_lead || record.sr_owner)) {
+      if (record.policy_lead) {
+        fallbackSteps.push({ level: 1, approver: record.policy_lead, status: record.sr_status === 'Approved' ? 'Approved' : (record.sr_status === 'Rejected' ? 'Rejected' : 'Pending Approval') });
+      }
+      if (record.sr_owner) {
+        const srOwnerVal = Array.isArray(record.sr_owner) ? record.sr_owner.join(', ') : record.sr_owner;
+        fallbackSteps.push({ level: 2, approver: srOwnerVal, status: record.sr_status === 'Approved' ? 'Approved' : 'Not started yet' });
+      }
+    }
+    if (fallbackSteps.length > 0) {
+      flow = { steps: fallbackSteps };
+    } else {
+      return `<div style="padding: 12px; color: #94A3B8; font-size: 13px; font-style: italic;">—</div>`;
+    }
+  }
+  
+  let html = `<div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px 20px; width: 100%;">`;
+  
+  flow.steps.forEach((step, idx) => {
+    const level = step.level || (idx + 1);
+    const status = step.status || 'Not started yet';
+    const statusLower = status.toLowerCase();
+    
+    let statusIcon = 'radio_button_unchecked';
+    if (statusLower === 'approved') {
+      statusIcon = 'check_circle';
+    } else if (statusLower === 'pending approval') {
+      statusIcon = 'hourglass_top';
+    } else if (statusLower === 'rejected') {
+      statusIcon = 'cancel';
+    }
+    
+    const approverVal = step.approver || '';
+    const approverObj = (typeof selectCache !== 'undefined' && selectCache['employee']) ? selectCache['employee'].find(e => String(e.employee_id).toLowerCase() === String(approverVal).toLowerCase() || String(e.email).toLowerCase() === String(approverVal).toLowerCase()) : null;
+    const approverName = approverObj ? approverObj.full_name : (approverVal || '—');
+    
+    const actionByVal = step.action_by || '';
+    const actionByObj = (actionByVal && typeof selectCache !== 'undefined' && selectCache['employee']) ? selectCache['employee'].find(e => String(e.employee_id).toLowerCase() === String(actionByVal).toLowerCase() || String(e.email).toLowerCase() === String(actionByVal).toLowerCase()) : null;
+    const actionByName = actionByObj ? actionByObj.full_name : actionByVal;
+    
+    const actionDate = step.action_date ? formatDateTime(step.action_date) : null;
+    let dateStr = '—';
+    if (actionDate) {
+      dateStr = actionByName && actionByName !== approverName ? `${actionDate} (By ${actionByName})` : actionDate;
+    }
+    
+    // Column 1: Tier N Approver
+    html += `
+      <div class="field-row" style="grid-column: span 1; display: flex; flex-direction: column; gap: 4px; min-height: unset; justify-content: flex-start; box-sizing: border-box; padding: 0;">
+        <div style="font-size: 13px; font-weight: 500; color: #6B7280; line-height: 1.3;">Tier ${level} Approver</div>
+        <div style="font-size: 14px; font-weight: 400; color: #111827; word-break: break-word; line-height: 1.4;">${escapeHTML(approverName)}</div>
+      </div>
+    `;
+    
+    // Column 2: Tier N Status
+    html += `
+      <div class="field-row" style="grid-column: span 1; display: flex; flex-direction: column; gap: 4px; min-height: unset; justify-content: flex-start; box-sizing: border-box; padding: 0;">
+        <div style="font-size: 13px; font-weight: 500; color: #6B7280; line-height: 1.3;">Tier ${level} Status</div>
+        <div style="font-size: 14px; font-weight: 400; color: #111827; word-break: break-word; line-height: 1.4;">
+          <span style="display: inline-flex; align-items: center; padding: 4px 8px; border-radius: 6px; font-size: 12px; font-weight: 600; ${getBadgeStyles(status)}">
+            ${escapeHTML(t_val(status))}
+          </span>
+        </div>
+      </div>
+    `;
+    
+    // Column 3: Tier N Update Date
+    html += `
+      <div class="field-row" style="grid-column: span 1; display: flex; flex-direction: column; gap: 4px; min-height: unset; justify-content: flex-start; box-sizing: border-box; padding: 0;">
+        <div style="font-size: 13px; font-weight: 500; color: #6B7280; line-height: 1.3;">Tier ${level} Update Date</div>
+        <div style="font-size: 14px; font-weight: 400; color: #111827; word-break: break-word; line-height: 1.4;">${escapeHTML(dateStr)}</div>
+      </div>
+    `;
+  });
+  
+  html += `</div>`;
+  return html;
+}
+
 function formatDateTime(val) {
   if (!val) return '';
 
@@ -5800,25 +5916,7 @@ function buildDetailViewHTML(moduleKey, record) {
       return 'badge-blue';
     };
 
-    const getBadgeStyles = (status) => {
-      const s = String(status || '').toLowerCase().trim();
-      if (['active', 'approved', 'completed', 'ready for payment', 'ready to issue', 'issued', 'paid', 'yes', 'true', 'success'].includes(s) || s.includes('approved') || s.includes('completed')) {
-        return 'background: #ECFDF5; color: #10B981; border: 1px solid rgba(16, 185, 129, 0.2);';
-      }
-      if (['inactive', 'resigned', 'rejected', 'cancelled', 'failed', 'no', 'false', 'void', 'closed'].includes(s) || s.includes('rejected') || s.includes('cancel')) {
-        return 'background: #FEF2F2; color: #EF4444; border: 1px solid rgba(239, 68, 68, 0.2);';
-      }
-      if (s.includes('approval') || s.includes('warn')) {
-        return 'background: #FFFBEB; color: #F59E0B; border: 1px solid rgba(245, 158, 11, 0.2);';
-      }
-      if (['processing', 'pending'].includes(s) || s.includes('pending') || s.includes('processing')) {
-        return 'background: #EFF6FF; color: #3B82F6; border: 1px solid rgba(59, 130, 246, 0.2);';
-      }
-      if (s.includes('draft') || s.includes('not started')) {
-        return 'background: #F3F4F6; color: #6B7280; border: 1px solid rgba(107, 114, 128, 0.2);';
-      }
-      return 'background: #FFF1E8; color: #F97316; border: 1px solid rgba(249, 115, 22, 0.2);';
-    };
+    const getBadgeStyles = window.getBadgeStyles;
 
     // Dynamically build Header Title
     let headerTitle = '';
@@ -6138,6 +6236,15 @@ function buildDetailViewHTML(moduleKey, record) {
         val = resolveLookupValue(moduleKey, row.key, val);
       }
 
+      if (row.key === 'approval_flow') {
+        const colSpan = `grid-column: span ${gridCols};`;
+        return `
+          <div class="field-row" style="${colSpan} display: flex; flex-direction: column; gap: 4px; min-height: unset; justify-content: flex-start; box-sizing: border-box; padding: 0; width: 100%;">
+            ${renderApprovalFlowWidget(record)}
+          </div>
+        `;
+      }
+
       if (val instanceof Array) {
         val = val.map(v => typeof v === 'object' ? JSON.stringify(v) : v).join(', ');
       }
@@ -6205,8 +6312,8 @@ function buildDetailViewHTML(moduleKey, record) {
         if (lowerVal.match(/[.](jpeg|jpg|gif|png|webp|svg)/) || lowerVal.includes('data:image')) {
           valHTML = `<a href="${escapeHTML(val)}" target="_blank" style="display:inline-block;"><img src="${escapeHTML(val)}" style="max-width:200px; max-height:200px; border-radius:8px; border:1px solid #E2E8F0;" /></a>`;
         } else {
-          const fileName = val.split('/').pop() || 'Download File';
-          valHTML = `<a href="${escapeHTML(val)}" target="_blank" style="display:inline-flex; align-items:center; gap:6px; color:#2563EB; font-weight:600; text-decoration:none;"><span class="material-symbols-rounded" style="font-size:16px;">download</span> ${escapeHTML(fileName)}</a>`;
+          const cleanFileName = formatFileNameDisplay(val);
+          valHTML = `<a href="${escapeHTML(val)}" target="_blank" download="${escapeHTML(cleanFileName)}" style="display:inline-flex; align-items:center; gap:6px; color:#2563EB; font-weight:600; text-decoration:none;"><span class="material-symbols-rounded" style="font-size:16px;">attach_file</span> ${escapeHTML(cleanFileName)}</a>`;
         }
       } else if (row.key === 'changes') {
         let formattedChanges = '';
@@ -7767,7 +7874,7 @@ async function loadChildTable(childKey, parentKey, parentPkVal, customData) {
               if (isImg) {
                 attachmentsHtml += `<div style="border:1px solid var(--border); border-radius:6px; overflow:hidden; display:inline-block; max-width:100%; cursor:pointer;" onclick="const m=document.createElement('div');m.style.position='fixed';m.style.inset='0';m.style.background='rgba(0,0,0,0.8)';m.style.zIndex='9999';m.style.display='flex';m.style.alignItems='center';m.style.justifyContent='center';m.onclick=()=>m.remove();const i=document.createElement('img');i.src='${fileStr}';i.style.maxWidth='90%';i.style.maxHeight='90%';i.style.borderRadius='8px';m.appendChild(i);document.body.appendChild(m);"><img src="${fileStr}" style="width:100%; height:auto; display:block; max-height:200px; object-fit:contain;" title="Click to enlarge" /></div>`;
               } else {
-                const rawName = fileStr.split('/').pop().replace(/^upload_\d+_\d*_?/, '') || 'Attachment';
+                const rawName = formatFileNameDisplay(fileStr);
                 const downloadFileName = escapeHTML(rawName);
                 attachmentsHtml += `<a href="${fileStr}" target="_blank" download="${downloadFileName}" style="display:inline-flex; align-items:center; gap:6px; padding:6px 12px; background:var(--bg-hover); border:1px solid var(--border); border-radius:6px; font-size:11px; color:var(--text); text-decoration:none;"><span class="material-symbols-rounded" style="font-size:14px;">attach_file</span> ${downloadFileName}</a>`;
               }
@@ -9165,11 +9272,12 @@ async function renderFieldHTML(moduleKey, field, record) {
     html += `<datalist id="${listId}">${uniqueVals.map(v => `<option value="${v}">`).join('')}</datalist>`;
   } else if (field.type === 'file') {
     const acceptStr = field.accept ? `accept="${field.accept}"` : '';
-    const displayVal = val ? 'File attached' : 'Choose File or Drag & Drop here';
+    const cleanName = val ? formatFileNameDisplay(val) : '';
+    const displayVal = val ? cleanName : 'Choose File or Drag & Drop here';
     html += `
       <div class="file-upload-container" onclick="document.getElementById('f-${field.key}').click()">
-        <span class="material-symbols-rounded file-upload-icon">upload_file</span>
-        <div class="file-upload-text">${displayVal}</div>
+        <span class="material-symbols-rounded file-upload-icon">${val ? 'attach_file' : 'upload_file'}</span>
+        <div class="file-upload-text">${escapeHTML(displayVal)}</div>
         <div class="file-upload-hint">Max file size: 10MB (PDF, DOC, DOCX, XLS, XLSX, PNG, JPG)</div>
         <input type="file" id="f-${field.key}" name="${field.key}" ${acceptStr} onchange="handleFileChange(this, '${field.key}')" style="display: none;" />
       </div>
@@ -9180,7 +9288,7 @@ async function renderFieldHTML(moduleKey, field, record) {
     if (val && val.startsWith('data:image')) {
       html += `<img src="${val}" alt="Preview" style="max-width:100px; max-height:100px; border-radius:4px;" />`;
     } else if (val) {
-      html += `<span style="font-size:11px;color:var(--text-muted)">File attached</span>`;
+      html += `<div style="display:inline-flex; align-items:center; gap:6px; font-size:11px; color:var(--accent); font-weight:600;"><span class="material-symbols-rounded" style="font-size:14px;">attach_file</span> ${escapeHTML(cleanName)}</div>`;
     }
     html += `</div>`;
   } else {
@@ -11958,14 +12066,13 @@ function getCurrentStep(r) {
   if (r.sr_status === 'Draft') return 'Not started';
   if (r.process_status === 'Not started yet') return 'Not started';
 
-  if (r.tier_1_status === 'Pending Approval' || r.tier_1_status === 'Not started yet' || !r.tier_1_status) {
-    return 'Manager Approval';
+  let flow = r.approval_flow;
+  if (typeof flow === 'string') {
+    try { flow = JSON.parse(flow); } catch(e) {}
   }
-  if (r.tier_2_status === 'Pending Approval' || r.tier_2_status === 'Not started yet' || !r.tier_2_status) {
-    return 'Director Approval';
-  }
-  if (r.tier_3_status === 'Pending Approval' || r.tier_3_status === 'Not started yet' || !r.tier_3_status) {
-    return 'Final Review';
+  if (flow && Array.isArray(flow.steps) && flow.steps.length > 0) {
+    const pendingStep = flow.steps.find(s => s.status && s.status.toLowerCase() === 'pending approval');
+    if (pendingStep) return `Tier ${pendingStep.level} Approval`;
   }
   return 'Processing';
 }
@@ -13365,10 +13472,7 @@ window.submitRequestForm = async function (status, moduleKey, pkVal) {
     statusInput.value = status;
   }
   const requestSubmitData = ['Submitted', 'Pending Approval', 'Submit'].includes(status)
-    ? {
-      sr_status: 'Pending Approval',
-      tier_1_status: 'Pending Approval'
-    }
+    ? { sr_status: 'Pending Approval' }
     : { sr_status: status };
 
   const draftBtn = document.getElementById('form-modal-draft');

@@ -307,11 +307,15 @@ function isUserNamedOnRequest(targetRequest, user) {
   return valueContainsIdentity(targetRequest.requester, userIds) ||
     valueContainsIdentity(targetRequest.sr_creater, userIds) ||
     valueContainsIdentity(targetRequest.policy_lead, userIds) ||
-    valueContainsIdentity(targetRequest.sr_owner, userIds);
+    valueContainsIdentity(targetRequest.sr_owner, userIds) ||
+    valueContainsIdentity(targetRequest.tier_1_approval, userIds) ||
+    valueContainsIdentity(targetRequest.tier_2_approval, userIds) ||
+    valueContainsIdentity(targetRequest.tier_3_approval, userIds) ||
+    approvalFlowContainsApprover(targetRequest.approval_flow, userIds, false);
 }
 
 async function canUserViewRequestInView(targetRequest, user, viewName) {
-  const normalizedView = String(viewName || '').toLowerCase();
+  const normalizedView = String(viewName || '').toLowerCase().replace(/-/g, '_');
   if (!['my_request', 'my_approval', 'my_task', 'my_team'].includes(normalizedView)) return true;
 
   const userIds = [user.employee_id, user.email, user.username, user.full_name]
@@ -319,38 +323,12 @@ async function canUserViewRequestInView(targetRequest, user, viewName) {
     .filter(Boolean);
   if (userIds.length === 0) return false;
 
-  if (!isUserNamedOnRequest(targetRequest, user)) return false;
-
-  if (normalizedView === 'my_request') {
-    return valueContainsIdentity(targetRequest.requester, userIds) ||
-      valueContainsIdentity(targetRequest.sr_creater, userIds);
-  }
-
-  if (normalizedView === 'my_approval') {
-    const srStatus = String(targetRequest.sr_status || '').trim().toLowerCase();
-    if (srStatus === 'draft') return false;
-    return (
-      String(targetRequest.tier_1_status || '').trim().toLowerCase() === 'pending approval' &&
-      valueContainsIdentity(targetRequest.tier_1_approval, userIds)
-    ) || (
-        String(targetRequest.tier_2_status || '').trim().toLowerCase() === 'pending approval' &&
-        valueContainsIdentity(targetRequest.tier_2_approval, userIds)
-      ) || (
-        String(targetRequest.tier_3_status || '').trim().toLowerCase() === 'pending approval' &&
-        valueContainsIdentity(targetRequest.tier_3_approval, userIds)
-      ) || approvalFlowContainsApprover(targetRequest.approval_flow, userIds, true);
-  }
-
-  if (normalizedView === 'my_task') {
-    const srStatus = String(targetRequest.sr_status || '').trim().toLowerCase();
-    return ['approved', 'closed'].includes(srStatus) &&
-      valueContainsIdentity(targetRequest.sr_owner, userIds);
-  }
+  // If the user is explicitly named on the request (requester, creator, policy lead, owner, or approver), allow detail view
+  if (isUserNamedOnRequest(targetRequest, user)) return true;
 
   if (normalizedView === 'my_team') {
     const srStatus = String(targetRequest.sr_status || '').trim().toLowerCase();
     if (['draft', 'rejected', 'cancelled'].includes(srStatus)) return false;
-    if (valueContainsIdentity(targetRequest.policy_lead, userIds)) return true;
 
     const srOwnerArr = Array.isArray(targetRequest.sr_owner)
       ? targetRequest.sr_owner
@@ -367,7 +345,7 @@ async function canUserViewRequestInView(targetRequest, user, viewName) {
     return mgrRes.rows.length > 0;
   }
 
-  return true;
+  return false;
 }
 
 // POST /api/table/:tableName/bulk (CSV Import Route)
@@ -1278,8 +1256,6 @@ router.get('/:tableName/:id', async (req, res) => {
               : (targetRequest.sr_owner ? [targetRequest.sr_owner.toLowerCase()] : []);
             const policyLead = (targetRequest.policy_lead || '').toLowerCase();
 
-
-
             let isInApprovalFlow = false;
             if (targetRequest.approval_flow && Array.isArray(targetRequest.approval_flow.steps)) {
               isInApprovalFlow = targetRequest.approval_flow.steps.some(step =>
@@ -1287,6 +1263,7 @@ router.get('/:tableName/:id', async (req, res) => {
               );
             }
 
+<<<<<<< HEAD
             let isTaggedInComment = false;
             if (targetRequest.request_id) {
               try {
@@ -1311,6 +1288,20 @@ router.get('/:tableName/:id', async (req, res) => {
               try {
                 const mgrRes = await pool.query(
                   `SELECT 1 FROM "employee" 
+=======
+          const isDirectlyInvolved = (
+            userEmployeeId === requester || userEmployeeId === creator ||
+            srOwnerArr.includes(userEmployeeId) || userEmployeeId === policyLead ||
+            userEmployeeId === tier1Approver || userEmployeeId === tier2Approver || userEmployeeId === tier3Approver ||
+            isInApprovalFlow || isTaggedInComment
+          );
+          
+          let isManager = false;
+          if (!isDirectlyInvolved && srOwnerArr.length > 0) {
+            try {
+              const mgrRes = await pool.query(
+                `SELECT 1 FROM "employee" 
+>>>>>>> c4f2400 (feat: migrate tier columns to approval_flow jsonb, fix permissions & update 3-column approval status display)
                  WHERE LOWER(employee_id) = ANY($1) AND LOWER(direct_manager) = $2 
                  LIMIT 1`,
                   [srOwnerArr, userEmployeeId]

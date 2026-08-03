@@ -169,7 +169,8 @@ async function triggerNotifications(tableName, oldRecord, newRecord) {
                     if (newStatus === 'Pending Approval') {
                         const title = `✍️ Action Required: Pending Approval`;
                         const body = `Please review: ${newRecord.request_type || 'Request'} | ${newRecord.description || ''}`;
-                        await createNotification([approverId], title, body, baseLink, context);
+                        const approvalLink = `my_approval/${newRecord.request_id}`;
+                        await createNotification([approverId], title, body, approvalLink, context);
                     }
                 }
             };
