@@ -161,6 +161,11 @@ pool.query(`
       EXECUTE 'UPDATE "expense" ex SET my_company = mc.company_shortname FROM "request" r JOIN "employee" e ON r.requester = e.employee_id JOIN "my_company" mc ON e.company_id = mc.my_company_id WHERE ex.request = r.request_id';
     END IF;
 
+    -- Add current_owner to request table
+    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'request' AND column_name = 'current_owner') THEN
+      EXECUTE 'ALTER TABLE "request" ADD COLUMN current_owner TEXT';
+    END IF;
+
     -- Migrate cms_tenant_info domain if it exists
     IF EXISTS (SELECT FROM pg_tables WHERE schemaname = current_schema() AND tablename = 'cms_tenant_info') THEN
       UPDATE cms_tenant_info 
