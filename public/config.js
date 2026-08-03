@@ -654,7 +654,7 @@ const MODULES = {
       { key: 'total_value', label: 'TOTAL VALUE' },
       { key: 'total_value_in_vnd', label: 'TOTAL VALUE IN VND' },
       { section: 'request information' },
-      { key: 'request', label: 'REQUEST' },
+      { key: 'request', label: 'REQUEST', optionsFrom: 'request', optionValue: 'request_id', optionLabel: 'description', full: true },
       { section: 'additional info' },
       { key: 'expense_id', label: 'EXPENSE ID' },
       { key: 'created_date', label: 'CREATED DATE' },
@@ -903,7 +903,7 @@ const MODULES = {
       { key: 'transaction_managed_by', label: 'TRANSACTION MANAGED BY', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name' },
       { key: 'finance_control', label: 'FINANCE CONTROL', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name' },
       { section: 'additional information' },
-      { key: 'request', label: 'REQUEST' },
+      { key: 'request', label: 'REQUEST', optionsFrom: 'request', optionValue: 'request_id', optionLabel: 'description', full: true },
       { key: 'account_infor', label: 'ACCOUNT INFOR' }
     ],
     displayName: (r) => r.account_name || r.account_id,

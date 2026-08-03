@@ -306,6 +306,9 @@ function isUserNamedOnRequest(targetRequest, user) {
 
   return valueContainsIdentity(targetRequest.requester, userIds) ||
     valueContainsIdentity(targetRequest.sr_creater, userIds) ||
+    valueContainsIdentity(targetRequest.tier_1_approval, userIds) ||
+    valueContainsIdentity(targetRequest.tier_2_approval, userIds) ||
+    valueContainsIdentity(targetRequest.tier_3_approval, userIds) ||
     valueContainsIdentity(targetRequest.policy_lead, userIds) ||
     valueContainsIdentity(targetRequest.sr_owner, userIds) ||
     valueContainsIdentity(targetRequest.tier_1_approval, userIds) ||
@@ -1249,6 +1252,9 @@ router.get('/:tableName/:id', async (req, res) => {
           }
 
           if (!isSuperAdmin && !isAdmin) {
+            const userIdentities = [userEmployeeId, req.user.email, req.user.username, req.user.full_name]
+              .map(v => String(v || '').trim().toLowerCase())
+              .filter(Boolean);
 
             const requester = (targetRequest.requester || '').toLowerCase();
             const creator = (targetRequest.sr_creater || '').toLowerCase();
@@ -1279,8 +1285,12 @@ router.get('/:tableName/:id', async (req, res) => {
             }
 
             const isDirectlyInvolved = (
-              userEmployeeId === requester || userEmployeeId === creator ||
-              srOwnerArr.includes(userEmployeeId) || userEmployeeId === policyLead ||
+              userIdentities.includes(requester) || userIdentities.includes(creator) ||
+              srOwnerArr.some(owner => userIdentities.includes(owner)) ||
+              userIdentities.includes(policyLead) ||
+              valueContainsIdentity(targetRequest.tier_1_approval, userIdentities) ||
+              valueContainsIdentity(targetRequest.tier_2_approval, userIdentities) ||
+              valueContainsIdentity(targetRequest.tier_3_approval, userIdentities) ||
               isInApprovalFlow || isTaggedInComment
             );
 

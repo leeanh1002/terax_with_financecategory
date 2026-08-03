@@ -808,6 +808,8 @@ router.post('/execute', async (req, res) => {
         if (!isCurrentApprover && !isSuperAdminUser) {
           throw new Error(`You are not authorized to approve Tier ${level}`);
         }
+        flow.total_levels = maxConfiguredTier;
+      }
 
         while (level <= flow.total_levels) {
           const stepIdx = level - 1;
@@ -844,11 +846,17 @@ router.post('/execute', async (req, res) => {
 
         console.log(`[APPROVE] Finished loop. new level=${level}, total=${flow.total_levels}`);
         let finalSrStatus = null;
-        if (level <= flow.total_levels) {
-          flow.steps[level - 1].status = 'Pending Approval';
+        const nextStepIdx = flow.steps.findIndex(step =>
+          Number(step.level) > level &&
+          String(step.status || '').trim().toLowerCase() === 'not started yet' &&
+          String(step.approver || '').trim()
+        );
+
+        if (nextStepIdx >= 0) {
+          flow.current_level = Number(flow.steps[nextStepIdx].level) || (nextStepIdx + 1);
+          flow.steps[nextStepIdx].status = 'Pending Approval';
         } else {
-          // Final Approval
-          console.log(`[APPROVE] Final approval reached.`);
+          flow.current_level = Number(flow.total_levels) + 1;
           finalSrStatus = 'Approved';
         }
 
@@ -856,8 +864,8 @@ router.post('/execute', async (req, res) => {
         if (!finalSrStatus) {
           const allStepsApproved = flow.steps.length > 0 && flow.steps.every(s => s.status && s.status.toLowerCase() === 'approved');
           if (allStepsApproved) {
-            console.log(`[APPROVE] Safety fallback: all steps approved, setting sr_status = Approved.`);
             finalSrStatus = 'Approved';
+            flow.current_level = Number(flow.total_levels) + 1;
           }
         }
 

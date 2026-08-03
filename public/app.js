@@ -6922,7 +6922,11 @@ function buildDetailViewHTML(moduleKey, record) {
         const displayStyle = childKey === allChildren[0] ? 'flex' : 'none';
         const hideAddInMyApprovalChildren = moduleKey === 'my_approval'
           && ['expense', 'payment', 'invoice', 'mtr', 'service', 'asset'].includes(childKey);
-        const showChildAddButton = !hideAddInMyApprovalChildren && isChildTableActionAllowed(childKey, 'add', moduleKey);
+        const hideAddInEmployeeChildren = (moduleKey === 'employee' || moduleKey === 'employee_active')
+          && ['asset', 'service', 'expense', 'payment'].includes(childKey);
+        const showChildAddButton = !hideAddInMyApprovalChildren
+          && !hideAddInEmployeeChildren
+          && isChildTableActionAllowed(childKey, 'add', moduleKey);
 
         html += `
           <div class="tab-pane" id="tab-pane-${childKey}" style="display:${displayStyle}; flex-direction:column; height:100%; width:100%; min-height:0;">
