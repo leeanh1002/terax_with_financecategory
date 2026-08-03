@@ -255,6 +255,9 @@ function isUserNamedOnRequest(targetRequest, user) {
 
   return valueContainsIdentity(targetRequest.requester, userIds) ||
     valueContainsIdentity(targetRequest.sr_creater, userIds) ||
+    valueContainsIdentity(targetRequest.tier_1_approval, userIds) ||
+    valueContainsIdentity(targetRequest.tier_2_approval, userIds) ||
+    valueContainsIdentity(targetRequest.tier_3_approval, userIds) ||
     valueContainsIdentity(targetRequest.policy_lead, userIds) ||
     valueContainsIdentity(targetRequest.sr_owner, userIds);
 }
@@ -263,60 +266,10 @@ async function canUserViewRequestInView(targetRequest, user, viewName) {
   const normalizedView = String(viewName || '').toLowerCase();
   if (!['my_request', 'my_approval', 'my_task', 'my_team'].includes(normalizedView)) return true;
 
-  const userIds = [user.employee_id, user.email, user.username, user.full_name]
-    .map(v => String(v || '').trim().toLowerCase())
-    .filter(Boolean);
-  if (userIds.length === 0) return false;
-
-  if (!isUserNamedOnRequest(targetRequest, user)) return false;
-
-  if (normalizedView === 'my_request') {
-    return valueContainsIdentity(targetRequest.requester, userIds) ||
-      valueContainsIdentity(targetRequest.sr_creater, userIds);
-  }
-
-  if (normalizedView === 'my_approval') {
-    const srStatus = String(targetRequest.sr_status || '').trim().toLowerCase();
-    if (srStatus === 'draft') return false;
-    return (
-      String(targetRequest.tier_1_status || '').trim().toLowerCase() === 'pending approval' &&
-      valueContainsIdentity(targetRequest.tier_1_approval, userIds)
-    ) || (
-        String(targetRequest.tier_2_status || '').trim().toLowerCase() === 'pending approval' &&
-        valueContainsIdentity(targetRequest.tier_2_approval, userIds)
-      ) || (
-        String(targetRequest.tier_3_status || '').trim().toLowerCase() === 'pending approval' &&
-        valueContainsIdentity(targetRequest.tier_3_approval, userIds)
-      ) || approvalFlowContainsApprover(targetRequest.approval_flow, userIds, true);
-  }
-
-  if (normalizedView === 'my_task') {
-    const srStatus = String(targetRequest.sr_status || '').trim().toLowerCase();
-    return ['approved', 'closed'].includes(srStatus) &&
-      valueContainsIdentity(targetRequest.sr_owner, userIds);
-  }
-
-  if (normalizedView === 'my_team') {
-    const srStatus = String(targetRequest.sr_status || '').trim().toLowerCase();
-    if (['draft', 'rejected', 'cancelled'].includes(srStatus)) return false;
-    if (valueContainsIdentity(targetRequest.policy_lead, userIds)) return true;
-
-    const srOwnerArr = Array.isArray(targetRequest.sr_owner)
-      ? targetRequest.sr_owner
-      : String(targetRequest.sr_owner || '').split(',').map(v => v.trim().replace(/^\[|\]$/g, '')).filter(Boolean);
-    if (srOwnerArr.length === 0) return false;
-
-    const mgrRes = await pool.query(
-      `SELECT 1 FROM "employee"
-       WHERE LOWER(employee_id) = ANY($1)
-         AND LOWER(direct_manager) = ANY($2)
-       LIMIT 1`,
-      [srOwnerArr.map(v => String(v).toLowerCase()), userIds]
-    );
-    return mgrRes.rows.length > 0;
-  }
-
-  return true;
+  // Detail pages may be opened across workspace slices. If the signed-in user
+  // is named anywhere on the request, allow the detail view. My Approvals list
+  // and approve/reject actions still enforce the current-tier sequence.
+  return isUserNamedOnRequest(targetRequest, user);
 }
 
 // POST /api/table/:tableName/bulk (CSV Import Route)
@@ -1218,6 +1171,9 @@ router.get('/:tableName/:id', async (req, res) => {
           }
 
           if (!isSuperAdmin && !isAdmin) {
+            const userIdentities = [userEmployeeId, req.user.email, req.user.username, req.user.full_name]
+              .map(v => String(v || '').trim().toLowerCase())
+              .filter(Boolean);
 
             const requester = (targetRequest.requester || '').toLowerCase();
             const creator = (targetRequest.sr_creater || '').toLowerCase();
@@ -1250,8 +1206,12 @@ router.get('/:tableName/:id', async (req, res) => {
             }
 
             const isDirectlyInvolved = (
-              userEmployeeId === requester || userEmployeeId === creator ||
-              srOwnerArr.includes(userEmployeeId) || userEmployeeId === policyLead ||
+              userIdentities.includes(requester) || userIdentities.includes(creator) ||
+              srOwnerArr.some(owner => userIdentities.includes(owner)) ||
+              userIdentities.includes(policyLead) ||
+              valueContainsIdentity(targetRequest.tier_1_approval, userIdentities) ||
+              valueContainsIdentity(targetRequest.tier_2_approval, userIdentities) ||
+              valueContainsIdentity(targetRequest.tier_3_approval, userIdentities) ||
               isInApprovalFlow || isTaggedInComment
             );
 

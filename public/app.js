@@ -6585,7 +6585,11 @@ function buildDetailViewHTML(moduleKey, record) {
         const displayStyle = childKey === allChildren[0] ? 'flex' : 'none';
         const hideAddInMyApprovalChildren = moduleKey === 'my_approval'
           && ['expense', 'payment', 'invoice', 'mtr', 'service', 'asset'].includes(childKey);
-        const showChildAddButton = !hideAddInMyApprovalChildren && isChildTableActionAllowed(childKey, 'add', moduleKey);
+        const hideAddInEmployeeChildren = (moduleKey === 'employee' || moduleKey === 'employee_active')
+          && ['asset', 'service', 'expense', 'payment'].includes(childKey);
+        const showChildAddButton = !hideAddInMyApprovalChildren
+          && !hideAddInEmployeeChildren
+          && isChildTableActionAllowed(childKey, 'add', moduleKey);
 
         html += `
           <div class="tab-pane" id="tab-pane-${childKey}" style="display:${displayStyle}; flex-direction:column; height:100%; width:100%; min-height:0;">
@@ -11337,16 +11341,21 @@ function getFiscalYear(dateStr) {
 }
 
 function getApprovalStatusForUser(record) {
-  const email = (authUser && authUser.email) ? authUser.email.toLowerCase() : '';
-  if (!email) return 'N/A';
+  const identities = [
+    authUser && authUser.employee_id,
+    authUser && authUser.email,
+    authUser && authUser.username,
+    authUser && authUser.full_name
+  ].map(v => String(v || '').trim().toLowerCase()).filter(Boolean);
+  if (identities.length === 0) return 'N/A';
   // Determine which tier the user is
-  if (record.tier_1_approval && record.tier_1_approval.toLowerCase() === email) {
+  if (record.tier_1_approval && identities.includes(String(record.tier_1_approval).trim().toLowerCase())) {
     return record.tier_1_status || 'Not started yet';
   }
-  if (record.tier_2_approval && record.tier_2_approval.toLowerCase() === email) {
+  if (record.tier_2_approval && identities.includes(String(record.tier_2_approval).trim().toLowerCase())) {
     return record.tier_2_status || 'Not started yet';
   }
-  if (record.tier_3_approval && record.tier_3_approval.toLowerCase() === email) {
+  if (record.tier_3_approval && identities.includes(String(record.tier_3_approval).trim().toLowerCase())) {
     return record.tier_3_status || 'Not started yet';
   }
   return 'N/A';
