@@ -436,12 +436,9 @@ const MODULES = {
       { key: 'sr_creater', label: 'SR Creater', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name' },
       { key: 'sr_status', label: 'SR Status', labelKey: 'col.sr_status', badge: true },
       { key: 'sr_submitted_date', label: 'Submit Date', labelKey: 'col.sr_submitted_date' },
-      { key: 'tier_1_approval', label: 'Tier 1', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name' },
-      { key: 'tier_2_approval', label: 'Tier 2', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name' },
-      { key: 'tier_3_approval', label: 'Tier 3', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name' },
       { key: 'sr_owner', label: 'SR Owner', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name' },
       { key: 'policy_lead', label: 'Policy Lead', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name' },
-            { key: 'process_status', label: 'Process Status', badge: true },
+      { key: 'process_status', label: 'Process Status', badge: true },
     ],
     fields: [
       { section: 'requester' },

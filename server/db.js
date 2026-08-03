@@ -1355,5 +1355,21 @@ async function seedDefaultPermissions() {
       [table_name, column_name]
     );
   }
+
+  // ── 3. Clean up obsolete columns from column_permissions ──────────────────
+  await pool.query(
+    `DELETE FROM column_permissions
+     WHERE id IN (
+       SELECT cp.id
+       FROM column_permissions cp
+       LEFT JOIN information_schema.columns c
+         ON cp.table_name = c.table_name
+         AND cp.column_name = c.column_name
+         AND c.table_schema = current_schema()
+       WHERE c.column_name IS NULL
+         AND cp.table_name NOT IN (${placeholders})
+     )`,
+    EXCLUDED_TABLES
+  );
 }
 
