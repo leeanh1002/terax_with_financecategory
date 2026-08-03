@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const pool = require('../db');
 const RequestModel = require('../models/requestModel');
+const { checkPermission } = require('../helpers/permissionHelper');
 
 router.get('/request-activity-log', async (req, res) => {
   const user = req.user;
@@ -204,6 +205,19 @@ router.get('/:viewType', async (req, res) => {
   try {
     const viewType = req.params.viewType; // e.g. "my-request", "my-approval", "my-task", "my-team"
     const user = req.user;
+    const viewModuleMap = {
+      'my-request': 'my_request',
+      'my-approval': 'my_approval',
+      'my-task': 'my_task',
+      'my-team': 'my_team'
+    };
+    const sliceName = viewModuleMap[viewType];
+    if (sliceName) {
+      const hasSliceAccess = await checkPermission('exception_rules', sliceName, user);
+      if (!hasSliceAccess) {
+        return res.status(403).json({ error: 'You do not have permission to view this content.' });
+      }
+    }
 
     let empId = user.employee_id;
     if (!empId && (user.email || user.username)) {
@@ -249,10 +263,15 @@ router.get('/:viewType', async (req, res) => {
         WHERE r.sr_status != 'Draft'
           ${isSuperAdmin ? '' : 'AND r.deleted_at IS NULL'}
           AND (
-            LOWER(r.tier_1_approval) = LOWER($1) OR LOWER(r.tier_1_approval) = LOWER($2) OR
-            LOWER(r.tier_2_approval) = LOWER($1) OR LOWER(r.tier_2_approval) = LOWER($2) OR
-            LOWER(r.tier_3_approval) = LOWER($1) OR LOWER(r.tier_3_approval) = LOWER($2) OR
-            EXISTS (SELECT 1 FROM jsonb_array_elements(r.approval_flow->'steps') AS step WHERE LOWER(step->>'approver') = LOWER($1) OR LOWER(step->>'approver') = LOWER($2))
+            (LOWER(COALESCE(r.tier_1_status, '')) = 'pending approval' AND (LOWER(r.tier_1_approval) = LOWER($1) OR LOWER(r.tier_1_approval) = LOWER($2))) OR
+            (LOWER(COALESCE(r.tier_2_status, '')) = 'pending approval' AND (LOWER(r.tier_2_approval) = LOWER($1) OR LOWER(r.tier_2_approval) = LOWER($2))) OR
+            (LOWER(COALESCE(r.tier_3_status, '')) = 'pending approval' AND (LOWER(r.tier_3_approval) = LOWER($1) OR LOWER(r.tier_3_approval) = LOWER($2))) OR
+            EXISTS (
+              SELECT 1
+              FROM jsonb_array_elements(r.approval_flow->'steps') AS step
+              WHERE LOWER(step->>'status') = 'pending approval'
+                AND (LOWER(step->>'approver') = LOWER($1) OR LOWER(step->>'approver') = LOWER($2))
+            )
           )
         ORDER BY r.created_date DESC NULLS LAST
         LIMIT 1000
