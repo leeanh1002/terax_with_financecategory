@@ -992,17 +992,17 @@ router.post('/execute', async (req, res) => {
       const dd = String(vnDate.getDate()).padStart(2, '0');
       const mm = String(vnDate.getMonth() + 1).padStart(2, '0');
       const yy = String(vnDate.getFullYear()).slice(-2);
-      const dateStr = \`\${dd}\${mm}\${yy}\`;
+      const dateStr = `${dd}${mm}${yy}`;
 
       const requesterEmail = user.email || '';
       const prefixEmail = requesterEmail.includes('@') ? requesterEmail.split('@')[0] : requesterEmail;
       const initials = prefixEmail.slice(0, 2).toUpperCase() || 'XX';
-      const prefix = \`\${newRequestType}-\${dateStr}-\${initials}-\`;
+      const prefix = `${newRequestType}-${dateStr}-${initials}-`;
 
       // Get next sequence number
       const seqResult = await client.query(
-        \`SELECT request_id FROM request WHERE request_id LIKE $1\`,
-        [\`\${prefix}%\`]
+        `SELECT request_id FROM request WHERE request_id LIKE $1`,
+        [`${prefix}%`]
       );
       let maxSeq = 0;
       seqResult.rows.forEach(row => {
@@ -1013,14 +1013,14 @@ router.post('/execute', async (req, res) => {
           maxSeq = seqNum;
         }
       });
-      const newPaymentReqId = \`\${prefix}\${maxSeq + 1}\`;
+      const newPaymentReqId = `${prefix}${maxSeq + 1}`;
 
       // Update payment status và payment_request ID
-      await client.query(\`
+      await client.query(`
         UPDATE payment 
         SET payment_status = $1, payment_request = $2 
         WHERE payment_id = $3
-      \`, [newPaymentStatus, newPaymentReqId, record_id]);
+      `, [newPaymentStatus, newPaymentReqId, record_id]);
 
       // Tạo request mới cho payment này
       let compName = record.company, empName = record.employee;
