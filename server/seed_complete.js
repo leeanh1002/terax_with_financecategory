@@ -263,7 +263,7 @@ const CREATOR = 'EMP-1001'; // Neo Duong
       if (!validate(expenseSchema, exp, eid)) continue;
       await client.query(`
         INSERT INTO expense (expense_id, request, expense, description, employee, value_before_vat, currency, expense_type, cost_type, created_by, created_date, log, my_company)
-        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'[]','1')
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'[]','Terax Tech Group')
       `, [eid, rid, exp.expense, exp.description, pick(empIds), val, pick(CURRENCIES), etype, pick(COST_TYPES), CREATOR, randDate(60)]);
     }
     console.log('  Seeded ' + expCount + ' expenses');
@@ -293,7 +293,7 @@ const CREATOR = 'EMP-1001'; // Neo Duong
       if (!validate(paymentSchema, pmt, pid)) continue;
       await client.query(`
         INSERT INTO payment (payment_id, request, payment_type, payment_description, value, currency, payment_method, payment_status, payment_request, created_by, created_date, log, my_company)
-        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'[]','1')
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'[]','Terax Tech Group')
       `, [pid, rid, pick(PMT_TYPES), pmt.payment_description, amt, pick(CURRENCIES), pick(PMT_METHODS), pmtStatus, null, CREATOR, randDate(45)]);
     }
     console.log('  Seeded ' + pmtCount + ' payments');
@@ -313,7 +313,7 @@ const CREATOR = 'EMP-1001'; // Neo Duong
       if (!validate(serviceSchema, svc, sid)) continue;
       await client.query(`
         INSERT INTO service (service_id, request, service_type, service_name, status, created_by, created_date, log, my_company)
-        VALUES ($1,$2,$3,$4,$5,$6,$7,'[]','1')
+        VALUES ($1,$2,$3,$4,$5,$6,$7,'[]','Terax Tech Group')
       `, [sid, svc.request, pick(SVC_TYPES), svc.service_name, svc.status, CREATOR, randDate(60)]);
     }
     console.log('  Seeded ' + svcCount + ' services');

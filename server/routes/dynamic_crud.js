@@ -801,10 +801,13 @@ router.get('/:tableName', async (req, res) => {
       ) as "${tableName}"`;
     } else if (tableName === 'asset') {
       baseTableOrCTE = `(
-        SELECT a.*, mc.company_shortname as company_id, e.full_name as current_owner_name
+        SELECT a.*, COALESCE(mc_owner.company_shortname, mc_req.company_shortname) as company_id, e.full_name as current_owner_name
         FROM "asset" a
         LEFT JOIN "employee" e ON a.current_owner = e.employee_id
-        LEFT JOIN "my_company" mc ON e.company_id = mc.my_company_id
+        LEFT JOIN "my_company" mc_owner ON e.company_id = mc_owner.my_company_id
+        LEFT JOIN "request" r ON a.request = r.request_id
+        LEFT JOIN "employee" e_req ON r.requester = e_req.employee_id
+        LEFT JOIN "my_company" mc_req ON e_req.company_id = mc_req.my_company_id
       ) as "${tableName}"`;
     } else if (tableName === 'service') {
       baseTableOrCTE = `(
