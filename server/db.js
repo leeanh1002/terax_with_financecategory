@@ -163,6 +163,46 @@ pool.query(`
 
     
 
+    -- Seed Payment Request process (policy_id = '5') if not exists or ensure valid users
+    IF EXISTS (SELECT FROM pg_tables WHERE schemaname = current_schema() AND tablename = 'policy_and_program') THEN
+      EXECUTE '
+        DO $$
+        DECLARE
+          v_emp1 TEXT;
+          v_emp2 TEXT;
+        BEGIN
+          SELECT employee_id INTO v_emp1 FROM employee ORDER BY employee_id LIMIT 1;
+          SELECT employee_id INTO v_emp2 FROM employee ORDER BY employee_id LIMIT 1 OFFSET 1;
+          
+          IF v_emp1 IS NULL THEN
+            v_emp1 := ''EMP-001'';
+          END IF;
+          IF v_emp2 IS NULL THEN
+            v_emp2 := v_emp1;
+          END IF;
+
+          INSERT INTO policy_and_program (
+            policy_id, policy_type, policy_name, description, 
+            approval_level, company_id, 
+            tier1_approval, tier2_approval, policy_lead, sr_owner
+          ) VALUES (
+            ''5'', ''Finance'', ''Payment'', ''Yêu cầu thực hiện thanh toán'', 
+            ''Tier 2'', ''1'', 
+            v_emp1, v_emp2, v_emp1, v_emp1
+          ) ON CONFLICT (policy_id) DO UPDATE SET
+            policy_type = EXCLUDED.policy_type,
+            policy_name = EXCLUDED.policy_name,
+            description = EXCLUDED.description,
+            approval_level = EXCLUDED.approval_level,
+            company_id = EXCLUDED.company_id,
+            tier1_approval = EXCLUDED.tier1_approval,
+            tier2_approval = EXCLUDED.tier2_approval,
+            policy_lead = EXCLUDED.policy_lead,
+            sr_owner = EXCLUDED.sr_owner;
+        END $$;
+      ';
+    END IF;
+
     -- Migrate cms_tenant_info domain if it exists
     IF EXISTS (SELECT FROM pg_tables WHERE schemaname = current_schema() AND tablename = 'cms_tenant_info') THEN
       UPDATE cms_tenant_info 

@@ -1648,8 +1648,15 @@ function resolveLookupValue(moduleKey, fieldKey, val) {
     }
     // 5. Request Lookup
     else if (['request', 'request_id', 'payment_request', 'expense_request', 'invoice_request', 'mtr_request', 'service_request', 'asset_request'].includes(fieldKey)) {
+      const valStr = String(val);
+      if (valStr.startsWith('INV-') && selectCache['invoice']) {
+        const invMatch = selectCache['invoice'].find(x => String(x.invoice_id) === valStr || String(x.invoice_no) === valStr);
+        if (invMatch && MODULES['invoice'] && MODULES['invoice'].displayName) {
+          return MODULES['invoice'].displayName(invMatch);
+        }
+      }
       if (selectCache['request']) {
-        const reqMatch = selectCache['request'].find(x => String(x.request_id) === String(val));
+        const reqMatch = selectCache['request'].find(x => String(x.request_id) === valStr);
         if (reqMatch && MODULES['request'] && MODULES['request'].displayName) {
           return MODULES['request'].displayName(reqMatch);
         }
@@ -1830,6 +1837,14 @@ function updatePaneMeta(title, hashOverride) {
 
 async function handleHashChange() {
   const hash = window.location.hash.substring(1); // Remove '#'
+  if (hash) {
+    const [path] = hash.split('&');
+    const parts = path.split('/');
+    if (parts[0] === 'request' && parts[1] && parts[1].startsWith('INV-')) {
+      window.location.hash = hash.replace('request/', 'invoice/');
+      return;
+    }
+  }
 
   if (window.setupCompleted === false && hash !== 'setup') {
     window.location.hash = 'setup';
