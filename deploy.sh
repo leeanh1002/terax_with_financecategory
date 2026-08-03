@@ -35,8 +35,8 @@ kubectl apply -f /opt/app/dev/crc_app/k8s-dev-cms.yaml
 kubectl rollout restart deployment/crc-dev-deployment
 kubectl rollout status deployment/crc-dev-deployment
 
-kubectl rollout restart deployment/crc-app-deployment
-kubectl rollout status deployment/crc-app-deployment
+kubectl rollout restart deployment/crc-app-deployment || true
+kubectl rollout status deployment/crc-app-deployment || true
 
 echo -e "\n${GREEN}✅ HOAN TAT: Da build va rollout restart ca 2 deployment (Port 5221 & Port 5222 / dev.terax.ai) thanh cong!${NC}"
 

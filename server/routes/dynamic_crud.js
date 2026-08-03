@@ -306,12 +306,19 @@ function isUserNamedOnRequest(targetRequest, user) {
 
   return valueContainsIdentity(targetRequest.requester, userIds) ||
     valueContainsIdentity(targetRequest.sr_creater, userIds) ||
+    valueContainsIdentity(targetRequest.tier_1_approval, userIds) ||
+    valueContainsIdentity(targetRequest.tier_2_approval, userIds) ||
+    valueContainsIdentity(targetRequest.tier_3_approval, userIds) ||
     valueContainsIdentity(targetRequest.policy_lead, userIds) ||
-    valueContainsIdentity(targetRequest.sr_owner, userIds);
+    valueContainsIdentity(targetRequest.sr_owner, userIds) ||
+    valueContainsIdentity(targetRequest.tier_1_approval, userIds) ||
+    valueContainsIdentity(targetRequest.tier_2_approval, userIds) ||
+    valueContainsIdentity(targetRequest.tier_3_approval, userIds) ||
+    approvalFlowContainsApprover(targetRequest.approval_flow, userIds, false);
 }
 
 async function canUserViewRequestInView(targetRequest, user, viewName) {
-  const normalizedView = String(viewName || '').toLowerCase();
+  const normalizedView = String(viewName || '').toLowerCase().replace(/-/g, '_');
   if (!['my_request', 'my_approval', 'my_task', 'my_team'].includes(normalizedView)) return true;
 
   const userIds = [user.employee_id, user.email, user.username, user.full_name]
@@ -319,38 +326,12 @@ async function canUserViewRequestInView(targetRequest, user, viewName) {
     .filter(Boolean);
   if (userIds.length === 0) return false;
 
-  if (!isUserNamedOnRequest(targetRequest, user)) return false;
-
-  if (normalizedView === 'my_request') {
-    return valueContainsIdentity(targetRequest.requester, userIds) ||
-      valueContainsIdentity(targetRequest.sr_creater, userIds);
-  }
-
-  if (normalizedView === 'my_approval') {
-    const srStatus = String(targetRequest.sr_status || '').trim().toLowerCase();
-    if (srStatus === 'draft') return false;
-    return (
-      String(targetRequest.tier_1_status || '').trim().toLowerCase() === 'pending approval' &&
-      valueContainsIdentity(targetRequest.tier_1_approval, userIds)
-    ) || (
-        String(targetRequest.tier_2_status || '').trim().toLowerCase() === 'pending approval' &&
-        valueContainsIdentity(targetRequest.tier_2_approval, userIds)
-      ) || (
-        String(targetRequest.tier_3_status || '').trim().toLowerCase() === 'pending approval' &&
-        valueContainsIdentity(targetRequest.tier_3_approval, userIds)
-      ) || approvalFlowContainsApprover(targetRequest.approval_flow, userIds, true);
-  }
-
-  if (normalizedView === 'my_task') {
-    const srStatus = String(targetRequest.sr_status || '').trim().toLowerCase();
-    return ['approved', 'closed'].includes(srStatus) &&
-      valueContainsIdentity(targetRequest.sr_owner, userIds);
-  }
+  // If the user is explicitly named on the request (requester, creator, policy lead, owner, or approver), allow detail view
+  if (isUserNamedOnRequest(targetRequest, user)) return true;
 
   if (normalizedView === 'my_team') {
     const srStatus = String(targetRequest.sr_status || '').trim().toLowerCase();
     if (['draft', 'rejected', 'cancelled'].includes(srStatus)) return false;
-    if (valueContainsIdentity(targetRequest.policy_lead, userIds)) return true;
 
     const srOwnerArr = Array.isArray(targetRequest.sr_owner)
       ? targetRequest.sr_owner
@@ -367,7 +348,7 @@ async function canUserViewRequestInView(targetRequest, user, viewName) {
     return mgrRes.rows.length > 0;
   }
 
-  return true;
+  return false;
 }
 
 // POST /api/table/:tableName/bulk (CSV Import Route)
@@ -512,8 +493,7 @@ router.get('/:tableName', async (req, res) => {
             $${valIdx} = ANY(COALESCE("request"."sr_owner", ARRAY[]::text[])) OR
             "request"."tier_1_approval" = $${valIdx} OR
             "request"."tier_2_approval" = $${valIdx} OR
-            "request"."tier_3_approval" = $${valIdx} OR
-            "request"."current_owner" = $${valIdx}
+            "request"."tier_3_approval" = $${valIdx}
         )
       )`);
       values.push(filters.employee_related);
@@ -824,10 +804,13 @@ router.get('/:tableName', async (req, res) => {
       ) as "${tableName}"`;
     } else if (tableName === 'asset') {
       baseTableOrCTE = `(
-        SELECT a.*, mc.company_shortname as company_id, e.full_name as current_owner_name
+        SELECT a.*, COALESCE(mc_owner.company_shortname, mc_req.company_shortname) as company_id, e.full_name as current_owner_name
         FROM "asset" a
         LEFT JOIN "employee" e ON a.current_owner = e.employee_id
-        LEFT JOIN "my_company" mc ON e.company_id = mc.my_company_id
+        LEFT JOIN "my_company" mc_owner ON e.company_id = mc_owner.my_company_id
+        LEFT JOIN "request" r ON a.request = r.request_id
+        LEFT JOIN "employee" e_req ON r.requester = e_req.employee_id
+        LEFT JOIN "my_company" mc_req ON e_req.company_id = mc_req.my_company_id
       ) as "${tableName}"`;
     } else if (tableName === 'service') {
       baseTableOrCTE = `(
@@ -1260,15 +1243,18 @@ router.get('/:tableName/:id', async (req, res) => {
 
         if (targetRequest) {
           const viewName = req.query.view;
-          if (tableName === 'request' && !viewName && !isUserNamedOnRequest(targetRequest, userForCheck)) {
+          if (!isSuperAdmin && tableName === 'request' && !viewName && !isUserNamedOnRequest(targetRequest, userForCheck)) {
             return res.status(403).json({ error: 'You do not have permission to view this content.' });
           }
 
-          if (viewName && !(await canUserViewRequestInView(targetRequest, userForCheck, viewName))) {
+          if (!isSuperAdmin && viewName && !(await canUserViewRequestInView(targetRequest, userForCheck, viewName))) {
             return res.status(403).json({ error: 'You do not have permission to view this content.' });
           }
 
           if (!isSuperAdmin && !isAdmin) {
+            const userIdentities = [userEmployeeId, req.user.email, req.user.username, req.user.full_name]
+              .map(v => String(v || '').trim().toLowerCase())
+              .filter(Boolean);
 
             const requester = (targetRequest.requester || '').toLowerCase();
             const creator = (targetRequest.sr_creater || '').toLowerCase();
@@ -1277,8 +1263,6 @@ router.get('/:tableName/:id', async (req, res) => {
               ? targetRequest.sr_owner.map(s => s.toLowerCase())
               : (targetRequest.sr_owner ? [targetRequest.sr_owner.toLowerCase()] : []);
             const policyLead = (targetRequest.policy_lead || '').toLowerCase();
-
-
 
             let isInApprovalFlow = false;
             if (targetRequest.approval_flow && Array.isArray(targetRequest.approval_flow.steps)) {
@@ -1301,8 +1285,12 @@ router.get('/:tableName/:id', async (req, res) => {
             }
 
             const isDirectlyInvolved = (
-              userEmployeeId === requester || userEmployeeId === creator ||
-              srOwnerArr.includes(userEmployeeId) || userEmployeeId === policyLead ||
+              userIdentities.includes(requester) || userIdentities.includes(creator) ||
+              srOwnerArr.some(owner => userIdentities.includes(owner)) ||
+              userIdentities.includes(policyLead) ||
+              valueContainsIdentity(targetRequest.tier_1_approval, userIdentities) ||
+              valueContainsIdentity(targetRequest.tier_2_approval, userIdentities) ||
+              valueContainsIdentity(targetRequest.tier_3_approval, userIdentities) ||
               isInApprovalFlow || isTaggedInComment
             );
 
@@ -1311,8 +1299,8 @@ router.get('/:tableName/:id', async (req, res) => {
               try {
                 const mgrRes = await pool.query(
                   `SELECT 1 FROM "employee" 
-                 WHERE LOWER(employee_id) = ANY($1) AND LOWER(direct_manager) = $2 
-                 LIMIT 1`,
+                   WHERE LOWER(employee_id) = ANY($1) AND LOWER(direct_manager) = $2 
+                   LIMIT 1`,
                   [srOwnerArr, userEmployeeId]
                 );
                 isManager = mgrRes.rows.length > 0;
@@ -1931,7 +1919,7 @@ router.put('/:tableName/:id', async (req, res) => {
 
       if (newApproval === 'Approved' && oldApproval !== 'Approved') {
         const requestType = updatedRecord.request_type;
-        if (requestType === '5') {
+        if (requestType === '5' || requestType === 'RPM') {
           try {
             await pool.query(
               `UPDATE "payment" SET payment_status = 'Ready for payment', updated_by = $2 WHERE payment_request = $1`,
