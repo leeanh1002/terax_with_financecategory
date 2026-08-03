@@ -721,8 +721,20 @@ function canUserEditRecord(moduleKey, record) {
   const actualModule = ['my_request', 'my_approval', 'my_task', 'my_team', 'request'].includes(moduleKey) ? 'request' : moduleKey;
 
   if (actualModule === 'request') {
-    const tier1Status = (record.tier_1_status || '').toLowerCase().trim();
-    const isTier1Approved = tier1Status.startsWith('approved');
+    let isTier1Approved = false;
+    let flow = record.approval_flow;
+    if (typeof flow === 'string') {
+      try { flow = JSON.parse(flow); } catch(e) {}
+    }
+    if (flow && Array.isArray(flow.steps)) {
+      const step1 = flow.steps.find(s => s.level === 1);
+      if (step1 && String(step1.status || '').toLowerCase().startsWith('approved')) {
+        isTier1Approved = true;
+      }
+    } else {
+      const tier1Status = (record.tier_1_status || '').toLowerCase().trim();
+      isTier1Approved = tier1Status.startsWith('approved');
+    }
     const srStatus = (record.sr_status || 'Draft').toLowerCase().trim();
     const isLockedStatus = ['completed', 'closed', 'cancelled'].includes(srStatus);
 
@@ -863,8 +875,20 @@ function canUserDeleteRecord(moduleKey, record) {
   const actualModule = ['my_request', 'my_approval', 'my_task', 'my_team', 'request'].includes(moduleKey) ? 'request' : moduleKey;
 
   if (actualModule === 'request') {
-    const tier1Status = (record.tier_1_status || '').toLowerCase().trim();
-    const isTier1Approved = tier1Status.startsWith('approved');
+    let isTier1Approved = false;
+    let flow = record.approval_flow;
+    if (typeof flow === 'string') {
+      try { flow = JSON.parse(flow); } catch(e) {}
+    }
+    if (flow && Array.isArray(flow.steps)) {
+      const step1 = flow.steps.find(s => s.level === 1);
+      if (step1 && String(step1.status || '').toLowerCase().startsWith('approved')) {
+        isTier1Approved = true;
+      }
+    } else {
+      const tier1Status = (record.tier_1_status || '').toLowerCase().trim();
+      isTier1Approved = tier1Status.startsWith('approved');
+    }
     const srStatus = (record.sr_status || 'Draft').toLowerCase().trim();
     const isLockedStatus = ['completed', 'closed', 'cancelled'].includes(srStatus);
 
@@ -11776,16 +11800,35 @@ function getFiscalYear(dateStr) {
 }
 
 function getApprovalStatusForUser(record) {
+  if (!record) return 'N/A';
   const email = (authUser && authUser.email) ? authUser.email.toLowerCase() : '';
-  if (!email) return 'N/A';
-  // Determine which tier the user is
-  if (record.tier_1_approval && record.tier_1_approval.toLowerCase() === email) {
+  const empId = (authUser && authUser.employee_id) ? authUser.employee_id.toLowerCase() : '';
+  const username = (authUser && authUser.username) ? authUser.username.toLowerCase() : '';
+  if (!email && !empId && !username) return 'N/A';
+
+  // Try parsing approval_flow first
+  let flow = record.approval_flow;
+  if (typeof flow === 'string') {
+    try { flow = JSON.parse(flow); } catch(e) {}
+  }
+  if (flow && Array.isArray(flow.steps)) {
+    const userStep = flow.steps.find(step => {
+      const app = String(step.approver || '').toLowerCase().trim();
+      return app === email || app === empId || app === username;
+    });
+    if (userStep) {
+      return userStep.status || 'Not started yet';
+    }
+  }
+
+  // Fallback to legacy fields
+  if (record.tier_1_approval && [email, empId, username].includes(record.tier_1_approval.toLowerCase().trim())) {
     return record.tier_1_status || 'Not started yet';
   }
-  if (record.tier_2_approval && record.tier_2_approval.toLowerCase() === email) {
+  if (record.tier_2_approval && [email, empId, username].includes(record.tier_2_approval.toLowerCase().trim())) {
     return record.tier_2_status || 'Not started yet';
   }
-  if (record.tier_3_approval && record.tier_3_approval.toLowerCase() === email) {
+  if (record.tier_3_approval && [email, empId, username].includes(record.tier_3_approval.toLowerCase().trim())) {
     return record.tier_3_status || 'Not started yet';
   }
   return 'N/A';
