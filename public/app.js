@@ -1536,7 +1536,7 @@ async function prefetchLookups(moduleKey, dataArr = typeof currentData !== 'unde
 function resolveLookupValue(moduleKey, fieldKey, val) {
   if (val === null || val === undefined || val === '') return val;
 
-  if (['company_id', 'my_company'].includes(fieldKey)) {
+  if (['company_id', 'my_company', 'company_entity'].includes(fieldKey)) {
     if (selectCache['my_company']) {
       if (!selectCache['my_company_index_id'] || selectCache['my_company_index_id'].size !== selectCache['my_company'].length) {
         const idMap = new Map();

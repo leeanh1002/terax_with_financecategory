@@ -153,12 +153,12 @@ const CREATOR = 'EMP-1001'; // Neo Duong
            tier1_approval, tier2_approval, tier3_approval,
            approval_level, elements, priority, department_id,
            policy_lead, sr_owner, created_by, created_date, company_id, log)
-        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,'1','[]')
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,'MYCOMP-001','[]')
         ON CONFLICT (policy_id) DO UPDATE SET
           policy_name=EXCLUDED.policy_name, description=EXCLUDED.description,
           tier1_approval=EXCLUDED.tier1_approval, tier2_approval=EXCLUDED.tier2_approval,
           tier3_approval=EXCLUDED.tier3_approval, approval_level=EXCLUDED.approval_level,
-          elements=EXCLUDED.elements, priority=EXCLUDED.priority, updated_by=$14, updated_date=now()
+          elements=EXCLUDED.elements, priority=EXCLUDED.priority, company_id=EXCLUDED.company_id, updated_by=$14, updated_date=now()
       `, [p.id, p.name, p.type, desc, p.t1, p.t2, p.t3, p.lvl,
           JSON.stringify(p.els), p.pri, p.dept, p.t1, p.t1, CREATOR, randDate(180)]);
       console.log('  [' + p.id + '] ' + p.name + ' | T1:' + p.t1 + ' T2:' + p.t2 + (p.t3 ? ' T3:'+p.t3 : ''));
