@@ -1237,11 +1237,11 @@ router.get('/:tableName/:id', async (req, res) => {
 
         if (targetRequest) {
           const viewName = req.query.view;
-          if (tableName === 'request' && !viewName && !isUserNamedOnRequest(targetRequest, userForCheck)) {
+          if (!isSuperAdmin && tableName === 'request' && !viewName && !isUserNamedOnRequest(targetRequest, userForCheck)) {
             return res.status(403).json({ error: 'You do not have permission to view this content.' });
           }
 
-          if (viewName && !(await canUserViewRequestInView(targetRequest, userForCheck, viewName))) {
+          if (!isSuperAdmin && viewName && !(await canUserViewRequestInView(targetRequest, userForCheck, viewName))) {
             return res.status(403).json({ error: 'You do not have permission to view this content.' });
           }
 
