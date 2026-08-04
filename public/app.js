@@ -11102,7 +11102,7 @@ window.addEventListener('DOMContentLoaded', async () => {
       ]);
       window.setupCompleted = setupStatus.setupCompleted;
       window.setupTableCounts = setupStatus.tableCounts;
-      window.isHelpdesk = false;
+      window.isHelpdesk = setupStatus.isHelpdesk || false;
       if (window.setupCompleted === false) {
         document.body.classList.add('setup-active');
         const navSetup = document.getElementById('nav-setup');

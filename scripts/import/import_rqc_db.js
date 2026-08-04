@@ -41,6 +41,13 @@ async function importRQC() {
       return foundKey ? r[foundKey] : null;
     }
 
+    function toSqlArray(val) {
+      if (val === undefined || val === null) return null;
+      const str = String(val).trim();
+      if (!str) return null;
+      return str.split(',').map(s => s.trim()).filter(Boolean);
+    }
+
     // 1. My Company
     console.log("Importing MY COMPANY...");
     for (const row of getSheetData('MY COMPANY')) {
@@ -54,11 +61,13 @@ async function importRQC() {
     // 2. Department
     console.log("Importing DEPARTMENT...");
     for (const row of getSheetData('DEPARTMENT')) {
+      if (!row['DEPARTMENT ID']) continue;
+      const deptId = String(row['DEPARTMENT ID']).trim();
       await execSafe(`
         INSERT INTO department (department_id, department_name, manager_email, company_id)
         VALUES ($1, $2, $3, $4)
         ON CONFLICT DO NOTHING
-      `, [row['DEPARTMENT ID'], row['DEPARTMENT NAME'], row['DEPARTMENT HEAD'], row['MY COMPANY']]);
+      `, [deptId, row['DEPARTMENT NAME'], row['DEPARTMENT HEAD'], row['MY COMPANY']]);
     }
 
     // 3. Employee
@@ -72,7 +81,7 @@ async function importRQC() {
       const phone = getVal(row, 'PHONE');
       const gen = getVal(row, 'GEN');
       const position = getVal(row, 'POSITION');
-      const department = getVal(row, 'DEPARTMENT');
+      const department = getVal(row, 'DEPARTMENT') ? String(getVal(row, 'DEPARTMENT')).trim() : null;
       const myCompany = getVal(row, 'MY COMPANY');
       const level = getVal(row, 'EMPLOYEE LEVEL') || getVal(row, 'LEVEL');
       let role = getVal(row, 'ROLE TYPE') || getVal(row, 'ROLE');
@@ -80,10 +89,13 @@ async function importRQC() {
         role = 'Staff';
       }
 
+      const employeeId = row['EMPLOYEE ID'] ? String(row['EMPLOYEE ID']).trim() : ('EMP-' + email);
+
       await execSafe(`
-        INSERT INTO employee (email, full_name, phone, gen, position, department_id, company_id, employee_level, role)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+        INSERT INTO employee (employee_id, email, full_name, phone, gen, position, department_id, company_id, employee_level, role)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
         ON CONFLICT (email) DO UPDATE SET
+          employee_id = EXCLUDED.employee_id,
           full_name = EXCLUDED.full_name, 
           position = EXCLUDED.position, 
           department_id = EXCLUDED.department_id, 
@@ -99,7 +111,7 @@ async function importRQC() {
         INSERT INTO policy_and_program (policy_id, policy_name, description, policy_type, policy_lead, sr_owner, tier1_approval, tier2_approval, tier3_approval)
         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
         ON CONFLICT DO NOTHING
-      `, [row['PROCESS ID'], row['PROCESS NAME'], row['DESCRIPTION'], row['PROCESS TYPE'], row['POLICY LEAD'], row['SR OWNER'], row['TIER 1'], row['TIER 2'], row['TIER 3']]);
+      `, [row['PROCESS ID'], row['PROCESS NAME'], row['DESCRIPTION'], row['PROCESS TYPE'], row['POLICY LEAD'], toSqlArray(row['SR OWNER']), row['TIER 1'], row['TIER 2'], row['TIER 3']]);
     }
 
     // 5. Company
@@ -129,7 +141,7 @@ async function importRQC() {
         INSERT INTO request (request_id, request_type, sr_creater, requester, description, policy_lead, sr_owner, sr_status, process_status, sr_created_date, approval_level)
         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
         ON CONFLICT (request_id) DO NOTHING
-      `, [row['REQUEST ID'], row['REQUEST TYPE'], row['SR CREATER'], row['REQUESTER'], row['DESCRIPTION'], row['POLICY LEAD'], row['SR OWNER'], row['SR STATUS'], row['PROCESS STATUS'], excelDateToJSDate(row['SR CREATED DATE']), row['APPROVAL LEVEL']]);
+      `, [row['REQUEST ID'], row['REQUEST TYPE'], row['SR CREATER'], row['REQUESTER'], row['DESCRIPTION'], row['POLICY LEAD'], toSqlArray(row['SR OWNER']), row['SR STATUS'], row['PROCESS STATUS'], excelDateToJSDate(row['SR CREATED DATE']), row['APPROVAL LEVEL']]);
     }
     
     // 8. Comment
