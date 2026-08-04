@@ -3,7 +3,7 @@ const fs = require('fs');
 const path = require('path');
 const { seedRequestForAction, cleanUp, pool } = require('./seeder');
 
-const BASE_URL = 'http://localhost:5221';
+const BASE_URL = process.env.BASE_URL || 'http://localhost:5221';
 const SCREENSHOT_DIR = path.join(__dirname, 'screenshots');
 
 const testCases = [
@@ -149,13 +149,12 @@ const testCases = [
   }
 ];
 
-// Helper to get JWT token using dev-login endpoint
 async function getAuthToken(email) {
   try {
-    const response = await fetch(`${BASE_URL}/api/auth/dev-login`, {
+    const response = await fetch(`${BASE_URL}/api/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email })
+      body: JSON.stringify({ login_id: email })
     });
     if (!response.ok) {
       const errorText = await response.text();

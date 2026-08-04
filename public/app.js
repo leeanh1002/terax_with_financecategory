@@ -11847,12 +11847,6 @@ window.duplicateRecord = async function (moduleKey, pkVal) {
     }
   } else if (moduleKey === 'payment') {
     initialData.payment_status = 'Draft';
-    delete initialData.transaction_id;
-    delete initialData.payment_date;
-    delete initialData.due_date;
-    delete initialData.value;
-    delete initialData.value_in_vnd;
-    delete initialData.exchange_rate;
   }
 
   const resolvedAddKey = ['my_request', 'my_approval', 'my_task', 'my_team'].includes(moduleKey) ? 'request' : moduleKey;
