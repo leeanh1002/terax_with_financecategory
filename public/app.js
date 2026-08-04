@@ -1015,8 +1015,8 @@ function formatLogEntry(val) {
           .map(([k, v]) => {
             let valHtml = '';
             if (v && typeof v === 'object' && 'old' in v && 'new' in v) {
-              const oldVal = v.old === null || v.old === undefined ? 'null' : String(v.old);
-              const newVal = v.new === null || v.new === undefined ? 'null' : String(v.new);
+              const oldVal = v.old === null || v.old === undefined ? 'null' : (typeof v.old === 'object' ? JSON.stringify(v.old) : String(v.old));
+              const newVal = v.new === null || v.new === undefined ? 'null' : (typeof v.new === 'object' ? JSON.stringify(v.new) : String(v.new));
               if (v.old === null || v.old === undefined) {
                 valHtml = `<span style="color:var(--accent); font-weight:500;">${escapeHTML(newVal)}</span>`;
               } else {
@@ -1124,8 +1124,8 @@ function formatLogEntry(val) {
             .map(([k, v]) => {
               let valHtml = '';
               if (v && typeof v === 'object' && 'old' in v && 'new' in v) {
-                const oldVal = v.old === null || v.old === undefined ? 'null' : String(v.old);
-                const newVal = v.new === null || v.new === undefined ? 'null' : String(v.new);
+                const oldVal = v.old === null || v.old === undefined ? 'null' : (typeof v.old === 'object' ? JSON.stringify(v.old) : String(v.old));
+                const newVal = v.new === null || v.new === undefined ? 'null' : (typeof v.new === 'object' ? JSON.stringify(v.new) : String(v.new));
                 if (v.old === null || v.old === undefined) {
                   valHtml = `<span style="color:var(--accent); font-weight:500;">${escapeHTML(newVal)}</span>`;
                 } else {
@@ -6577,8 +6577,8 @@ function buildDetailViewHTML(moduleKey, record) {
               .map(([field, fieldVal]) => {
                 let valHtml = '';
                 if (fieldVal && typeof fieldVal === 'object' && 'old' in fieldVal && 'new' in fieldVal) {
-                  const oldVal = fieldVal.old === null || fieldVal.old === undefined ? 'null' : String(fieldVal.old);
-                  const newVal = fieldVal.new === null || fieldVal.new === undefined ? 'null' : String(fieldVal.new);
+                  const oldVal = fieldVal.old === null || fieldVal.old === undefined ? 'null' : (typeof fieldVal.old === 'object' ? JSON.stringify(fieldVal.old) : String(fieldVal.old));
+                  const newVal = fieldVal.new === null || fieldVal.new === undefined ? 'null' : (typeof fieldVal.new === 'object' ? JSON.stringify(fieldVal.new) : String(fieldVal.new));
                   if (fieldVal.old === null || fieldVal.old === undefined) {
                     valHtml = `<span style="color:var(--accent); font-weight:500;">${escapeHTML(newVal)}</span>`;
                   } else {
