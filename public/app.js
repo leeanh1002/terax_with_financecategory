@@ -750,20 +750,20 @@ function canUserEditRecord(moduleKey, record) {
     if (authUser.role && authUser.role.toUpperCase() === 'SUPER ADMIN') return true;
 
     // 3. View-specific User check:
-    const userEmail = (authUser.email || '').toLowerCase();
+    const userEmpId = (authUser.employee_id || '').toLowerCase();
 
     if (moduleKey === 'my_request') {
       const isCreatorOrRequester = (
-        userEmail === (creator || '').toLowerCase() ||
-        userEmail === (requester || '').toLowerCase()
+        userEmpId === (creator || '').toLowerCase() ||
+        userEmpId === (requester || '').toLowerCase()
       );
       return isCreatorOrRequester;
     }
 
     if (moduleKey === 'my_task' || moduleKey === 'my_team') {
       const isLeadOrOwner = (
-        userEmail === (record.policy_lead || '').toLowerCase() ||
-        fieldContainsEmail(record.sr_owner, userEmail)
+        userEmpId === (record.policy_lead || '').toLowerCase() ||
+        fieldContainsEmail(record.sr_owner, userEmpId)
       );
       return isLeadOrOwner;
     }
@@ -774,10 +774,10 @@ function canUserEditRecord(moduleKey, record) {
 
     // Fallback for general 'request' view
     const isAuthorizedUser = (
-      userEmail === (creator || '').toLowerCase() ||
-      userEmail === (requester || '').toLowerCase() ||
-      fieldContainsEmail(record.sr_owner, userEmail) ||
-      userEmail === (record.policy_lead || '').toLowerCase()
+      userEmpId === (creator || '').toLowerCase() ||
+      userEmpId === (requester || '').toLowerCase() ||
+      fieldContainsEmail(record.sr_owner, userEmpId) ||
+      userEmpId === (record.policy_lead || '').toLowerCase()
     );
     return isAuthorizedUser;
   }
@@ -829,7 +829,8 @@ function canUserEditRecord(moduleKey, record) {
       if (parentRequest) {
         const srStatus = (parentRequest.sr_status || '').toLowerCase();
         const processStatus = (parentRequest.process_status || '').toLowerCase();
-        const userEmail = (authUser.email || '').toLowerCase();
+        const userEmpId = (authUser.employee_id || '').toLowerCase();
+
         const requester = (parentRequest.requester || '').toLowerCase();
         const creator = (parentRequest.sr_creater || '').toLowerCase();
         const srOwnerArr = Array.isArray(parentRequest.sr_owner)
@@ -838,9 +839,9 @@ function canUserEditRecord(moduleKey, record) {
         const policyLead = (parentRequest.policy_lead || '').toLowerCase();
 
         // Draft / Rejected: requester or creator can edit child records
-        const isDraftOwner = (srStatus === 'draft' || srStatus === 'rejected') && (userEmail === requester || userEmail === creator);
+        const isDraftOwner = (srStatus === 'draft' || srStatus === 'rejected') && (userEmpId === requester || userEmpId === creator);
         // Processing / Completed: SR Owner or Policy Lead can edit child records
-        const isProcessHandler = (processStatus === 'processing' || processStatus === 'completed') && (srOwnerArr.includes(userEmail) || userEmail === policyLead);
+        const isProcessHandler = (processStatus === 'processing' || processStatus === 'completed') && (srOwnerArr.includes(userEmpId) || userEmpId === policyLead);
 
         if (!isDraftOwner && !isProcessHandler) {
           return false;
@@ -950,7 +951,8 @@ function canUserDeleteRecord(moduleKey, record) {
       if (parentRequest) {
         const srStatus = (parentRequest.sr_status || '').toLowerCase();
         const processStatus = (parentRequest.process_status || '').toLowerCase();
-        const userEmail = (authUser.email || '').toLowerCase();
+        const userEmpId = (authUser.employee_id || '').toLowerCase();
+
         const requester = (parentRequest.requester || '').toLowerCase();
         const creator = (parentRequest.sr_creater || '').toLowerCase();
         const srOwnerArr = Array.isArray(parentRequest.sr_owner)
@@ -959,9 +961,9 @@ function canUserDeleteRecord(moduleKey, record) {
         const policyLead = (parentRequest.policy_lead || '').toLowerCase();
 
         // Draft / Rejected: requester or creator can delete child records
-        const isDraftOwner = (srStatus === 'draft' || srStatus === 'rejected') && (userEmail === requester || userEmail === creator);
+        const isDraftOwner = (srStatus === 'draft' || srStatus === 'rejected') && (userEmpId === requester || userEmpId === creator);
         // Processing / Completed: SR Owner or Policy Lead can delete child records
-        const isProcessHandler = (processStatus === 'processing' || processStatus === 'completed') && (srOwnerArr.includes(userEmail) || userEmail === policyLead);
+        const isProcessHandler = (processStatus === 'processing' || processStatus === 'completed') && (srOwnerArr.includes(userEmpId) || userEmpId === policyLead);
 
         if (!isDraftOwner && !isProcessHandler) {
           return false;
@@ -10987,19 +10989,20 @@ window.isChildTableActionAllowed = function (childKey, actionId, parentKey = cur
     }
     // For my_task: only sr_owner can add
     if (hashModule === 'my_task' && currentRecord) {
-      const userEmail = (authUser.email || '').toLowerCase();
+      const userEmpId = (authUser.employee_id || '').toLowerCase();
+
       const srOwnerArr = Array.isArray(currentRecord.sr_owner)
         ? currentRecord.sr_owner.map(s => s.toLowerCase())
         : (currentRecord.sr_owner ? [currentRecord.sr_owner.toLowerCase()] : []);
-      if (!srOwnerArr.includes(userEmail) && (authUser.role || '').toUpperCase() !== 'SUPER ADMIN') {
+      if (!srOwnerArr.includes(userEmpId) && (authUser.role || '').toUpperCase() !== 'SUPER ADMIN') {
         return false;
       }
     }
     // For my_team: only policy_lead can add
     if (hashModule === 'my_team' && currentRecord) {
-      const userEmail = (authUser.email || '').toLowerCase();
+      const userEmpId = (authUser.employee_id || '').toLowerCase();
       const policyLead = (currentRecord.policy_lead || '').toLowerCase();
-      if (userEmail !== policyLead && (authUser.role || '').toUpperCase() !== 'SUPER ADMIN') {
+      if (userEmpId !== policyLead && (authUser.role || '').toUpperCase() !== 'SUPER ADMIN') {
         return false;
       }
     }
@@ -11009,7 +11012,9 @@ window.isChildTableActionAllowed = function (childKey, actionId, parentKey = cur
   if (isRequestParent && currentRecord && currentView === 'detail') {
     const srStatus = (currentRecord.sr_status || '').toLowerCase();
     const processStatus = (currentRecord.process_status || '').toLowerCase();
-    const userEmail = (authUser.email || '').toLowerCase();
+    
+    const userEmpId = (authUser.employee_id || '').toLowerCase();
+
     const requester = (currentRecord.requester || '').toLowerCase();
     const creator = (currentRecord.sr_creater || '').toLowerCase();
     // sr_owner is now TEXT[] — normalize for comparison
@@ -11019,9 +11024,9 @@ window.isChildTableActionAllowed = function (childKey, actionId, parentKey = cur
     const policyLead = (currentRecord.policy_lead || '').toLowerCase();
 
     // Draft / Rejected: requester or creator can add/duplicate child records
-    const isDraftOwner = (srStatus === 'draft' || srStatus === 'rejected') && (userEmail === requester || userEmail === creator);
-    // Processing: SR Owner or Policy Lead can add/duplicate child records
-    const isProcessHandler = processStatus === 'processing' && (srOwnerArr.includes(userEmail) || userEmail === policyLead);
+    const isDraftOwner = (srStatus === 'draft' || srStatus === 'rejected') && (userEmpId === requester || userEmpId === creator);
+    // Processing / Completed: SR Owner or Policy Lead can add/duplicate child records
+    const isProcessHandler = (processStatus === 'processing' || processStatus === 'completed') && (srOwnerArr.includes(userEmpId) || userEmpId === policyLead);
 
     if (isDraftOwner || isProcessHandler) {
       return isActionAllowedWithContext(childKey, actionId, normalizedParentKey);
