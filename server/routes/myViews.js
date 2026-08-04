@@ -296,7 +296,7 @@ router.get('/:viewType', async (req, res) => {
         LEFT JOIN employee e ON r.requester = e.employee_id
         LEFT JOIN my_company mc ON e.company_id = mc.my_company_id
         LEFT JOIN policy_and_program p ON r.request_type = p.policy_id::text
-        LEFT JOIN employee emp ON emp.employee_id = ANY(r.sr_owner)
+        LEFT JOIN employee emp ON LOWER(emp.employee_id) = ANY(r.sr_owner) OR emp.employee_id = ANY(r.sr_owner)
         WHERE (LOWER(r.policy_lead) = LOWER($1) OR LOWER(emp.direct_manager) = LOWER($1))
           AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(r.approval_flow->'steps') AS step WHERE step->>'status' NOT IN ('Approved', 'approved', 'Not started yet'))
           AND r.sr_status NOT IN ('Draft', 'Rejected', 'Cancelled')

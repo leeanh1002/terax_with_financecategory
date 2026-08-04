@@ -235,68 +235,23 @@ pool.query(`
       ';
     END IF;
 
-    -- Ensure legacy request databases have the approval tier columns before
-    -- triggers and workspace views reference them.
-    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'request' AND column_name = 'tier_1_approval') THEN
-      EXECUTE 'ALTER TABLE "request" ADD COLUMN tier_1_approval TEXT';
-    END IF;
-    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'request' AND column_name = 'tier_1_status') THEN
-      EXECUTE 'ALTER TABLE "request" ADD COLUMN tier_1_status VARCHAR(100) DEFAULT ''Not started yet''';
-    END IF;
-    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'request' AND column_name = 'tier_1_update_date') THEN
-      EXECUTE 'ALTER TABLE "request" ADD COLUMN tier_1_update_date TIMESTAMP';
-    END IF;
-    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'request' AND column_name = 'tier_2_approval') THEN
-      EXECUTE 'ALTER TABLE "request" ADD COLUMN tier_2_approval TEXT';
-    END IF;
-    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'request' AND column_name = 'tier_2_status') THEN
-      EXECUTE 'ALTER TABLE "request" ADD COLUMN tier_2_status VARCHAR(100) DEFAULT ''Not started yet''';
-    END IF;
-    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'request' AND column_name = 'tier_2_update_date') THEN
-      EXECUTE 'ALTER TABLE "request" ADD COLUMN tier_2_update_date TIMESTAMP';
-    END IF;
-    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'request' AND column_name = 'tier_3_approval') THEN
-      EXECUTE 'ALTER TABLE "request" ADD COLUMN tier_3_approval TEXT';
-    END IF;
-    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'request' AND column_name = 'tier_3_status') THEN
-      EXECUTE 'ALTER TABLE "request" ADD COLUMN tier_3_status VARCHAR(100) DEFAULT ''Not started yet''';
-    END IF;
-    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'request' AND column_name = 'tier_3_update_date') THEN
-      EXECUTE 'ALTER TABLE "request" ADD COLUMN tier_3_update_date TIMESTAMP';
-    END IF;
-
+    -- Backfill missing request approvals/metadata from policy for requests
+    -- that don't have them set yet.
     WITH approval_backfill AS (
       SELECT
         r.request_id,
-        CASE
-          WHEN LOWER(COALESCE(NULLIF(p.tier1_approval, ''), 'Direct manager')) = 'direct manager'
-            AND LOWER(COALESCE(p.approval_level, '')) NOT LIKE '%tier 0%'
-          THEN NULLIF(e.direct_manager, '')
-          ELSE NULLIF(p.tier1_approval, '')
-        END AS resolved_tier_1_approval,
-        NULLIF(p.tier2_approval, '') AS resolved_tier_2_approval,
-        NULLIF(p.tier3_approval, '') AS resolved_tier_3_approval,
         NULLIF(p.policy_lead, '') AS resolved_policy_lead,
         NULLIF(p.sr_owner, '') AS resolved_sr_owner
       FROM "request" r
       JOIN policy_and_program p ON r.request_type = p.policy_id::text
-      LEFT JOIN employee e ON LOWER(e.employee_id) = LOWER(r.requester)
-        OR LOWER(e.email) = LOWER(r.requester)
-        OR LOWER(e.username) = LOWER(r.requester)
     )
     UPDATE "request" r
-    SET tier_1_approval = COALESCE(NULLIF(r.tier_1_approval, ''), b.resolved_tier_1_approval),
-        tier_2_approval = COALESCE(NULLIF(r.tier_2_approval, ''), b.resolved_tier_2_approval),
-        tier_3_approval = COALESCE(NULLIF(r.tier_3_approval, ''), b.resolved_tier_3_approval),
-        policy_lead = COALESCE(NULLIF(r.policy_lead, ''), b.resolved_policy_lead),
+    SET policy_lead = COALESCE(NULLIF(r.policy_lead, ''), b.resolved_policy_lead),
         sr_owner = COALESCE(r.sr_owner, CASE WHEN b.resolved_sr_owner IS NULL THEN NULL ELSE ARRAY[b.resolved_sr_owner] END)
     FROM approval_backfill b
     WHERE r.request_id = b.request_id
       AND (
-        NULLIF(r.tier_1_approval, '') IS NULL
-        OR NULLIF(r.tier_2_approval, '') IS NULL
-        OR NULLIF(r.tier_3_approval, '') IS NULL
-        OR NULLIF(r.policy_lead, '') IS NULL
+        NULLIF(r.policy_lead, '') IS NULL
         OR r.sr_owner IS NULL
       );
 
@@ -601,32 +556,69 @@ pool.query(`
     "created_date" TIMESTAMP DEFAULT CURRENT_TIMESTAMP
   );
 
-  -- Create or replace v_finance view
-  CREATE OR REPLACE VIEW public.v_finance AS
-  SELECT
-      f.id,
-      f.account_code,
-      f.account_type,
-      f.account_name,
-      f.description,
-      f.example,
+  -- Create or replace v_finance view dynamically based on available columns in finance table
+  DO $$
+  BEGIN
+    EXECUTE 'DROP VIEW IF EXISTS public.v_finance CASCADE';
 
-      CONCAT(
-          CASE 
-              WHEN NULLIF(TRIM(COALESCE(a.account_name, '')), '') IS NOT NULL OR NULLIF(TRIM(COALESCE(a.currency, '')), '') IS NOT NULL THEN
-                  CONCAT('(', COALESCE(a.account_name, ''), ' | ', COALESCE(a.currency, ''), ') | ')
-              ELSE ''
-          END,
-          COALESCE(f.account_type, ''),
-          ' | ',
-          COALESCE(f.account_name, ''),
-          ' | ',
-          COALESCE(f.example, '')
-      ) AS finance_label
-
-  FROM public.finance AS f
-  LEFT JOIN public.account AS a
-      ON a.account_id = f.account_code;
+    IF EXISTS (
+      SELECT 1 
+      FROM information_schema.columns 
+      WHERE table_name = 'finance' AND column_name = 'account_code'
+    ) THEN
+      EXECUTE $sub$
+        CREATE OR REPLACE VIEW public.v_finance AS
+        SELECT
+            f.id,
+            f.account_code,
+            f.account_type,
+            f.account_name,
+            f.description,
+            f.example,
+            CONCAT(
+                CASE 
+                    WHEN NULLIF(TRIM(COALESCE(a.account_name, '')), '') IS NOT NULL OR NULLIF(TRIM(COALESCE(a.currency, '')), '') IS NOT NULL THEN
+                        CONCAT('(', COALESCE(a.account_name, ''), ' | ', COALESCE(a.currency, ''), ') | ')
+                    ELSE ''
+                END,
+                COALESCE(f.account_type, ''),
+                ' | ',
+                COALESCE(f.account_name, ''),
+                ' | ',
+                COALESCE(f.example, '')
+            ) AS finance_label
+        FROM public.finance AS f
+        LEFT JOIN public.account AS a
+            ON a.account_id = f.account_code;
+      $sub$;
+    ELSE
+      EXECUTE $sub$
+        CREATE OR REPLACE VIEW public.v_finance AS
+        SELECT
+            f.fcid AS id,
+            f.finance_account_number AS account_code,
+            f.finance_type AS account_type,
+            f.finance_account_name AS account_name,
+            f.description,
+            f.example,
+            CONCAT(
+                CASE 
+                    WHEN NULLIF(TRIM(COALESCE(a.account_name, '')), '') IS NOT NULL OR NULLIF(TRIM(COALESCE(a.currency, '')), '') IS NOT NULL THEN
+                        CONCAT('(', COALESCE(a.account_name, ''), ' | ', COALESCE(a.currency, ''), ') | ')
+                    ELSE ''
+                END,
+                COALESCE(f.finance_type, ''),
+                ' | ',
+                COALESCE(f.finance_account_name, ''),
+                ' | ',
+                COALESCE(f.example, '')
+            ) AS finance_label
+        FROM public.finance AS f
+        LEFT JOIN public.account AS a
+            ON a.account_id = f.finance_account_number;
+      $sub$;
+    END IF;
+  END $$;
 
   -- Migrate action_rules constraint to UNIQUE (action_id)
   DO $$

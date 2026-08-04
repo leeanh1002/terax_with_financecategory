@@ -14,9 +14,9 @@ async function generateRequests() {
       
       for (let j = 0; j < BATCH_SIZE; j++) {
         const idx = i * BATCH_SIZE + j;
-        const offset = j * 12; // 12 columns
+        const offset = j * 9; // 9 columns
         
-        placeholders.push(`($${offset + 1}, $${offset + 2}, $${offset + 3}, $${offset + 4}, $${offset + 5}, $${offset + 6}, $${offset + 7}, $${offset + 8}, $${offset + 9}, $${offset + 10}, $${offset + 11}, $${offset + 12})`);
+        placeholders.push(`($${offset + 1}, $${offset + 2}, $${offset + 3}, $${offset + 4}, $${offset + 5}, $${offset + 6}, $${offset + 7}, $${offset + 8}, $${offset + 9})`);
         
         values.push(
           uuidv4(), // request_id
@@ -24,9 +24,6 @@ async function generateRequests() {
           'system_test@user.com', // sr_creater
           'system_test@user.com', // requester
           'Test Description ' + idx, // description
-          'Not started yet', // tier_1_status
-          'Not started yet', // tier_2_status
-          'Not started yet', // tier_3_status
           'Open', // sr_status
           'system', // created_by
           'system', // updated_by
@@ -37,8 +34,7 @@ async function generateRequests() {
       const query = `
         INSERT INTO "request" (
           request_id, request_type, sr_creater, requester, description,
-          tier_1_status, tier_2_status, tier_3_status, sr_status,
-          created_by, updated_by, created_date
+          sr_status, created_by, updated_by, created_date
         ) VALUES ${placeholders.join(', ')}
       `;
 
