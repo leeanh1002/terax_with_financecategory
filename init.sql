@@ -1399,7 +1399,7 @@ CREATE TABLE public.request (
     log jsonb DEFAULT '[]'::jsonb,
     company_id character varying,
     elements text[],
-    deleted_at timestamp without time zone,
+    deleted_at timestamp without time zone
 );
 
 
