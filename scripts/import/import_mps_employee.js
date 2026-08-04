@@ -180,6 +180,7 @@ async function main() {
   // Build mapped rows
   const mapped = withEmail.map(r => ({
     // === IDENTITY ===
+    employee_id: r.ID ? String(r.ID).trim() : null,
     email: r.EMAIL ? r.EMAIL.trim().toLowerCase() : null,
     full_name: r.FULL_NAME || null,
     gen: r.GEN !== null ? String(r.GEN) : null,          // 0=female, 1=male typically
@@ -252,7 +253,7 @@ async function main() {
     try {
       await pool.query(`
         INSERT INTO employee (
-          email, full_name, gen, employee_level,
+          employee_id, email, full_name, gen, employee_level,
           department_id, direct_manager, company_id, location_base, position,
           phone, address, emergency_contact_name, emergency_contact_phone,
           social_insurance_code, pit_code,
@@ -260,13 +261,13 @@ async function main() {
           bank_account, bank_name, bank_city,
           role, created_by, created_date, log
         ) VALUES (
-          $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,
+          $1,$2,$3,$4,$5,$6,null,$7,$8,$9,$10,
           $11,$12,$13,$14,$15,$16,$17,$18,$19,
-          $20,$21,$22,$23,$24,$25,$26
+          $20,$21,$22,$23,$24,$25,$26,$27
         ) ON CONFLICT (email) DO NOTHING
       `, [
-        r.email, r.full_name, r.gen, r.employee_level,
-        r.department_id, null, r.company_id, r.location_base, r.position,
+        r.employee_id, r.email, r.full_name, r.gen, r.employee_level,
+        r.department_id, r.company_id, r.location_base, r.position,
         r.phone, r.address, r.emergency_contact_name, r.emergency_contact_phone,
         r.social_insurance_code, r.pit_code,
         r.start_date, r.end_date, r.status, r.sow,
@@ -287,9 +288,9 @@ async function main() {
       try {
         await pool.query(`
           UPDATE employee 
-          SET direct_manager = $1 
-          WHERE email = $2
-        `, [r.direct_manager, r.email]);
+          SET direct_manager = (SELECT employee_id FROM employee WHERE email = $1) 
+          WHERE employee_id = $2
+        `, [r.direct_manager, r.employee_id]);
         updatedManagers++;
       } catch (e) {
         console.error(`  ❌ Failed to update manager for ${r.email}:`, e.message);

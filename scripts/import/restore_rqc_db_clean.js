@@ -44,6 +44,13 @@ function roundVal(val) {
   return isNaN(num) ? null : Math.round(num);
 }
 
+function toSqlArray(val) {
+  if (val === undefined || val === null) return null;
+  const str = String(val).trim();
+  if (!str) return null;
+  return str.split(',').map(s => s.trim()).filter(Boolean);
+}
+
 async function execSafe(query, params) {
   try {
     await pool.query(query, params);
@@ -120,10 +127,11 @@ async function restoreAll() {
     let insertedDeps = 0;
     for (const row of departments) {
       if (!row['DEPARTMENT ID']) continue;
+      const deptId = String(row['DEPARTMENT ID']).trim();
       await execSafe(`
         INSERT INTO department (department_id, department_name, manager_email, company_id)
         VALUES ($1, $2, $3, $4)
-      `, [row['DEPARTMENT ID'], row['DEPARTMENT NAME'], row['DEPARTMENT HEAD'], row['MY COMPANY']]);
+      `, [deptId, row['DEPARTMENT NAME'], row['DEPARTMENT HEAD'], row['MY COMPANY']]);
       insertedDeps++;
     }
     console.log(`Inserted ${insertedDeps} departments.`);
@@ -141,7 +149,7 @@ async function restoreAll() {
       const phone = getVal(row, 'PHONE') ? String(getVal(row, 'PHONE')) : null;
       const gen = getVal(row, 'GEN');
       const position = getVal(row, 'POSITION');
-      const department = getVal(row, 'DEPARTMENT');
+      const department = getVal(row, 'DEPARTMENT') ? String(getVal(row, 'DEPARTMENT')).trim() : null;
       const myCompany = getVal(row, 'MY COMPANY');
       const level = getVal(row, 'EMPLOYEE LEVEL') || getVal(row, 'LEVEL');
       let role = getVal(row, 'ROLE TYPE') || getVal(row, 'ROLE');
@@ -152,10 +160,12 @@ async function restoreAll() {
       const locBase = getVal(row, 'LOCATION BASE');
       const sow = getVal(row, 'SOW');
 
+      const employeeId = row['EMPLOYEE ID'] ? String(row['EMPLOYEE ID']).trim() : ('EMP-' + email);
+
       await execSafe(`
-        INSERT INTO employee (email, full_name, phone, gen, position, department_id, company_id, employee_level, role, status, location_base, sow)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
-      `, [email, fullName, phone, gen, position, department, myCompany, level, role, status, locBase, sow]);
+        INSERT INTO employee (employee_id, email, full_name, phone, gen, position, department_id, company_id, employee_level, role, status, location_base, sow)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+      `, [employeeId, email, fullName, phone, gen, position, department, myCompany, level, role, status, locBase, sow]);
       insertedEmps++;
     }
     console.log(`Inserted ${insertedEmps} employees.`);
@@ -169,7 +179,7 @@ async function restoreAll() {
       await execSafe(`
         INSERT INTO policy_and_program (policy_id, policy_name, description, policy_type, policy_lead, sr_owner, tier1_approval, tier2_approval, tier3_approval)
         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-      `, [row['PROCESS ID'], row['PROCESS NAME'], row['DESCRIPTION'], row['PROCESS TYPE'], row['POLICY LEAD'], row['SR OWNER'], row['TIER 1'], row['TIER 2'], row['TIER 3']]);
+      `, [row['PROCESS ID'], row['PROCESS NAME'], row['DESCRIPTION'], row['PROCESS TYPE'], row['POLICY LEAD'], toSqlArray(row['SR OWNER']), row['TIER 1'], row['TIER 2'], row['TIER 3']]);
       insertedProcesses++;
     }
     console.log(`Inserted ${insertedProcesses} policies.`);
@@ -211,7 +221,7 @@ async function restoreAll() {
       await execSafe(`
         INSERT INTO request (request_id, request_type, sr_creater, requester, description, policy_lead, sr_owner, sr_status, process_status, sr_created_date, approval_level)
         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-      `, [row['REQUEST ID'], row['REQUEST TYPE'], row['SR CREATER'], row['REQUESTER'], row['DESCRIPTION'], row['POLICY LEAD'], row['SR OWNER'], row['SR STATUS'], row['PROCESS STATUS'], excelDateToJSDate(row['SR CREATED DATE']), row['APPROVAL LEVEL']]);
+      `, [row['REQUEST ID'], row['REQUEST TYPE'], row['SR CREATER'], row['REQUESTER'], row['DESCRIPTION'], row['POLICY LEAD'], toSqlArray(row['SR OWNER']), row['SR STATUS'], row['PROCESS STATUS'], excelDateToJSDate(row['SR CREATED DATE']), row['APPROVAL LEVEL']]);
       insertedRequests++;
     }
     console.log(`Inserted ${insertedRequests} requests.`);
@@ -272,11 +282,12 @@ async function restoreAll() {
     let insertedPayments = 0;
     for (const row of payments) {
       if (!row['PAYMENT ID']) continue;
+      const paymentId = String(row['PAYMENT ID']).trim();
       await execSafe(`
         INSERT INTO payment (payment_id, request, employee, payment_type, payment_description, value, currency, due_date, payment_status, payment_method, transaction_id)
         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
       `, [
-        row['PAYMENT ID'], row['REQUEST'], row['EMPLOYEE (beneficiaries)'], row['PAYMENT TYPE'], 
+        paymentId, row['REQUEST'], row['EMPLOYEE (beneficiaries)'], row['PAYMENT TYPE'], 
         row['PAYMENT DESCRIPTION'], roundVal(row['VALUE']), row['CURRENCY'], excelDateToJSDate(row['DUE DATE']), 
         row['PAYMENT STATUS'], row['PAYMENT METHOD'], row['TRANSACTION ID']
       ]);
@@ -329,6 +340,7 @@ async function restoreAll() {
     let insertedAssets = 0;
     for (const row of assets) {
       if (!row['OFFICE ASSET ID']) continue;
+      const officeAssetId = String(row['OFFICE ASSET ID']).trim();
       await execSafe(`
         INSERT INTO asset (
           office_asset_id, asset_name, request, identity_number, type, qty, 
@@ -336,7 +348,7 @@ async function restoreAll() {
           current_owner, location
         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
       `, [
-        row['OFFICE ASSET ID'], row['ASSET NAME'], row['REQUEST'] ? String(row['REQUEST']) : null, row['IDENTITY NUMBER'],
+        officeAssetId, row['ASSET NAME'], row['REQUEST'] ? String(row['REQUEST']) : null, row['IDENTITY NUMBER'],
         row['TYPE'], roundVal(row['QTY']), row['STATUS'], excelDateToJSDate(row['PURCHASE DATE']), 
         row['PURCHASE COST'] ? String(row['PURCHASE COST']) : null, row['CURRENCY'], 
         row['EXCHANGE RATE'] ? String(row['EXCHANGE RATE']) : null, row['CURRENT OWNER'], row['LOCATION']
@@ -351,11 +363,12 @@ async function restoreAll() {
     let insertedServices = 0;
     for (const row of services) {
       if (!row['SERVICE ID']) continue;
+      const serviceId = String(row['SERVICE ID']).trim();
       await execSafe(`
         INSERT INTO service (service_id, request, service_type, service_name, status, start_date, end_date, fy)
         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
       `, [
-        row['SERVICE ID'], row['REQUEST'], row['SERVICE TYPE'], row['SERVICE NAME'], row['STATUS'],
+        serviceId, row['REQUEST'], row['SERVICE TYPE'], row['SERVICE NAME'], row['STATUS'],
         excelDateToJSDate(row['START DATE']), excelDateToJSDate(row['END DATE']), row['FY'] ? String(row['FY']) : null
       ]);
       insertedServices++;
@@ -439,11 +452,11 @@ async function restoreAll() {
     // 21. Re-create default Admin login account
     console.log("Ensuring admin@cp-invest.net has an active user login account...");
     await execSafe(`
-      INSERT INTO employee (email, full_name, gen, position, employee_level, company_id, department_id, status, role, location_base, sow)
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+      INSERT INTO employee (employee_id, email, full_name, gen, position, employee_level, company_id, department_id, status, role, location_base, sow)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
       ON CONFLICT (email) DO NOTHING
     `, [
-      'admin@cp-invest.net', 'DƯƠNG NGỌC QUANG', 'Male', 'Managing Director', 'M3', '7032cc61', 'c9b4fccb-1', 'Active', 'Admin', 'Hanoi', 'System Administrator Account'
+      'CPI-001', 'admin@cp-invest.net', 'DƯƠNG NGỌC QUANG', 'Male', 'Managing Director', 'M3', '7032cc61', 'c9b4fccb-1', 'Active', 'Admin', 'Hanoi', 'System Administrator Account'
     ]);
     
     // Check if test account script exists
