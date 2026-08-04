@@ -66,6 +66,8 @@
   "table.import": "នាំចូល",
   "table.search_placeholder": "ស្វែងរក",
   "table.filter_placeholder": "តម្រង...",
+  "table.hide_filter": "លាក់តម្រង",
+  "table.show_filter": "បង្ហាញតម្រង",
   "table.records": "កំណត់ត្រា",
   "table.no_records": "រកមិនឃើញ",
   "table.no_records_desc": "ចុច \"បន្ថែម\" ដើម្បីបង្កើតកំណត់ត្រា។",

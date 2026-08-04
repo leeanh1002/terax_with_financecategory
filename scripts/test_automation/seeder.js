@@ -20,14 +20,8 @@ async function seedRequestForAction(actionId) {
     sr_creater: 'giang.nguyen@mps-asia.com',
     requester: 'giang.nguyen@mps-asia.com',
     description: `Kiểm thử tự động cho action ${actionId}`,
-    tier_1_approval: 'dzung.nguyen@mps-asia.com',
-    tier_2_approval: 'thang.le@mps-asia.com',
-    tier_3_approval: 'leeanh1002@gmail.com',
-    tier_1_status: 'Not started yet',
-    tier_2_status: 'Not started yet',
-    tier_3_status: 'Not started yet',
     policy_lead: 'dzung.nguyen@mps-asia.com',
-    sr_owner: 'admin_hn@mps-asia.com',
+    sr_owner: ['admin_hn@mps-asia.com'],
     sr_status: 'Draft',
     process_status: 'Not started yet',
     approval_flow: null,
@@ -44,11 +38,10 @@ async function seedRequestForAction(actionId) {
 
     case 'withdraw_request': // Withdraw
       baseRequest.sr_status = 'Pending Approval';
-      baseRequest.tier_1_status = 'Pending approval';
       baseRequest.approval_flow = {
         steps: [
-          { level: 1, status: 'Pending approval', action_by: null, action_date: null },
-          { level: 2, status: 'Not started yet', action_by: null, action_date: null }
+          { level: 1, approver: 'dzung.nguyen@mps-asia.com', status: 'Pending Approval', action_by: null, action_date: null },
+          { level: 2, approver: 'thang.le@mps-asia.com', status: 'Not started yet', action_by: null, action_date: null }
         ],
         audit_log: [],
         total_levels: 2,
@@ -59,11 +52,10 @@ async function seedRequestForAction(actionId) {
     case 'approve_request':
     case 'reject_request': // Approve/Reject
       baseRequest.sr_status = 'Pending Approval';
-      baseRequest.tier_1_status = 'Pending approval';
       baseRequest.approval_flow = {
         steps: [
-          { level: 1, status: 'Pending approval', action_by: null, action_date: null },
-          { level: 2, status: 'Not started yet', action_by: null, action_date: null }
+          { level: 1, approver: 'dzung.nguyen@mps-asia.com', status: 'Pending Approval', action_by: null, action_date: null },
+          { level: 2, approver: 'thang.le@mps-asia.com', status: 'Not started yet', action_by: null, action_date: null }
         ],
         audit_log: [],
         total_levels: 2,
@@ -148,12 +140,10 @@ async function seedRequestForAction(actionId) {
   const query = `
     INSERT INTO request (
       request_id, request_type, sr_creater, requester, description,
-      tier_1_approval, tier_2_approval, tier_3_approval,
-      tier_1_status, tier_2_status, tier_3_status,
       policy_lead, sr_owner, sr_status, process_status,
       approval_flow, rating, created_by, created_date
     ) VALUES (
-      $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19
+      $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13
     )
   `;
 
@@ -163,12 +153,6 @@ async function seedRequestForAction(actionId) {
     baseRequest.sr_creater,
     baseRequest.requester,
     baseRequest.description,
-    baseRequest.tier_1_approval,
-    baseRequest.tier_2_approval,
-    baseRequest.tier_3_approval,
-    baseRequest.tier_1_status,
-    baseRequest.tier_2_status,
-    baseRequest.tier_3_status,
     baseRequest.policy_lead,
     baseRequest.sr_owner,
     baseRequest.sr_status,
