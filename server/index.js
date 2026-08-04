@@ -14,7 +14,7 @@ app.set('trust proxy', true);
 const http = require('http');
 app.use((req, res, next) => {
   const host = req.headers.host || '';
-  if ((host.startsWith('helpdesk.') || host.startsWith('support.terax.ai')) && process.env.IS_HELPDESK !== 'true') {
+  if (host.startsWith('helpdesk.') && process.env.IS_HELPDESK !== 'true') {
     const targetHost = process.env.HELPDESK_PROXY_TARGET || 'crc-helpdesk-service';
     const targetPort = process.env.HELPDESK_PROXY_PORT || 5223;
 
