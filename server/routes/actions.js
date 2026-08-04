@@ -404,11 +404,25 @@ router.get('/:tableName/:recordId', async (req, res) => {
               if (targetField.endsWith('_approver')) targetField = targetField.replace('_approver', '_approval');
 
               const pRec = parentRecords[refCol];
-              if (pRec && pRec[targetField]) {
-                // Handle TEXT[] fields like sr_owner
-                const fieldVal = pRec[targetField];
-                const valArr = Array.isArray(fieldVal) ? fieldVal.map(s => s.toLowerCase()) : [fieldVal.toLowerCase()];
-                if (valArr.includes(user.employee_id.toLowerCase())) {
+              if (pRec) {
+                let valArr = [];
+                if (targetField.startsWith('tier_') && targetField.endsWith('_approval')) {
+                  try {
+                    const flow = typeof pRec.approval_flow === 'string' ? JSON.parse(pRec.approval_flow) : pRec.approval_flow;
+                    if (flow && Array.isArray(flow.steps)) {
+                      const level = parseInt(targetField.replace('tier_', '').replace('_approval', ''));
+                      const step = flow.steps.find(s => s.level === level);
+                      if (step && step.approver) {
+                        valArr = [step.approver.toLowerCase()];
+                      }
+                    }
+                  } catch (e) {}
+                } else if (pRec[targetField]) {
+                  const fieldVal = pRec[targetField];
+                  valArr = Array.isArray(fieldVal) ? fieldVal.map(s => s.toLowerCase()) : [fieldVal.toLowerCase()];
+                }
+                const userIds = [user.employee_id, user.email, user.username].filter(Boolean).map(s => s.toLowerCase());
+                if (valArr.some(v => userIds.includes(v))) {
                   hasAccess = true;
                   break;
                 }
@@ -418,14 +432,26 @@ router.get('/:tableName/:recordId', async (req, res) => {
               let targetField = roleStr.toLowerCase().replace(/\s+/g, '_');
               if (targetField.endsWith('_approver')) targetField = targetField.replace('_approver', '_approval');
 
-              if (record[targetField]) {
-                // Handle TEXT[] fields like sr_owner
+              let valArr = [];
+              if (targetField.startsWith('tier_') && targetField.endsWith('_approval')) {
+                try {
+                  const flow = typeof record.approval_flow === 'string' ? JSON.parse(record.approval_flow) : record.approval_flow;
+                  if (flow && Array.isArray(flow.steps)) {
+                    const level = parseInt(targetField.replace('tier_', '').replace('_approval', ''));
+                    const step = flow.steps.find(s => s.level === level);
+                    if (step && step.approver) {
+                      valArr = [step.approver.toLowerCase()];
+                    }
+                  }
+                } catch (e) {}
+              } else if (record[targetField]) {
                 const fieldVal = record[targetField];
-                const valArr = Array.isArray(fieldVal) ? fieldVal.map(s => s.toLowerCase()) : [fieldVal.toLowerCase()];
-                if (valArr.includes(user.employee_id.toLowerCase())) {
-                  hasAccess = true;
-                  break;
-                }
+                valArr = Array.isArray(fieldVal) ? fieldVal.map(s => s.toLowerCase()) : [fieldVal.toLowerCase()];
+              }
+              const userIds = [user.employee_id, user.email, user.username].filter(Boolean).map(s => s.toLowerCase());
+              if (valArr.some(v => userIds.includes(v))) {
+                hasAccess = true;
+                break;
               }
             }
           } else {
@@ -626,29 +652,26 @@ router.post('/execute', async (req, res) => {
               if (r.startsWith('[') && r.endsWith(']')) {
                 const fieldName = r.slice(1, -1).trim().toLowerCase().replace(/\s+/g, '_')
                   .replace(/_approver$/, '_approval');
-                
-                let fieldVal = record[fieldName];
-                // Fallback for tier_1_approval, tier_2_approval, tier_3_approval from approval_flow if column is missing
-                if (!fieldVal && fieldName.startsWith('tier_') && record.approval_flow) {
+                let valArr = [];
+                if (fieldName.startsWith('tier_') && fieldName.endsWith('_approval')) {
                   try {
                     const flow = typeof record.approval_flow === 'string' ? JSON.parse(record.approval_flow) : record.approval_flow;
-                    const tierNum = parseInt(fieldName.split('_')[1], 10);
                     if (flow && Array.isArray(flow.steps)) {
-                      const step = flow.steps.find(s => s.level === tierNum);
-                      if (step) {
-                        fieldVal = step.approver;
+                      const level = parseInt(fieldName.replace('tier_', '').replace('_approval', ''));
+                      const step = flow.steps.find(s => s.level === level);
+                      if (step && step.approver) {
+                        valArr = [step.approver.toLowerCase()];
                       }
                     }
                   } catch (e) {}
+                } else if (record[fieldName]) {
+                  const fieldVal = record[fieldName];
+                  valArr = Array.isArray(fieldVal) ? fieldVal.map(s => s.toLowerCase()) : [fieldVal.toLowerCase()];
                 }
-
-                if (fieldVal) {
-                  // Handle TEXT[] (e.g. sr_owner)
-                  const valArr = Array.isArray(fieldVal) ? fieldVal.map(s => s.toLowerCase()) : [fieldVal.toLowerCase()];
-                  if (valArr.includes(user.employee_id.toLowerCase())) {
-                    hasAccess = true;
-                    break;
-                  }
+                const userIds = [user.employee_id, user.email, user.username].filter(Boolean).map(s => s.toLowerCase());
+                if (valArr.some(v => userIds.includes(v))) {
+                  hasAccess = true;
+                  break;
                 }
               }
             }
@@ -801,6 +824,14 @@ router.post('/execute', async (req, res) => {
         throw new Error("Approval Flow data is missing or invalid");
       }
       if (!flow) throw new Error("Approval Flow data is missing");
+      const tierApproversFromRecord = [record.tier_1_approval, record.tier_2_approval, record.tier_3_approval];
+      let maxConfiguredTier = 0;
+      for (let idx = 0; idx < 3; idx++) {
+        if (String(tierApproversFromRecord[idx] || '').trim()) maxConfiguredTier = idx + 1;
+      }
+      if (maxConfiguredTier === 0) {
+        maxConfiguredTier = Number(flow.total_levels) || (flow.steps ? flow.steps.length : 0);
+      }
       const level = flow.current_level;
       const stepIdx = level - 1;
 
