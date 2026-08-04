@@ -66,6 +66,8 @@
   "table.import": "သွင်းရန်",
   "table.search_placeholder": "ရှာရန်",
   "table.filter_placeholder": "စစ်ရန်...",
+  "table.hide_filter": "စစ်ထုတ်မှုကို ဖျောက်ပါ",
+  "table.show_filter": "စစ်ထုတ်မှုကို ပြသပါ",
   "table.records": "မှတ်တမ်း",
   "table.no_records": "မတွေ့ပါ",
   "table.no_records_desc": "\"ထည့်ရန်\" နှိပ်ပါ။",
