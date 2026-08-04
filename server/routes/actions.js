@@ -892,7 +892,7 @@ router.post('/execute', async (req, res) => {
         console.log(`[APPROVE] Finished loop. new level=${level}, total=${flow.total_levels}`);
         let finalSrStatus = null;
         const nextStepIdx = flow.steps.findIndex(step =>
-          Number(step.level) > level &&
+          Number(step.level) >= level &&
           String(step.status || '').trim().toLowerCase() === 'not started yet' &&
           String(step.approver || '').trim()
         );
