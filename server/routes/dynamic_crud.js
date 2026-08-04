@@ -861,7 +861,7 @@ router.get('/:tableName', async (req, res) => {
           (
             SELECT array_agg(COALESCE(e7.full_name, owner_id)) 
             FROM unnest(r.sr_owner) AS owner_id 
-            LEFT JOIN employee e7 ON e7.employee_id = owner_id OR LOWER(e7.email) = LOWER(owner_id)
+            LEFT JOIN employee e7 ON LOWER(e7.employee_id) = LOWER(owner_id) OR LOWER(e7.email) = LOWER(owner_id)
           ) as sr_owner_name
         FROM "request" r
         LEFT JOIN "employee" e ON r.requester = e.employee_id OR LOWER(r.requester) = LOWER(e.email)
