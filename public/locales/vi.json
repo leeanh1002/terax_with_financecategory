@@ -97,6 +97,8 @@
   "table.import": "Nhập",
   "table.search_placeholder": "Tìm kiếm",
   "table.filter_placeholder": "Lọc...",
+  "table.hide_filter": "Ẩn filter",
+  "table.show_filter": "Hiện filter",
   "table.records": "bản ghi",
   "table.no_records": "Không tìm thấy bản ghi",
   "table.no_records_desc": "Nhấn \"Thêm\" để tạo bản ghi đầu tiên.",

@@ -1533,8 +1533,27 @@ async function prefetchLookups(moduleKey, dataArr = typeof currentData !== 'unde
   await Promise.all(promises);
 }
 
+function formatEmployeeLabel(emp) {
+  if (!emp) return '';
+  const subInfo = emp.email || emp.username || '';
+  return subInfo ? `${emp.full_name} (${subInfo})` : emp.full_name;
+}
+
 function resolveLookupValue(moduleKey, fieldKey, val) {
   if (val === null || val === undefined || val === '') return val;
+
+  // Enforce returning only fullname for any employee match in list/detail views
+  if (selectCache['employee']) {
+    const valStr = String(val).toLowerCase();
+    const empMatch = selectCache['employee'].find(x => 
+      x.employee_id && String(x.employee_id).toLowerCase() === valStr
+    );
+    if (empMatch) {
+      if (['policy_lead', 'sr_owner', 'tier1_approval', 'tier2_approval', 'tier3_approval', 'requester', 'sr_creater', 'created_by', 'updated_by', 'comment_by', 'employee', 'sr_coordinator', 'transaction_managed_by', 'finance_control', 'current_owner', 'direct_manager', 'manager_email', 'tag', 'exceptions'].includes(fieldKey)) {
+        return empMatch.full_name;
+      }
+    }
+  }
 
   if (['company_id', 'my_company', 'company_entity'].includes(fieldKey)) {
     if (selectCache['my_company']) {
@@ -1625,7 +1644,9 @@ function resolveLookupValue(moduleKey, fieldKey, val) {
           return String(parsed.id);
         } else if (parsed.type === 'employee') {
           const empMatch = selectCache['employee']
-            ? selectCache['employee'].find(x => String(x.email) === String(parsed.id))
+            ? selectCache['employee'].find(x => 
+                x.employee_id && String(x.employee_id).toLowerCase() === String(parsed.id).toLowerCase()
+              )
             : null;
           if (empMatch) return empMatch.full_name || empMatch.email || String(parsed.id);
           return String(parsed.id);
@@ -1650,7 +1671,7 @@ function resolveLookupValue(moduleKey, fieldKey, val) {
   let fallbackLabelKey = 'name';
 
   if (!fieldDef || (!fieldDef.optionsFrom && !fieldDef.staticOptions)) {
-    // 1. Employee Lookups (by Email)
+    // 1. Employee Lookups
     if (
       ['direct_manager', 'tier_1_approval', 'tier_2_approval', 'tier_3_approval',
         'sr_owner', 'sr_coordinator', 'policy_lead', 'requester', 'sr_creater', 'created_by',
@@ -1658,7 +1679,7 @@ function resolveLookupValue(moduleKey, fieldKey, val) {
       (typeof val === 'string' && val.includes('@'))
     ) {
       fallbackOptionsFrom = 'employee';
-      fallbackValueKey = 'email';
+      fallbackValueKey = (typeof val === 'string' && val.includes('@')) ? 'email' : 'employee_id';
       fallbackLabelKey = 'full_name';
     }
     // 2. Company / Customer Lookups
@@ -3773,7 +3794,7 @@ window.toggleTableFilterPanel = function (moduleKey) {
   if (button) {
     button.setAttribute('aria-expanded', String(isOpen));
     const label = button.querySelector('.filter-toggle-label');
-    if (label) label.textContent = isOpen ? 'Ẩn filter' : 'Hiện filter';
+    if (label) label.textContent = isOpen ? t('table.hide_filter', 'Ẩn filter') : t('table.show_filter', 'Hiện filter');
   }
 };
 
@@ -3788,7 +3809,7 @@ window.toggleTableFilterSidebar = function (moduleKey) {
   if (button) {
     button.setAttribute('aria-expanded', String(!isHidden));
     const label = button.querySelector('.table-filter-sidebar-toggle-label');
-    if (label) label.textContent = isHidden ? 'Hiện filter' : 'Ẩn filter';
+    if (label) label.textContent = isHidden ? t('table.show_filter', 'Hiện filter') : t('table.hide_filter', 'Ẩn filter');
   }
 };
 
@@ -4148,8 +4169,8 @@ async function renderTableView(moduleKey, page = 1, skipFetch = false) {
       ${['permissions', 'exception_rules', 'action_rules'].includes(moduleKey) ? `
         <button class="btn btn-outline btn-sm" id="bulk-edit-btn" onclick="openBulkEditModal('${moduleKey}')" style="display: none; background: #ea580c; color: white; border-color: #ea580c;"></button>
       ` : ''}
-      ${isSidebarModule ? `<button class="btn table-filter-sidebar-toggle" id="table-filter-sidebar-toggle-${moduleKey}" type="button" aria-expanded="${!window.tableFilterSidebarHidden[moduleKey]}" onclick="toggleTableFilterSidebar('${moduleKey}')"><span class="material-symbols-rounded">filter_list</span><span class="table-filter-sidebar-toggle-label">${window.tableFilterSidebarHidden[moduleKey] ? 'Hiện filter' : 'Ẩn filter'}</span></button>` : ''}
-      ${moduleKey === 'my_request' && dropdownFiltersHTML ? `<button class="btn btn-outline btn-sm table-filter-toggle" id="table-filter-toggle-${moduleKey}" type="button" aria-expanded="${window.tableFilterPanelOpen[moduleKey] ? 'true' : 'false'}" onclick="toggleTableFilterPanel('${moduleKey}')"><span class="material-symbols-rounded" style="font-size:16px;">filter_list</span><span class="filter-toggle-label">${window.tableFilterPanelOpen[moduleKey] ? 'Ẩn filter' : 'Hiện filter'}</span></button>` : ''}
+      ${isSidebarModule ? `<button class="btn table-filter-sidebar-toggle" id="table-filter-sidebar-toggle-${moduleKey}" type="button" aria-expanded="${!window.tableFilterSidebarHidden[moduleKey]}" onclick="toggleTableFilterSidebar('${moduleKey}')"><span class="material-symbols-rounded">filter_list</span><span class="table-filter-sidebar-toggle-label">${window.tableFilterSidebarHidden[moduleKey] ? t('table.show_filter', 'Hiện filter') : t('table.hide_filter', 'Ẩn filter')}</span></button>` : ''}
+      ${moduleKey === 'my_request' && dropdownFiltersHTML ? `<button class="btn btn-outline btn-sm table-filter-toggle" id="table-filter-toggle-${moduleKey}" type="button" aria-expanded="${window.tableFilterPanelOpen[moduleKey] ? 'true' : 'false'}" onclick="toggleTableFilterPanel('${moduleKey}')"><span class="material-symbols-rounded" style="font-size:16px;">filter_list</span><span class="filter-toggle-label">${window.tableFilterPanelOpen[moduleKey] ? t('table.hide_filter', 'Ẩn filter') : t('table.show_filter', 'Hiện filter')}</span></button>` : ''}
       ${!noAddButtonModules.has(moduleKey) && isActionAllowed(moduleKey, 'add') ? `<button class="btn btn-custom-action" onclick="openAddModal('${moduleKey}')"><span class="material-symbols-rounded">add</span><span>${t('table.add', 'Add')}</span></button>` : ''}
       <button class="btn btn-outline btn-sm" onclick="exportToCSV('${moduleKey}')"><span class="material-symbols-rounded" style="font-size:14px;">upload</span> ${t('table.export', 'Export')}</button>
     `;
@@ -6941,7 +6962,7 @@ function buildDetailViewHTML(moduleKey, record) {
                <div style="display:flex; gap:12px; align-items:center;">
                  <span id="child-sum-${childKey}" style="font-size:13px; color:#64748B; font-weight:400;"></span>
                  ${showChildAddButton ? `
-                   <button style="background:#F97316; border:none; color:#fff; font-weight:600; font-size:12px; padding:6px 14px; border-radius:6px; cursor:pointer; display:inline-flex; align-items:center; gap:4px; transition:background 0.2s;" onmouseover="this.style.background='#EA580C'" onmouseout="this.style.background='#F97316'" onclick="openAddModal('${childKey}', JSON.parse(decodeURI('${initialDataStr}')))"><span class="material-symbols-rounded" style="font-size:15px;">add</span> Add</button>
+                   <button style="background:#F97316; border:none; color:#fff; font-weight:600; font-size:12px; padding:6px 14px; border-radius:6px; cursor:pointer; display:inline-flex; align-items:center; gap:4px; transition:background 0.2s;" onmouseover="this.style.background='#EA580C'" onmouseout="this.style.background='#F97316'" onclick="openAddModal('${childKey}', JSON.parse(decodeURI('${initialDataStr}')))"><span class="material-symbols-rounded" style="font-size:15px;">add</span> ${t('table.add', 'Add')}</button>
                  ` : ''}
                </div>
             </div>` : `<span id="child-sum-${childKey}" style="display:none;"></span>`}
@@ -9188,8 +9209,8 @@ async function renderFieldHTML(moduleKey, field, record) {
     const resolvedOptions = opts.map(o => {
       const val = typeof o === 'object' ? o[optValKey] : o;
       let lbl = typeof o === 'object' ? o[optLabelKey] : o;
-      if (optionsFrom === 'employee' && typeof o === 'object' && o.email && o.full_name) {
-        lbl = `${o.full_name} (${o.email})`;
+      if (optionsFrom === 'employee' && typeof o === 'object') {
+        lbl = formatEmployeeLabel(o);
       }
       return { value: String(val), label: String(lbl) };
     });
@@ -9373,6 +9394,9 @@ async function renderFieldHTML(moduleKey, field, record) {
       const optHTML = displayOpts.map(o => {
         const ov = o[field.optionValue];
         let ol = o[field.optionLabel] || ov;
+        if (sourceKey === 'employee') {
+          ol = formatEmployeeLabel(o);
+        }
         if (String(val) === String(ov)) {
           hasCurrentVal = true;
         }
@@ -9382,7 +9406,10 @@ async function renderFieldHTML(moduleKey, field, record) {
       let currentValOptionHTML = '';
       if (val && !hasCurrentVal) {
         let resolvedDisplay = val;
-        if (typeof resolveSelectDisplayVal === 'function') {
+        if (sourceKey === 'employee') {
+          const emp = opts.find(x => String(x.employee_id).toLowerCase() === String(val).toLowerCase());
+          if (emp) resolvedDisplay = formatEmployeeLabel(emp);
+        } else if (typeof resolveSelectDisplayVal === 'function') {
           resolvedDisplay = resolveSelectDisplayVal(field.optionsFrom, val) || val;
         }
         currentValOptionHTML = `<option value="${val}" selected>${resolvedDisplay}</option>`;
@@ -9748,11 +9775,18 @@ function initFormRealtimeValidation(moduleKey) {
       }
 
       if (el) {
+        let targetEl = el;
+        if (el.parentNode && el.parentNode.classList.contains('searchable-dropdown-container')) {
+          targetEl = el.parentNode.querySelector('.searchable-dropdown-input');
+        } else if (el.closest && el.closest('.searchable-multiselect-container')) {
+          targetEl = el.closest('.searchable-multiselect-container').querySelector('.multiselect-trigger');
+        }
+
         if (!hasVal) {
           isValid = false;
-          el.style.borderColor = '#EF4444';
+          if (targetEl) targetEl.style.borderColor = '#EF4444';
         } else {
-          el.style.borderColor = '#E5E7EB';
+          if (targetEl) targetEl.style.borderColor = '#E5E7EB';
         }
       }
     });
@@ -10913,7 +10947,7 @@ window.isChildTableActionAllowed = function (childKey, actionId, parentKey = cur
     return true;
   }
 
-  const noChildAddDetailViews = ['my_request', 'my_approval'];
+  const noChildAddDetailViews = ['my_approval'];
   const isNoChildAddDetailView = noChildAddDetailViews.includes(hashModule)
     || noChildAddDetailViews.includes(normalizedParentKey)
     || noChildAddDetailViews.includes(currentModule);
@@ -10947,7 +10981,7 @@ window.isChildTableActionAllowed = function (childKey, actionId, parentKey = cur
   // - my_request and all other views: hidden
   if (actionId === 'add') {
     const hashModule = window.location.hash.replace('#', '').split('/')[0];
-    const allowedAddViews = ['my_task', 'my_team'];
+    const allowedAddViews = ['my_task', 'my_team', 'my_request', 'request'];
     if (!allowedAddViews.includes(hashModule)) {
       return false;
     }
@@ -11102,7 +11136,7 @@ window.addEventListener('DOMContentLoaded', async () => {
       ]);
       window.setupCompleted = setupStatus.setupCompleted;
       window.setupTableCounts = setupStatus.tableCounts;
-      window.isHelpdesk = false;
+      window.isHelpdesk = setupStatus.isHelpdesk || false;
       if (window.setupCompleted === false) {
         document.body.classList.add('setup-active');
         const navSetup = document.getElementById('nav-setup');
@@ -12007,7 +12041,7 @@ function renderDashboardView(viewKey, data) {
         </div>
         <!-- Table Actions Inline -->
         <div class="table-actions-wrapper" id="table-actions-${viewKey}" style="display:flex; gap:8px; align-items:center;">
-          <button class="btn dashboard-filter-toggle" id="dashboard-filter-toggle-${viewKey}" type="button" aria-expanded="${!window.dashboardFilterSidebarHidden[viewKey]}" onclick="toggleDashboardFilterSidebar('${viewKey}')"><span class="material-symbols-rounded">filter_list</span><span class="dashboard-filter-toggle-label">${window.dashboardFilterSidebarHidden[viewKey] ? 'Hiện filter' : 'Ẩn filter'}</span></button>
+          <button class="btn dashboard-filter-toggle" id="dashboard-filter-toggle-${viewKey}" type="button" aria-expanded="${!window.dashboardFilterSidebarHidden[viewKey]}" onclick="toggleDashboardFilterSidebar('${viewKey}')"><span class="material-symbols-rounded">filter_list</span><span class="dashboard-filter-toggle-label">${window.dashboardFilterSidebarHidden[viewKey] ? t('table.show_filter', 'Hiện filter') : t('table.hide_filter', 'Ẩn filter')}</span></button>
           ${isActionAllowed(viewKey, 'add') && !['my_approval', 'my_task', 'my_team'].includes(viewKey) ?
       `<button class="btn" onclick="openAddModal('request')" style="background:#FF6A00 !important; color:#ffffff !important; border:none !important; border-radius:8px !important; padding:8px 24px !important; font-weight:600 !important; font-size:13px !important; height:40px !important; display:inline-flex !important; align-items:center !important; justify-content:center !important; box-shadow: 0 4px 12px rgba(255, 106, 0, 0.15) !important; transition: all 0.2s ease !important;" onmouseover="this.style.background='#ea580c !important'" onmouseout="this.style.background='#FF6A00 !important'">+ Add</button>` : ''
     }
@@ -12057,7 +12091,7 @@ window.toggleDashboardFilterSidebar = function (viewKey) {
   if (button) {
     button.setAttribute('aria-expanded', String(!isHidden));
     const label = button.querySelector('.dashboard-filter-toggle-label');
-    if (label) label.textContent = isHidden ? 'Hiện filter' : 'Ẩn filter';
+    if (label) label.textContent = isHidden ? t('table.show_filter', 'Hiện filter') : t('table.hide_filter', 'Ẩn filter');
   }
 };
 
@@ -13338,9 +13372,11 @@ window.initializeSearchableDropdowns = function (container = document) {
       const val = cb.value;
       let label = val;
       if (optionsFrom === 'employee') {
-        const empMatch = selectCache['employee'] ? selectCache['employee'].find(x => String(x.email).toLowerCase() === val.toLowerCase()) : null;
+        const empMatch = selectCache['employee'] ? selectCache['employee'].find(x => 
+          x.employee_id && String(x.employee_id).toLowerCase() === val.toLowerCase()
+        ) : null;
         if (empMatch) {
-          label = `${empMatch.full_name} (${empMatch.email})`;
+          label = formatEmployeeLabel(empMatch);
         }
       } else if (optionsFrom) {
         label = resolveLookupValue(currentModule, fieldKey, val) || val;

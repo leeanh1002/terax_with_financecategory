@@ -82,6 +82,8 @@
   "table.import": "Import",
   "table.search_placeholder": "Search",
   "table.filter_placeholder": "Filter...",
+  "table.hide_filter": "Hide filter",
+  "table.show_filter": "Show filter",
   "table.records": "records",
   "table.no_records": "No records found",
   "table.no_records_desc": "Click \"Add\" to create the first entry.",

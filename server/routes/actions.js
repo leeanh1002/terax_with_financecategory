@@ -70,7 +70,7 @@ const ACTION_LOGIC = {
       const isValidStatus = status !== 'closed' && status !== 'cancelled';
 
       // 2. Người dùng là Policy Lead của yêu cầu hoặc Super Admin
-      const isPolicyLead = r.policy_lead && u && r.policy_lead.toLowerCase() === u.email.toLowerCase();
+      const isPolicyLead = r.policy_lead && u && r.policy_lead.toLowerCase() === u.employee_id.toLowerCase();
       const isSuperAdmin = u && u.role && u.role.toUpperCase() === 'SUPER ADMIN';
 
       return isValidStatus && (isPolicyLead || isSuperAdmin);
@@ -130,7 +130,7 @@ const ACTION_LOGIC = {
         r.approval_flow.steps.forEach(s => approvers[s.level] = s.approver);
       }
       const curApprover = approvers[curLevel];
-      return (curApprover && curApprover.toLowerCase() === u.email.toLowerCase()) || (u && u.role && u.role.toUpperCase() === 'SUPER ADMIN');
+      return (curApprover && curApprover.toLowerCase() === u.employee_id.toLowerCase()) || (u && u.role && u.role.toUpperCase() === 'SUPER ADMIN');
     }
   },
   'reject_request': {
@@ -156,7 +156,7 @@ const ACTION_LOGIC = {
         r.approval_flow.steps.forEach(s => approvers[s.level] = s.approver);
       }
       const curApprover = approvers[curLevel];
-      return (curApprover && curApprover.toLowerCase() === u.email.toLowerCase()) || (u && u.role && u.role.toUpperCase() === 'SUPER ADMIN');
+      return (curApprover && curApprover.toLowerCase() === u.employee_id.toLowerCase()) || (u && u.role && u.role.toUpperCase() === 'SUPER ADMIN');
     }
   },
   'ACT-REQUEST-016': {
@@ -239,7 +239,7 @@ const ACTION_LOGIC = {
           `SELECT finance_control, transaction_managed_by FROM account WHERE company_entity = $1`,
           [r.my_company]
         );
-        const uEmailNormalized = normalizeEmail(u.email);
+        const uEmailNormalized = (u.employee_id || "").toLowerCase();
         for (const row of accRes.rows) {
           // Kiểm tra finance_control (comma-separated list of emails)
           if (row.finance_control) {
@@ -377,7 +377,7 @@ router.get('/:tableName/:recordId', async (req, res) => {
       } else {
         // 1. Check exceptions (Email)
         const exceptions = rule.exceptions ? rule.exceptions.split(',').map(s => s.trim()) : [];
-        if (exceptions.includes(user.email)) hasAccess = true;
+        if (exceptions.includes(user.employee_id)) hasAccess = true;
       }
 
       // 2. Check levels
@@ -404,11 +404,25 @@ router.get('/:tableName/:recordId', async (req, res) => {
               if (targetField.endsWith('_approver')) targetField = targetField.replace('_approver', '_approval');
 
               const pRec = parentRecords[refCol];
-              if (pRec && pRec[targetField]) {
-                // Handle TEXT[] fields like sr_owner
-                const fieldVal = pRec[targetField];
-                const valArr = Array.isArray(fieldVal) ? fieldVal.map(s => s.toLowerCase()) : [fieldVal.toLowerCase()];
-                if (valArr.includes(user.email.toLowerCase())) {
+              if (pRec) {
+                let valArr = [];
+                if (targetField.startsWith('tier_') && targetField.endsWith('_approval')) {
+                  try {
+                    const flow = typeof pRec.approval_flow === 'string' ? JSON.parse(pRec.approval_flow) : pRec.approval_flow;
+                    if (flow && Array.isArray(flow.steps)) {
+                      const level = parseInt(targetField.replace('tier_', '').replace('_approval', ''));
+                      const step = flow.steps.find(s => s.level === level);
+                      if (step && step.approver) {
+                        valArr = [step.approver.toLowerCase()];
+                      }
+                    }
+                  } catch (e) {}
+                } else if (pRec[targetField]) {
+                  const fieldVal = pRec[targetField];
+                  valArr = Array.isArray(fieldVal) ? fieldVal.map(s => s.toLowerCase()) : [fieldVal.toLowerCase()];
+                }
+                const userIds = [user.employee_id, user.email, user.username].filter(Boolean).map(s => s.toLowerCase());
+                if (valArr.some(v => userIds.includes(v))) {
                   hasAccess = true;
                   break;
                 }
@@ -418,14 +432,26 @@ router.get('/:tableName/:recordId', async (req, res) => {
               let targetField = roleStr.toLowerCase().replace(/\s+/g, '_');
               if (targetField.endsWith('_approver')) targetField = targetField.replace('_approver', '_approval');
 
-              if (record[targetField]) {
-                // Handle TEXT[] fields like sr_owner
+              let valArr = [];
+              if (targetField.startsWith('tier_') && targetField.endsWith('_approval')) {
+                try {
+                  const flow = typeof record.approval_flow === 'string' ? JSON.parse(record.approval_flow) : record.approval_flow;
+                  if (flow && Array.isArray(flow.steps)) {
+                    const level = parseInt(targetField.replace('tier_', '').replace('_approval', ''));
+                    const step = flow.steps.find(s => s.level === level);
+                    if (step && step.approver) {
+                      valArr = [step.approver.toLowerCase()];
+                    }
+                  }
+                } catch (e) {}
+              } else if (record[targetField]) {
                 const fieldVal = record[targetField];
-                const valArr = Array.isArray(fieldVal) ? fieldVal.map(s => s.toLowerCase()) : [fieldVal.toLowerCase()];
-                if (valArr.includes(user.email.toLowerCase())) {
-                  hasAccess = true;
-                  break;
-                }
+                valArr = Array.isArray(fieldVal) ? fieldVal.map(s => s.toLowerCase()) : [fieldVal.toLowerCase()];
+              }
+              const userIds = [user.employee_id, user.email, user.username].filter(Boolean).map(s => s.toLowerCase());
+              if (valArr.some(v => userIds.includes(v))) {
+                hasAccess = true;
+                break;
               }
             }
           } else {
@@ -441,7 +467,7 @@ router.get('/:tableName/:recordId', async (req, res) => {
       if (!hasAccess && actionId === 'ACT-REQUEST-016' && viewName === 'my_approval') {
         try {
           const flow = typeof record.approval_flow === 'string' ? JSON.parse(record.approval_flow) : record.approval_flow;
-          const userIds = [user.employee_id, user.email, user.username]
+          const userIds = [user.employee_id]
             .filter(Boolean)
             .map(v => String(v).toLowerCase());
           hasAccess = !!(flow && Array.isArray(flow.steps) && flow.steps.some(step => {
@@ -461,7 +487,7 @@ router.get('/:tableName/:recordId', async (req, res) => {
             `SELECT finance_control, transaction_managed_by FROM account WHERE company_entity = $1`,
             [record.my_company]
           );
-          const uEmailNormalized = normalizeEmail(user.email);
+          const uEmailNormalized = (user.employee_id || "").toLowerCase();
           for (const row of accRes.rows) {
             if (row.finance_control) {
               const controls = row.finance_control.split(',').map(s => normalizeEmail(s.trim()));
@@ -507,7 +533,7 @@ router.get('/:tableName/:recordId', async (req, res) => {
                   let approvedCount = 0;
                   while (checkLevel <= flow.total_levels) {
                     const approverEmailForThisLevel = emails[checkLevel]?.toLowerCase();
-                    const isApprover = approverEmailForThisLevel === user.email.toLowerCase();
+                    const isApprover = approverEmailForThisLevel === user.employee_id.toLowerCase();
                     const isSuperAdmin = user.role && user.role.toUpperCase() === 'SUPER ADMIN';
                     if (isApprover || (isSuperAdmin && checkLevel === level)) {
                       approvedCount++;
@@ -616,7 +642,7 @@ router.post('/execute', async (req, res) => {
             const positions = rule.positions ? rule.positions.split(',').map(s => s.trim()) : [];
             const roles = rule.roles ? rule.roles.split(',').map(s => s.trim()) : [];
 
-            if (exceptions.includes(user.email)) { hasAccess = true; break; }
+            if (exceptions.includes(user.employee_id)) { hasAccess = true; break; }
             if (roles.some(r => r.toLowerCase() === (user.role || '').toLowerCase())) { hasAccess = true; break; }
             if (levels.includes(String(user.employee_level))) { hasAccess = true; break; }
             if (positions.includes(user.position)) { hasAccess = true; break; }
@@ -626,14 +652,26 @@ router.post('/execute', async (req, res) => {
               if (r.startsWith('[') && r.endsWith(']')) {
                 const fieldName = r.slice(1, -1).trim().toLowerCase().replace(/\s+/g, '_')
                   .replace(/_approver$/, '_approval');
-                if (record[fieldName]) {
-                  // Handle TEXT[] (e.g. sr_owner)
+                let valArr = [];
+                if (fieldName.startsWith('tier_') && fieldName.endsWith('_approval')) {
+                  try {
+                    const flow = typeof record.approval_flow === 'string' ? JSON.parse(record.approval_flow) : record.approval_flow;
+                    if (flow && Array.isArray(flow.steps)) {
+                      const level = parseInt(fieldName.replace('tier_', '').replace('_approval', ''));
+                      const step = flow.steps.find(s => s.level === level);
+                      if (step && step.approver) {
+                        valArr = [step.approver.toLowerCase()];
+                      }
+                    }
+                  } catch (e) {}
+                } else if (record[fieldName]) {
                   const fieldVal = record[fieldName];
-                  const valArr = Array.isArray(fieldVal) ? fieldVal.map(s => s.toLowerCase()) : [fieldVal.toLowerCase()];
-                  if (valArr.includes(user.email.toLowerCase())) {
-                    hasAccess = true;
-                    break;
-                  }
+                  valArr = Array.isArray(fieldVal) ? fieldVal.map(s => s.toLowerCase()) : [fieldVal.toLowerCase()];
+                }
+                const userIds = [user.employee_id, user.email, user.username].filter(Boolean).map(s => s.toLowerCase());
+                if (valArr.some(v => userIds.includes(v))) {
+                  hasAccess = true;
+                  break;
                 }
               }
             }
@@ -658,7 +696,7 @@ router.post('/execute', async (req, res) => {
       const tzTimeStr = new Date().toISOString();
       const logEntry = {
         timestamp: tzTimeStr,
-        user: (user.employee_id || user.email),
+        user: user.employee_id,
         action: `changed SR Owner from [${oldOwnerArr.join(', ')}] to [${newOwnerArr.join(', ')}]`,
         old_owner: oldOwnerArr,
         new_owner: newOwnerArr,
@@ -678,7 +716,7 @@ router.post('/execute', async (req, res) => {
         elementArr = elements.split(',').map(s => s.trim().replace(/^\[|\]$/g, '')).filter(Boolean);
       }
       const tzTimeStr = new Date().toISOString();
-      const logEntry = { timestamp: tzTimeStr, user: (user.employee_id || user.email), action: 'updated Elements' };
+      const logEntry = { timestamp: tzTimeStr, user: user.employee_id, action: 'updated Elements' };
       await client.query(`UPDATE request SET elements = $2, log = COALESCE(log, '[]'::jsonb) || $3::jsonb WHERE request_id = $1`, [record_id, elementArr, JSON.stringify([logEntry])]);
     } else if (action_id === 'ACT-REQUEST-03' || action_id === 'ACT-REQUEST-03-RE') {
       const { rating } = req.body.data || {};
@@ -693,11 +731,11 @@ router.post('/execute', async (req, res) => {
       const ratingObj = {
         point,
         comment,
-        by: user.email,
+        by: user.employee_id,
         at: new Date().toISOString()
       };
       const tzTimeStr = new Date().toISOString();
-      const logEntry = { timestamp: tzTimeStr, user: (user.employee_id || user.email), action: `rated request: ${point} stars - ${comment}` };
+      const logEntry = { timestamp: tzTimeStr, user: user.employee_id, action: `rated request: ${point} stars - ${comment}` };
       await client.query(
         `UPDATE request 
          SET rating = $2::jsonb, 
@@ -715,7 +753,7 @@ router.post('/execute', async (req, res) => {
       }
       if (!process_status) throw new Error("Vui lòng cung cấp Process Status");
       const tzTimeStr = new Date().toISOString();
-      const logEntry = { timestamp: tzTimeStr, user: (user.employee_id || user.email), action: `updated Process Status to ${process_status}` };
+      const logEntry = { timestamp: tzTimeStr, user: user.employee_id, action: `updated Process Status to ${process_status}` };
       await client.query(`UPDATE request SET process_status = $2, log = COALESCE(log, '[]'::jsonb) || $3::jsonb WHERE request_id = $1`, [record_id, process_status, JSON.stringify([logEntry])]);
     } else if (action_id === 'ACT-REQUEST-09') {
       // Submit
@@ -735,10 +773,10 @@ router.post('/execute', async (req, res) => {
         });
         const tzTimeStr = new Date().toISOString();
         if (!flow.audit_log) flow.audit_log = [];
-        logEntry = { timestamp: tzTimeStr, user: (user.employee_id || user.email), action: 'submitted request' };
+        logEntry = { timestamp: tzTimeStr, user: user.employee_id, action: 'submitted request' };
         flow.audit_log.push(logEntry);
       } else {
-        logEntry = { timestamp: new Date().toISOString(), user: (user.employee_id || user.email), action: 'submitted request' };
+        logEntry = { timestamp: new Date().toISOString(), user: user.employee_id, action: 'submitted request' };
       }
       await client.query(
         `UPDATE request
@@ -767,10 +805,10 @@ router.post('/execute', async (req, res) => {
         });
         const tzTimeStr = new Date().toISOString();
         if (!flow.audit_log) flow.audit_log = [];
-        logEntry = { timestamp: tzTimeStr, user: (user.employee_id || user.email), action: 'withdrew request' };
+        logEntry = { timestamp: tzTimeStr, user: user.employee_id, action: 'withdrew request' };
         flow.audit_log.push(logEntry);
       } else {
-        logEntry = { timestamp: new Date().toISOString(), user: (user.employee_id || user.email), action: 'withdrew request' };
+        logEntry = { timestamp: new Date().toISOString(), user: user.employee_id, action: 'withdrew request' };
       }
       await client.query(
         `UPDATE request SET sr_status = 'Draft', process_status = 'Not started yet',
@@ -786,6 +824,14 @@ router.post('/execute', async (req, res) => {
         throw new Error("Approval Flow data is missing or invalid");
       }
       if (!flow) throw new Error("Approval Flow data is missing");
+      const tierApproversFromRecord = [record.tier_1_approval, record.tier_2_approval, record.tier_3_approval];
+      let maxConfiguredTier = 0;
+      for (let idx = 0; idx < 3; idx++) {
+        if (String(tierApproversFromRecord[idx] || '').trim()) maxConfiguredTier = idx + 1;
+      }
+      if (maxConfiguredTier === 0) {
+        maxConfiguredTier = Number(flow.total_levels) || (flow.steps ? flow.steps.length : 0);
+      }
       const level = flow.current_level;
       const stepIdx = level - 1;
 
@@ -797,10 +843,10 @@ router.post('/execute', async (req, res) => {
         }
         let logUpdates = [];
         let dateUpdates = [];
-        console.log(`[APPROVE] record_id=${record_id}, user=${user.email}, level=${level}, emails=${emails.join(',')}`);
+        console.log(`[APPROVE] record_id=${record_id}, user=${user.employee_id}, level=${level}, emails=${emails.join(',')}`);
 
         const currentApprover = (emails[level] || '').toLowerCase();
-        const userIdentities = [user.employee_id, user.email, user.username]
+        const userIdentities = [user.employee_id]
           .filter(Boolean)
           .map(v => String(v).toLowerCase());
         const isCurrentApprover = userIdentities.includes(currentApprover);
@@ -822,9 +868,9 @@ router.post('/execute', async (req, res) => {
             const tzTimeStr = new Date().toISOString();
 
             flow.steps[stepIdx].status = 'Approved';
-            flow.steps[stepIdx].action_by = user.email || user.employee_id;
+            flow.steps[stepIdx].action_by = user.employee_id;
             flow.steps[stepIdx].action_date = tzTimeStr;
-            const logMsg = JSON.stringify({ timestamp: tzTimeStr, user: (user.employee_id || user.email), action: `approved Tier ${level}` }, null, 2);
+            const logMsg = JSON.stringify({ timestamp: tzTimeStr, user: user.employee_id, action: `approved Tier ${level}` }, null, 2);
             flow.audit_log.push(JSON.parse(logMsg));
 
             logUpdates.push(logMsg);
@@ -871,7 +917,7 @@ router.post('/execute', async (req, res) => {
         console.log(`[APPROVE] Executing final combined UPDATE for current_level=${flow.current_level}`);
 
         let updateClauses = [`approval_flow = $2`, `updated_by = $3`];
-        let values = [record_id, JSON.stringify(flow), user.employee_id || user.email];
+        let values = [record_id, JSON.stringify(flow), user.employee_id];
         let valIdx = 4;
 
 
@@ -885,7 +931,7 @@ router.post('/execute', async (req, res) => {
             try {
               await client.query(
                 `UPDATE "payment" SET payment_status = 'Ready for payment', updated_by = $2 WHERE payment_request = $1`,
-                [record.request_id, user.email]
+                [record.request_id, user.employee_id]
               );
               console.log(`[Automation] Updated payment for request ${record.request_id} to Ready for payment`);
             } catch (e) {
@@ -895,7 +941,7 @@ router.post('/execute', async (req, res) => {
             try {
               await client.query(
                 `UPDATE "invoice" SET invoice_status = 'Ready to issue', updated_by = $2 WHERE invoice_request = $1`,
-                [record.request_id, user.email]
+                [record.request_id, user.employee_id]
               );
               console.log(`[Automation] Updated invoice for request ${record.request_id} to Ready to issue`);
             } catch (e) {
@@ -923,16 +969,16 @@ router.post('/execute', async (req, res) => {
         const tzTimeStr = new Date().toISOString();
 
         flow.steps[stepIdx].status = 'Rejected';
-        flow.steps[stepIdx].action_by = user.email || user.employee_id;
+        flow.steps[stepIdx].action_by = user.employee_id;
         flow.steps[stepIdx].action_date = tzTimeStr;
-        const logMsg = JSON.stringify({ timestamp: tzTimeStr, user: (user.employee_id || user.email), action: `rejected Tier ${level}` }, null, 2);
+        const logMsg = JSON.stringify({ timestamp: tzTimeStr, user: user.employee_id, action: `rejected Tier ${level}` }, null, 2);
         flow.audit_log.push(JSON.parse(logMsg));
 
         let updateClauses = [
           `approval_flow = $2`, `sr_status = 'Rejected'`, `updated_by = $3`,
           `log = COALESCE(log, '[]'::jsonb) || $4::jsonb`
         ];
-        let rejectValues = [record_id, JSON.stringify(flow), user.employee_id || user.email, JSON.stringify([JSON.parse(logMsg)])];
+        let rejectValues = [record_id, JSON.stringify(flow), user.employee_id, JSON.stringify([JSON.parse(logMsg)])];
 
         await client.query(
           `UPDATE request SET ${updateClauses.join(', ')} WHERE request_id = $1`,
@@ -942,7 +988,7 @@ router.post('/execute', async (req, res) => {
     } else if (action_id === 'ACT-REQUEST-05') {
       // Cancel
       const tzTimeStr = new Date().toISOString();
-      const logEntry = { timestamp: tzTimeStr, user: (user.employee_id || user.email), action: 'cancelled request' };
+      const logEntry = { timestamp: tzTimeStr, user: user.employee_id, action: 'cancelled request' };
       await client.query(
         `UPDATE request SET sr_status = 'Cancelled', sr_close_date = CURRENT_TIMESTAMP, log = COALESCE(log, '[]'::jsonb) || $2::jsonb WHERE request_id = $1`,
         [record_id, JSON.stringify([logEntry])]
@@ -950,7 +996,7 @@ router.post('/execute', async (req, res) => {
     } else if (action_id === 'ACT-REQUEST-06') {
       // Closed — also saves rating if provided via req.body.data
       const tzTimeStr = new Date().toISOString();
-      const logEntry = { timestamp: tzTimeStr, user: (user.employee_id || user.email), action: 'closed request' };
+      const logEntry = { timestamp: tzTimeStr, user: user.employee_id, action: 'closed request' };
       const closedData = req.body.data || {};
       const ratingVal = closedData.rating != null ? closedData.rating : null;
       await client.query(
@@ -962,7 +1008,7 @@ router.post('/execute', async (req, res) => {
     } else if (action_id === 'ACT-REQUEST-07') {
       // Complete
       const tzTimeStr = new Date().toISOString();
-      const logEntry = { timestamp: tzTimeStr, user: (user.employee_id || user.email), action: 'completed request' };
+      const logEntry = { timestamp: tzTimeStr, user: user.employee_id, action: 'completed request' };
       await client.query(
         `UPDATE request SET process_status = 'Completed', process_end_date = CURRENT_TIMESTAMP, log = COALESCE(log, '[]'::jsonb) || $2::jsonb WHERE request_id = $1`,
         [record_id, JSON.stringify([logEntry])]
@@ -970,7 +1016,7 @@ router.post('/execute', async (req, res) => {
     } else if (action_id === 'ACT-REQUEST-08') {
       // Start
       const tzTimeStr = new Date().toISOString();
-      const logEntry = { timestamp: tzTimeStr, user: (user.employee_id || user.email), action: 'started processing request' };
+      const logEntry = { timestamp: tzTimeStr, user: user.employee_id, action: 'started processing request' };
       await client.query(
         `UPDATE request SET process_status = 'Processing', process_start_date = CURRENT_TIMESTAMP, log = COALESCE(log, '[]'::jsonb) || $2::jsonb WHERE request_id = $1`,
         [record_id, JSON.stringify([logEntry])]
@@ -982,7 +1028,7 @@ router.post('/execute', async (req, res) => {
         try {
           await client.query(
             `UPDATE "payment" SET payment_status = 'Ready for payment', updated_by = $2 WHERE payment_request = $1`,
-            [record_id, user.email]
+            [record_id, user.employee_id]
           );
           console.log(`[Automation] Started request ${record_id}: updated linked payment to Ready for payment`);
         } catch (e) {
@@ -1045,19 +1091,19 @@ router.post('/execute', async (req, res) => {
       const requestData = {
         request_id: newPaymentReqId,
         request_type: newRequestType,
-        sr_creater: user.email,
-        requester: user.email,
+        sr_creater: user.employee_id,
+        requester: user.employee_id,
         description: desc,
         sr_status: 'Pending Approval',
         process_status: 'Not started yet',
-        created_by: user.email,
-        updated_by: user.email
+        created_by: user.employee_id,
+        updated_by: user.employee_id
       };
 
       const tzTimeStr = new Date().toISOString();
       const logEntries = [
-        { timestamp: tzTimeStr, user: (user.employee_id || user.email), action: 'created request' },
-        { timestamp: tzTimeStr, user: (user.employee_id || user.email), action: 'submitted request' }
+        { timestamp: tzTimeStr, user: user.employee_id, action: 'created request' },
+        { timestamp: tzTimeStr, user: user.employee_id, action: 'submitted request' }
       ];
       requestData.log = JSON.stringify(logEntries);
 
@@ -1122,7 +1168,7 @@ router.post('/execute', async (req, res) => {
           throw new Error("MTR Transaction không hợp lệ hoặc không tồn tại.");
         }
         const row = checkRes.rows[0];
-        const userEmailNormalized = normalizeEmail(user.email);
+        const userEmailNormalized = (user.employee_id || "").toLowerCase();
         let hasAccess = false;
 
         if (row.finance_control && userEmailNormalized) {
@@ -1177,11 +1223,11 @@ router.post('/execute', async (req, res) => {
       const ratingObj = {
         point,
         comment,
-        by: user.email,
+        by: user.employee_id,
         at: new Date().toISOString()
       };
       const tzTimeStr = new Date().toISOString();
-      const logEntry = { timestamp: tzTimeStr, user: (user.employee_id || user.email), action: `rated request: ${point} stars - ${comment}` };
+      const logEntry = { timestamp: tzTimeStr, user: user.employee_id, action: `rated request: ${point} stars - ${comment}` };
       await client.query(
         `UPDATE ticket 
          SET rating = $2::jsonb, 
@@ -1193,7 +1239,7 @@ router.post('/execute', async (req, res) => {
       );
     } else if (action_id === 'ACT-TICKET-05') {
       const tzTimeStr = new Date().toISOString();
-      const logEntry = { timestamp: tzTimeStr, user: (user.employee_id || user.email), action: 'cancelled ticket' };
+      const logEntry = { timestamp: tzTimeStr, user: user.employee_id, action: 'cancelled ticket' };
       await client.query(
         `UPDATE ticket SET sr_status = 'Cancelled', process_status = 'Cancelled', sr_close_date = CURRENT_TIMESTAMP, log = COALESCE(log, '[]'::jsonb) || $2::jsonb WHERE ticket_id = $1`,
         [record_id, JSON.stringify([logEntry])]
@@ -1214,10 +1260,10 @@ router.post('/execute', async (req, res) => {
           step.history = [];
         });
         if (!flow.audit_log) flow.audit_log = [];
-        logEntry = { timestamp: tzTimeStr, user: (user.employee_id || user.email), action: 'withdrew request' };
+        logEntry = { timestamp: tzTimeStr, user: user.employee_id, action: 'withdrew request' };
         flow.audit_log.push(logEntry);
       } else {
-        logEntry = { timestamp: new Date().toISOString(), user: (user.employee_id || user.email), action: 'withdrew request' };
+        logEntry = { timestamp: new Date().toISOString(), user: user.employee_id, action: 'withdrew request' };
       }
       await client.query(
         `UPDATE ticket SET process_status = 'Draft', processing_flow = $2, log = COALESCE(log, '[]'::jsonb) || $3::jsonb WHERE ticket_id = $1`,
@@ -1277,7 +1323,7 @@ router.get('/payment/:paymentId/mtrs', async (req, res) => {
       [myCompany]
     );
 
-    const userEmailNormalized = normalizeEmail(user.email);
+    const userEmailNormalized = (user.employee_id || "").toLowerCase();
     const isSuperAdmin = user.role && user.role.toUpperCase() === 'SUPER ADMIN';
 
     // Lọc danh sách account mà user được quyền quản lý (chỉ check nếu không phải Super Admin)

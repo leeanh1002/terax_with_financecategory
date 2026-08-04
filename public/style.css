@@ -3862,16 +3862,16 @@ body {
 /* The filter control works uniformly for every dashboard. */
 .dashboard-filter-toggle {
   height: 40px !important;
-  padding: 0 12px !important;
+  padding: 0 16px !important;
   display: inline-flex !important;
   align-items: center !important;
-  gap: 6px !important;
+  gap: 5px !important;
   border: 1px solid var(--terax-line) !important;
-  border-radius: 6px !important;
+  border-radius: 8px !important;
   background: #fff !important;
   color: #374151 !important;
   font-size: 13px !important;
-  font-weight: 500 !important;
+  font-weight: 600 !important;
 }
 .dashboard-filter-toggle:hover,
 .dashboard-filter-toggle[aria-expanded="false"] {
@@ -3893,7 +3893,7 @@ body {
   .modal.slide-over .modal-footer { padding: 12px 16px 16px !important; }
   .detail-view-2:has(.detail-right) .detail-layout { display: block !important; overflow-y: auto !important; }
   .detail-view-2:has(.detail-right) .detail-left { max-width: none !important; margin-bottom: 10px; overflow: visible !important; }
-  .dashboard-filter-toggle { width: 38px !important; min-width: 38px !important; padding: 0 !important; justify-content: center !important; }
+  .dashboard-filter-toggle { width: 40px !important; min-width: 40px !important; padding: 0 !important; justify-content: center !important; }
   .dashboard-filter-toggle-label { display: none; }
 }
 tr.soft-deleted-row:hover {
@@ -3994,14 +3994,14 @@ body:has(#view-my_request-detail) .topbar-title { color: var(--terax-text) !impo
 }
 
 #view-my_request .table-filter-toggle {
-  height: 40px !important;
-  padding: 0 12px !important;
+  height: 32px !important;
+  padding: 0 14px !important;
   border: 1px solid var(--terax-line) !important;
   border-radius: 6px !important;
   background: #fff !important;
   color: #374151 !important;
-  font-size: 13px !important;
-  font-weight: 500 !important;
+  font-size: 11px !important;
+  font-weight: 600 !important;
 }
 #view-my_request .table-filter-toggle:hover,
 #view-my_request .table-filter-toggle[aria-expanded="true"] {
@@ -4011,16 +4011,16 @@ body:has(#view-my_request-detail) .topbar-title { color: var(--terax-text) !impo
 }
 #view-my_request .dashboard-filter-toggle {
   height: 40px !important;
-  padding: 0 12px !important;
+  padding: 0 16px !important;
   display: inline-flex !important;
   align-items: center !important;
-  gap: 6px !important;
+  gap: 5px !important;
   border: 1px solid var(--terax-line) !important;
-  border-radius: 6px !important;
+  border-radius: 8px !important;
   background: #fff !important;
   color: #374151 !important;
   font-size: 13px !important;
-  font-weight: 500 !important;
+  font-weight: 600 !important;
 }
 #view-my_request .dashboard-filter-toggle:hover,
 #view-my_request .dashboard-filter-toggle[aria-expanded="false"] {
@@ -4333,7 +4333,7 @@ body:has(#view-my_request-detail) .topbar-title { color: var(--terax-text) !impo
   #view-my_request .pagination-controls .btn { min-width: 32px !important; height: 32px !important; padding: 4px 8px !important; }
   #view-my_request .table-filter-panel { grid-template-columns: 1fr 1fr; gap: 10px 14px; padding: 10px 0 2px; }
   #view-my_request .table-filter-panel .dv-filter-option { font-size: 11px; }
-  #view-my_request .dashboard-filter-toggle { width: 38px !important; min-width: 38px !important; padding: 0 !important; justify-content: center !important; }
+  #view-my_request .dashboard-filter-toggle { width: 40px !important; min-width: 40px !important; padding: 0 !important; justify-content: center !important; }
   #view-my_request .dashboard-filter-toggle-label { display: none; }
 
   #form-modal.request-form-modal .modal.slide-over { width: 100% !important; max-width: 100% !important; }
@@ -4994,17 +4994,17 @@ tr.soft-deleted-row .child-count-badge {
 
 /* Filter-sidebar toggle shared by every CRUD/table menu. */
 .table-filter-sidebar-toggle {
-  height: 40px !important;
-  padding: 0 12px !important;
+  height: 32px !important;
+  padding: 0 14px !important;
   display: inline-flex !important;
   align-items: center !important;
-  gap: 6px !important;
+  gap: 5px !important;
   border: 1px solid #E5E7EB !important;
   border-radius: 6px !important;
   background: #FFFFFF !important;
   color: #374151 !important;
-  font-size: 13px !important;
-  font-weight: 500 !important;
+  font-size: 11px !important;
+  font-weight: 600 !important;
 }
 .table-filter-sidebar-toggle:hover,
 .table-filter-sidebar-toggle[aria-expanded="false"] {
@@ -5015,8 +5015,8 @@ tr.soft-deleted-row .child-count-badge {
 
 @media (max-width: 768px) {
   .table-filter-sidebar-toggle {
-    width: 38px !important;
-    min-width: 38px !important;
+    width: 32px !important;
+    min-width: 32px !important;
     padding: 0 !important;
     justify-content: center !important;
   }
@@ -5082,6 +5082,27 @@ button.btn-danger,
   background: #FEF2F2 !important;
   border-color: #FECACA !important;
   color: #DC2626 !important;
+}
+
+/* Table actions button sizing unification */
+.table-actions-wrapper .btn,
+.table-actions-wrapper button {
+  height: 32px !important;
+  min-height: 32px !important;
+  padding: 0 14px !important;
+  font-size: 11px !important;
+  font-weight: 600 !important;
+  border-radius: 6px !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 6px !important;
+  box-sizing: border-box !important;
+}
+
+.table-actions-wrapper .btn .material-symbols-rounded,
+.table-actions-wrapper button .material-symbols-rounded {
+  font-size: 15px !important;
 }
 
 /* Detail workflow actions: same compact box for every semantic variant. */
@@ -5194,9 +5215,9 @@ button[onclick*="openEditModal"].btn-custom-action {
 }
 
 #view-invoice .table-actions-wrapper .btn {
-  height: 36px !important;
-  min-height: 36px !important;
-  border-radius: 8px !important;
+  height: 32px !important;
+  min-height: 32px !important;
+  border-radius: 6px !important;
 }
 
 #view-invoice .dv-main-layout {

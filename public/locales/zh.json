@@ -66,6 +66,8 @@
   "table.import": "导入",
   "table.search_placeholder": "搜索",
   "table.filter_placeholder": "筛选...",
+  "table.hide_filter": "隐藏筛选",
+  "table.show_filter": "显示筛选",
   "table.records": "条记录",
   "table.no_records": "未找到记录",
   "table.no_records_desc": "点击\"添加\"创建第一条记录。",

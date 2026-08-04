@@ -4,7 +4,7 @@ metadata:
   name: crc-dev-env
   namespace: default
 stringData:
-  DATABASE_URL: "postgres://teraxadmin:TeraX123!%40%23@terax-postgres-service:5432/crcdevdb"
+  DATABASE_URL: "postgres://teraxadmin:TeraX123!%40%23@10.91.1.100:30543/crcdevdb"
   PORT: "5221"
   JWT_SECRET: "f61b0048e7ecc1456badb69a872b51b6ad2f092041482dd5d19f3c3bafa8e25127aa6416bb88df3d0d44f157496184f195c31450"
   CMS_HMAC_SECRET: "cms_hmac_secret_change_me_2026"
@@ -66,8 +66,8 @@ metadata:
   name: cms-env
   namespace: default
 stringData:
-  DATABASE_URL: "postgres://teraxadmin:TeraX123!%40%23@terax-postgres-service:5432/cms_terax"
-  CRC_DATABASE_URL: "postgres://helpdesk_admin:Helpdesk123!%40%23@terax-postgres-service:5432/crc_helpdesk_db"
+  DATABASE_URL: "postgres://teraxadmin:TeraX123!%40%23@10.91.1.100:30543/cms_terax"
+  CRC_DATABASE_URL: "postgres://helpdesk_admin:Helpdesk123!%40%23@10.91.1.100:30543/crc_helpdesk_db"
   PORT: "5300"
   VPS_HOST: "10.91.1.51"
   VPS_PORT: "22"
