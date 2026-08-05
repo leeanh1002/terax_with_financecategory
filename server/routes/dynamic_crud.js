@@ -740,7 +740,7 @@ router.get('/:tableName', async (req, res) => {
 
     // === ROW-LEVEL SECURITY: Restrict request and child tables visibility by user identity ===
     const tablesWithRequestCol = ['mtr', 'expense', 'payment', 'comment', 'service', 'contract', 'asset', 'invoice'];
-    if (tableName === 'request' || tablesWithRequestCol.includes(tableName)) {
+    if (tableName === 'request' || tablesWithRequestCol.includes(tableName) || tableName === 'account') {
       const userForFilter = getUserFromReq(req);
       const isGlobalAdmin = userForFilter.role && (
         userForFilter.role.toUpperCase() === 'SUPER ADMIN' ||
@@ -759,6 +759,11 @@ router.get('/:tableName', async (req, res) => {
             EXISTS (SELECT 1 FROM jsonb_array_elements("request".approval_flow->'steps') AS step WHERE LOWER(step->>'approver') = $${valIdx}) OR
             EXISTS (SELECT 1 FROM "employee" mgr WHERE LOWER(mgr.employee_id) = $${valIdx} AND LOWER(mgr.employee_id) = (SELECT LOWER(emp.direct_manager) FROM "employee" emp WHERE LOWER(emp.employee_id) = ANY(SELECT LOWER(x) FROM UNNEST("request"."sr_owner") x) LIMIT 1)) OR
             EXISTS (SELECT 1 FROM "comment" c WHERE LOWER(c.request) = LOWER("request".request_id) AND LOWER(c.tag) LIKE LOWER('%' || $${valIdx} || '%'))
+          )`);
+        } else if (tableName === 'account') {
+          whereClauses.push(`(
+            string_to_array(REPLACE(LOWER(COALESCE("account"."finance_control", '')), ' ', ''), ',') @> ARRAY[$${valIdx}] OR
+            string_to_array(REPLACE(LOWER(COALESCE("account"."transaction_managed_by", '')), ' ', ''), ',') @> ARRAY[$${valIdx}]
           )`);
         } else if (tableName === 'mtr') {
           let extraOwnerConds = [];
@@ -1252,7 +1257,7 @@ router.get('/:tableName/:id', async (req, res) => {
 
     // === ROW-LEVEL SECURITY for request and child records ===
     const tablesWithRequestCol = ['mtr', 'expense', 'payment', 'comment', 'service', 'contract', 'asset', 'invoice'];
-    if (tableName === 'request' || tablesWithRequestCol.includes(tableName)) {
+    if (tableName === 'request' || tablesWithRequestCol.includes(tableName) || tableName === 'account') {
       const userForCheck = getUserFromReq(req);
       const roleName = String(userForCheck.role || '').toUpperCase();
       const isSuperAdmin = roleName === 'SUPER ADMIN';
@@ -1337,6 +1342,14 @@ router.get('/:tableName/:id', async (req, res) => {
               return res.status(403).json({ error: 'Access denied: You do not have permission to view this record.' });
             }
           }
+        } else if (tableName === 'account') {
+          if (!isSuperAdmin && !isAdmin) {
+            const fc = (record.finance_control || '').toLowerCase().split(',').map(s => s.trim());
+            const tmb = (record.transaction_managed_by || '').toLowerCase().split(',').map(s => s.trim());
+            if (!fc.includes(userEmployeeId) && !tmb.includes(userEmployeeId)) {
+              return res.status(403).json({ error: 'Access denied: You do not have permission to view this account.' });
+            }
+          }
         } else if (tablesWithRequestCol.includes(tableName) && record.request) {
           return res.status(403).json({ error: 'Access denied: Linked request not accessible.' });
         }
@@ -1372,6 +1385,38 @@ router.get('/:tableName/:id', async (req, res) => {
         }
       } catch (errParent) {
         console.error('Error fetching parent request:', errParent);
+      }
+    }
+    if (dbCols.includes('log')) {
+      try {
+        const logsQuery = `
+          SELECT created_at as timestamp, changed_by as user, action, changes 
+          FROM audit_logs 
+          WHERE table_name = $1 AND record_id::text = $2::text
+          ORDER BY created_at ASC
+        `;
+        const logsRes = await getPoolForTable(tableName).query(logsQuery, [tableName, String(id)]);
+        
+        let existingLogs = [];
+        if (record.log) {
+          existingLogs = typeof record.log === 'string' ? JSON.parse(record.log) : record.log;
+        }
+        
+        const combined = [...existingLogs];
+        logsRes.rows.forEach(row => {
+          const exists = combined.some(item => 
+            String(item.timestamp || item.at) === String(row.timestamp) &&
+            String(item.user || item.by) === String(row.user) &&
+            String(item.action) === String(row.action)
+          );
+          if (!exists) {
+            combined.push(row);
+          }
+        });
+        
+        record.log = combined;
+      } catch (logErr) {
+        console.error(`Error enriching record with audit logs:`, logErr.message);
       }
     }
     if (tableName === 'ticket_comment') {
