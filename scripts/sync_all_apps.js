@@ -15,7 +15,8 @@ const FILES_TO_SYNC = [
   'server/helpers/cmsSeats.js',
   'server/routes/auth.js',
   'server/routes/actions.js',
-  'server/db.js'
+  'server/db.js',
+  'server/helpers/idGenerator.js'
 ];
 
 const LOCAL_TARGETS = [

@@ -1091,7 +1091,7 @@ router.post('/execute', async (req, res) => {
     } else if (action_id === 'payment_req_outgoing') {
       // Outgoing: Submit for payment → tạo request mới, update status = 'Submitted for payment'
       const newPaymentStatus = 'Submitted for payment';
-      const newRequestType = 'RPM'; // Payment Request type ID (RPM)
+      const newRequestType = '5'; // Payment Request type ID (5)
 
       const vnDate = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Ho_Chi_Minh' }));
       const dd = String(vnDate.getDate()).padStart(2, '0');
