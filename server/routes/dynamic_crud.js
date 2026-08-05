@@ -2010,6 +2010,47 @@ router.put('/:tableName/:id', async (req, res) => {
   }
 });
 
+// Helper function to handle permanent cascade deletion of parent and child records
+async function executeCascadeHardDelete(client, tableName, id) {
+  if (tableName === 'request') {
+    await client.query(`DELETE FROM comment WHERE request = $1`, [id]);
+    await client.query(`DELETE FROM expense WHERE request = $1`, [id]);
+    await client.query(`DELETE FROM payment WHERE request = $1`, [id]);
+    await client.query(`DELETE FROM invoice WHERE request = $1`, [id]);
+    await client.query(`DELETE FROM mtr WHERE request = $1`, [id]);
+    await client.query(`DELETE FROM service WHERE request = $1`, [id]);
+    await client.query(`DELETE FROM asset WHERE request = $1`, [id]);
+    await client.query(`DELETE FROM contract WHERE request = $1`, [id]);
+    await client.query(`DELETE FROM request_watches WHERE request_id = $1`, [id]);
+    await client.query(`DELETE FROM policy_and_program WHERE id__request = $1`, [id]);
+    await client.query(`UPDATE account SET id__request = NULL WHERE id__request = $1`, [id]);
+  } else if (tableName === 'my_company') {
+    const compRes = await client.query(`SELECT company_shortname FROM my_company WHERE my_company_id = $1`, [id]);
+    if (compRes.rows.length > 0) {
+      const shortname = compRes.rows[0].company_shortname;
+      await client.query(`DELETE FROM account WHERE company_entity = $1`, [shortname]);
+    }
+    await client.query(`DELETE FROM department WHERE company_id = $1`, [id]);
+    await client.query(`DELETE FROM employee WHERE company_id = $1`, [id]);
+    await client.query(`DELETE FROM my_location WHERE company_id = $1`, [id]);
+    await client.query(`DELETE FROM operation_program WHERE company_id = $1`, [id]);
+    await client.query(`DELETE FROM policy_and_program WHERE company_id = $1`, [id]);
+  } else if (tableName === 'department') {
+    await client.query(`DELETE FROM employee WHERE department_id = $1`, [id]);
+  }
+
+  // Helper to determine primary key from table name (since getPrimaryKey is defined above, we can call it)
+  const pk = getPrimaryKey(tableName);
+  const dbCols = await getTableColumns(tableName);
+  const hasIdCol = dbCols.includes('id');
+  let deleteQuery = `DELETE FROM "${tableName}" WHERE (${pk} = $1`;
+  if (hasIdCol && pk !== 'id') {
+    deleteQuery += ` OR id = $1`;
+  }
+  deleteQuery += `) RETURNING *`;
+  return await client.query(deleteQuery, [id]);
+}
+
 // DELETE /api/table/:tableName/:id
 router.delete('/:tableName/:id', async (req, res) => {
   let { tableName, id } = req.params;
@@ -2025,6 +2066,34 @@ router.delete('/:tableName/:id', async (req, res) => {
     return res.status(403).json({ error: 'Access denied: cms_tenant_info is read-only from the CRC app.' });
   }
   const user = getUserFromReq(req);
+  const userRole = req.user && req.user.role ? req.user.role : '';
+  const isSuperAdmin = userRole.toUpperCase() === 'SUPER ADMIN';
+
+  if (req.query.hard === 'true') {
+    if (!isSuperAdmin) {
+      return res.status(403).json({ error: 'Access denied: Only Super Admin can perform permanent deletions.' });
+    }
+    const client = await getPoolForTable(tableName).connect();
+    try {
+      await client.query('BEGIN');
+      const result = await executeCascadeHardDelete(client, tableName, id);
+      await client.query('COMMIT');
+      if (['action_rules', 'exception_rules', 'column_permissions'].includes(tableName)) {
+        clearPermissionCache();
+      }
+      if (result.rows.length > 0) {
+        broadcastSSE('db_change', { action: 'delete', table: tableName, id: id, record: result.rows[0] });
+      }
+      return res.json({ message: 'Permanently deleted successfully' });
+    } catch (err) {
+      await client.query('ROLLBACK');
+      console.error('Error in hard delete:', err);
+      return res.status(500).json({ error: err.message });
+    } finally {
+      client.release();
+    }
+  }
+
   const viewName = req.query.view || tableName;
   const isAllowed = await checkPermission('action_rules', `delete_${tableName}`, user, viewName);
   if (!isAllowed) {
@@ -2035,7 +2104,7 @@ router.delete('/:tableName/:id', async (req, res) => {
   const dbCols = await getTableColumns(tableName);
   const hasIdCol = dbCols.includes('id');
   const userEmployeeId = req.user && req.user.employee_id ? req.user.employee_id : '';
-  const userRole = req.user && req.user.role ? req.user.role : '';
+  // userRole is already defined in the upper scope of this handler
 
   try {
     if (tableName === 'request') {

@@ -277,6 +277,11 @@
             <div id="notificationList" style="overflow-y:auto; flex:1; padding:0; margin:0; list-style:none;">
                <div style="padding:20px; text-align:center; color:var(--text-muted); font-size:13px;">No notifications</div>
             </div>
+            <div id="notificationPagination" style="padding:10px 15px; border-top:1px solid var(--border); display:flex; justify-content:space-between; align-items:center; background:var(--bg-default); font-size:12px; gap:8px; flex-shrink:0;">
+              <button id="notifPrevBtn" class="btn btn-sm" style="font-size:11px; background:transparent; border:1px solid var(--border); color:var(--text); cursor:pointer; padding:4px 8px; border-radius:4px; transition: all 0.2s;" onclick="changeNotificationPage(-1)">Prev</button>
+              <span id="notifPageInfo" style="color:var(--text-muted); font-weight:500;">Page 1 of 1</span>
+              <button id="notifNextBtn" class="btn btn-sm" style="font-size:11px; background:transparent; border:1px solid var(--border); color:var(--text); cursor:pointer; padding:4px 8px; border-radius:4px; transition: all 0.2s;" onclick="changeNotificationPage(1)">Next</button>
+            </div>
           </div>
         </div>
 
