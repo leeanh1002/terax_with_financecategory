@@ -8,6 +8,10 @@ let dashboardNotiList = [];       // All notifications loaded for dashboard
 let dashboardNotiFilter = 'all';  // Current filter tab
 let dashboardWatches = {};        // { requestId: is_watching }
 let dashboardTaskList = [];       // Flagged notifications (tasks)
+let dashNotiPage = 1;
+let dashNotiLimit = 10;
+let dashNotiTotal = 0;
+let dashNotiTotalPages = 1;
 
 // ---- Helpers ----
 function dashTimeAgo(dateStr) {
@@ -79,6 +83,12 @@ async function loadHomeDashboard() {
                             <span class="material-symbols-rounded">notifications_off</span>
                             <div class="noti-empty-text">${t('detail.loading', 'Đang tải...')}</div>
                         </div>
+                    </div>
+                    <!-- Dash Noti Pagination -->
+                    <div id="dash-noti-pagination" style="padding:10px 15px; border-top:1px solid var(--border); display:flex; justify-content:space-between; align-items:center; background:var(--bg-default); font-size:12px; gap:8px; border-bottom-left-radius:12px; border-bottom-right-radius:12px;">
+                      <button id="dashNotifPrevBtn" class="btn btn-sm" style="font-size:11px; background:transparent; border:1px solid var(--border); color:var(--text); cursor:pointer; padding:4px 8px; border-radius:4px; transition: all 0.2s;" onclick="dashChangeNotificationPage(-1)">Prev</button>
+                      <span id="dashNotifPageInfo" style="color:var(--text-muted); font-weight:500;">Page 1 of 1</span>
+                      <button id="dashNotifNextBtn" class="btn btn-sm" style="font-size:11px; background:transparent; border:1px solid var(--border); color:var(--text); cursor:pointer; padding:4px 8px; border-radius:4px; transition: all 0.2s;" onclick="dashChangeNotificationPage(1)">Next</button>
                     </div>
                 </div>
 
@@ -173,7 +183,7 @@ async function dashLoadNotifications() {
             refreshBtn.style.animationIterationCount = '1';
         }
 
-        const res = await apiFetch('/notifications?page=1&limit=50');
+        const res = await apiFetch('/notifications?page=1&limit=500');
         const list = (res && Array.isArray(res.data)) ? res.data : (Array.isArray(res) ? res : []);
         if (list) {
             dashboardNotiList = list;
@@ -194,6 +204,7 @@ async function dashLoadNotifications() {
 // ---- Set filter tab ----
 function dashSetFilter(filter) {
     dashboardNotiFilter = filter;
+    dashNotiPage = 1;
     document.querySelectorAll('.noti-filter-tab').forEach(tab => {
         tab.classList.toggle('active', tab.dataset.filter === filter);
     });
@@ -219,6 +230,13 @@ function dashRenderNotiList() {
         return new Date(b.created_date) - new Date(a.created_date);
     });
 
+    dashNotiTotal = filtered.length;
+    dashNotiTotalPages = Math.ceil(dashNotiTotal / dashNotiLimit) || 1;
+    if (dashNotiPage > dashNotiTotalPages) dashNotiPage = dashNotiTotalPages;
+    if (dashNotiPage < 1) dashNotiPage = 1;
+
+    dashUpdatePaginationControls();
+
     if (filtered.length === 0) {
         const emptyMessages = {
             all: t('dash.noti.empty', 'Chưa có thông báo nào'),
@@ -234,8 +252,46 @@ function dashRenderNotiList() {
         return;
     }
 
-    listEl.innerHTML = filtered.map(n => dashRenderNotiItem(n)).join('');
+    const start = (dashNotiPage - 1) * dashNotiLimit;
+    const pageItems = filtered.slice(start, start + dashNotiLimit);
+
+    listEl.innerHTML = pageItems.map(n => dashRenderNotiItem(n)).join('');
 }
+
+function dashUpdatePaginationControls() {
+    const prevBtn = document.getElementById('dashNotifPrevBtn');
+    const nextBtn = document.getElementById('dashNotifNextBtn');
+    const pageInfo = document.getElementById('dashNotifPageInfo');
+    const pagContainer = document.getElementById('dash-noti-pagination');
+    
+    if (dashNotiTotal === 0) {
+        if (pagContainer) pagContainer.style.display = 'none';
+        return;
+    } else {
+        if (pagContainer) pagContainer.style.display = 'flex';
+    }
+
+    if (pageInfo) {
+        pageInfo.textContent = `Page ${dashNotiPage} of ${dashNotiTotalPages}`;
+    }
+    if (prevBtn) {
+        prevBtn.disabled = dashNotiPage <= 1;
+        prevBtn.style.opacity = dashNotiPage <= 1 ? '0.5' : '1';
+        prevBtn.style.cursor = dashNotiPage <= 1 ? 'not-allowed' : 'pointer';
+    }
+    if (nextBtn) {
+        nextBtn.disabled = dashNotiPage >= dashNotiTotalPages;
+        nextBtn.style.opacity = dashNotiPage >= dashNotiTotalPages ? '0.5' : '1';
+        nextBtn.style.cursor = dashNotiPage >= dashNotiTotalPages ? 'not-allowed' : 'pointer';
+    }
+}
+
+window.dashChangeNotificationPage = function(dir) {
+    const targetPage = dashNotiPage + dir;
+    if (targetPage < 1 || targetPage > dashNotiTotalPages) return;
+    dashNotiPage = targetPage;
+    dashRenderNotiList();
+};
 
 // ---- Render single notification item ----
 function dashRenderNotiItem(n) {
@@ -494,6 +550,7 @@ window.dashboardSyncNewNotification = function(notif) {
     const exists = dashboardNotiList.some(n => n.id === notif.id);
     if (!exists) {
         dashboardNotiList.unshift(notif);
+        dashNotiPage = 1;
         dashRenderNotiList();
         dashRenderTaskList();
         dashUpdateBadges();
