@@ -1,5 +1,9 @@
 let notificationsList = [];
 let isNotificationOpen = false;
+let notificationPage = 1;
+let notificationLimit = 10;
+let notificationTotal = 0;
+let notificationTotalPages = 1;
 
 document.addEventListener('DOMContentLoaded', () => {
     const btn = document.getElementById('notificationBtn');
@@ -41,7 +45,7 @@ document.addEventListener('DOMContentLoaded', () => {
         subscribeUserToPush();
     }
 
-    // Load initial notifications
+    // Load initial notifications and badge count
     setTimeout(loadNotifications, 2000);
 });
 
@@ -50,7 +54,8 @@ function toggleNotificationDropdown() {
     isNotificationOpen = !isNotificationOpen;
     dropdown.style.display = isNotificationOpen ? 'flex' : 'none';
     if (isNotificationOpen) {
-        renderNotifications();
+        notificationPage = 1; // Reset to page 1 when opening
+        loadNotifications();
     }
 }
 
@@ -62,28 +67,135 @@ function closeNotificationDropdown() {
 
 async function loadNotifications() {
     try {
-        const res = await apiFetch('/notifications');
-        if (Array.isArray(res)) {
-            notificationsList = res;
+        const res = await apiFetch(`/notifications?page=${notificationPage}&limit=${notificationLimit}`);
+        if (res && Array.isArray(res.data)) {
+            notificationsList = res.data;
+            notificationTotal = res.total || 0;
+            notificationTotalPages = res.totalPages || 1;
+            
             updateNotificationBadge();
-            if (isNotificationOpen) renderNotifications();
+            if (isNotificationOpen) {
+                renderNotifications();
+                updatePaginationControls();
+            }
         }
     } catch (e) {
         console.error('[Notification] Failed to load notifications:', e);
     }
 }
 
-function updateNotificationBadge() {
+async function updateNotificationBadge() {
     const badge = document.getElementById('notificationBadge');
     if (!badge) return;
-    const unreadCount = notificationsList.filter(n => !n.is_read).length;
-    if (unreadCount > 0) {
-        badge.textContent = unreadCount > 99 ? '99+' : unreadCount;
-        badge.style.display = 'block';
-    } else {
-        badge.style.display = 'none';
+    try {
+        const res = await apiFetch('/notifications/unread-count');
+        const unreadCount = res && typeof res.count === 'number' ? res.count : 0;
+        if (unreadCount > 0) {
+            badge.textContent = unreadCount > 99 ? '99+' : unreadCount;
+            badge.style.display = 'block';
+        } else {
+            badge.style.display = 'none';
+        }
+    } catch (e) {
+        console.error('[Notification] Failed to update unread count badge:', e);
     }
 }
+
+function updatePaginationControls() {
+    const prevBtn = document.getElementById('notifPrevBtn');
+    const nextBtn = document.getElementById('notifNextBtn');
+    const pageInfo = document.getElementById('notifPageInfo');
+    
+    if (pageInfo) {
+        pageInfo.innerHTML = '';
+        pageInfo.style.display = 'flex';
+        pageInfo.style.gap = '6px';
+        pageInfo.style.alignItems = 'center';
+        
+        const maxVisible = 5;
+        let startPage = Math.max(1, notificationPage - Math.floor(maxVisible / 2));
+        let endPage = Math.min(notificationTotalPages, startPage + maxVisible - 1);
+        if (endPage - startPage + 1 < maxVisible) {
+            startPage = Math.max(1, endPage - maxVisible + 1);
+        }
+        
+        if (startPage > 1) {
+            const firstBtn = createPageButton(1, 1 === notificationPage);
+            pageInfo.appendChild(firstBtn);
+            if (startPage > 2) {
+                const dots = document.createElement('span');
+                dots.textContent = '...';
+                dots.style.color = 'var(--text-muted)';
+                dots.style.padding = '0 2px';
+                pageInfo.appendChild(dots);
+            }
+        }
+        
+        for (let i = startPage; i <= endPage; i++) {
+            const btn = createPageButton(i, i === notificationPage);
+            pageInfo.appendChild(btn);
+        }
+        
+        if (endPage < notificationTotalPages) {
+            if (endPage < notificationTotalPages - 1) {
+                const dots = document.createElement('span');
+                dots.textContent = '...';
+                dots.style.color = 'var(--text-muted)';
+                dots.style.padding = '0 2px';
+                pageInfo.appendChild(dots);
+            }
+            const lastBtn = createPageButton(notificationTotalPages, notificationTotalPages === notificationPage);
+            pageInfo.appendChild(lastBtn);
+        }
+    }
+    if (prevBtn) {
+        prevBtn.disabled = notificationPage <= 1;
+        prevBtn.style.opacity = notificationPage <= 1 ? '0.5' : '1';
+        prevBtn.style.cursor = notificationPage <= 1 ? 'not-allowed' : 'pointer';
+    }
+    if (nextBtn) {
+        nextBtn.disabled = notificationPage >= notificationTotalPages;
+        nextBtn.style.opacity = notificationPage >= notificationTotalPages ? '0.5' : '1';
+        nextBtn.style.cursor = notificationPage >= notificationTotalPages ? 'not-allowed' : 'pointer';
+    }
+}
+
+function createPageButton(pageNum, isActive) {
+    const btn = document.createElement('button');
+    btn.textContent = pageNum;
+    btn.className = 'btn btn-sm';
+    btn.style.cssText = `
+        height: 24px;
+        width: 24px;
+        min-width: 24px;
+        padding: 0;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 11px;
+        border: 1px solid ${isActive ? 'var(--accent)' : 'var(--border)'};
+        border-radius: 4px;
+        background: ${isActive ? 'rgba(249, 115, 22, 0.1)' : 'transparent'};
+        color: ${isActive ? 'var(--accent)' : 'var(--text)'};
+        font-weight: ${isActive ? '700' : '500'};
+        cursor: pointer;
+        transition: all 0.2s;
+    `;
+    btn.onclick = async () => {
+        if (pageNum !== notificationPage) {
+            notificationPage = pageNum;
+            await loadNotifications();
+        }
+    };
+    return btn;
+}
+
+window.changeNotificationPage = async function(dir) {
+    const targetPage = notificationPage + dir;
+    if (targetPage < 1 || targetPage > notificationTotalPages) return;
+    notificationPage = targetPage;
+    await loadNotifications();
+};
 
 function renderNotifications() {
     const listEl = document.getElementById('notificationList');
@@ -141,10 +253,8 @@ function renderNotifications() {
 async function markAsRead(id) {
     try {
         await apiFetch('/notifications/' + id + '/read', 'PUT');
-        const notif = notificationsList.find(n => n.id === id);
-        if (notif) notif.is_read = true;
         updateNotificationBadge();
-        renderNotifications();
+        await loadNotifications();
     } catch (e) {
         console.error('Error marking as read', e);
     }
@@ -153,9 +263,8 @@ async function markAsRead(id) {
 async function markAllNotificationsRead() {
     try {
         await apiFetch('/notifications/read-all', 'PUT');
-        notificationsList.forEach(n => n.is_read = true);
         updateNotificationBadge();
-        renderNotifications();
+        await loadNotifications();
     } catch (e) {
         console.error('Error marking all as read', e);
     }
@@ -190,9 +299,18 @@ Object.defineProperty(window, 'evtSource', {
                     
                     // Prevent duplicates in the notifications array
                     if (!notificationsList.some(n => n.id === notif.id)) {
-                        notificationsList.unshift(notif);
                         updateNotificationBadge();
-                        if (isNotificationOpen) renderNotifications();
+                        if (isNotificationOpen) {
+                            if (notificationPage === 1) {
+                                loadNotifications();
+                            } else {
+                                notificationsList.unshift(notif);
+                                if (notificationsList.length > notificationLimit) {
+                                    notificationsList.pop();
+                                }
+                                renderNotifications();
+                            }
+                        }
 
                         // Sync to Dashboard Home if open
                         if (typeof window.dashboardSyncNewNotification === 'function') {
