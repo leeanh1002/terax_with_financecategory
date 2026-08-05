@@ -1004,7 +1004,8 @@ function formatLogEntry(val) {
     return [...logsArray].reverse().map(item => {
       if (!item || typeof item !== 'object') return String(item || '');
       const ts = (item.timestamp || item.at) ? formatDateTime(item.timestamp || item.at) : '';
-      const user = item.user || item.by || 'system';
+      const userRaw = item.user || item.by || 'system';
+      const user = resolveEmployeeName(userRaw);
       const action = typeof t_val === 'function' ? t_val(item.action) : (item.action || 'updated');
 
       let changesHtml = '';
@@ -1142,24 +1143,27 @@ function formatLogEntry(val) {
           }
         }
 
-        return `<div style="margin-bottom: 8px; font-size:12px;"><span style="color:var(--accent);font-weight:600;">[${ts}]</span> <span style="font-weight:500;">${item.user || 'system'}</span>: ${action}${changesHtml}</div>`;
+        const userRaw = item.user || item.by || 'system';
+        const user = resolveEmployeeName(userRaw);
+        return `<div style="margin-bottom: 8px; font-size:12px;"><span style="color:var(--accent);font-weight:600;">[${ts}]</span> <span style="font-weight:500;">${user}</span>: ${action}${changesHtml}</div>`;
       }
 
       const bracketMatch = line.match(/^\[(.*?)\]\s*(.+)$/);
       if (bracketMatch) {
         const ts = formatDateTime(bracketMatch[1].trim());
         let content = bracketMatch[2];
-        const userMatch = content.match(/^([^\s]+@[^\s:]+):\s*(.+)$/);
+        const userMatch = content.match(/^([^\s]+@[^\s:]+|[a-fA-F0-9]{32}|EMP-?\d+):\s*(.+)$/i);
         if (userMatch) {
-          return `<div style="margin-bottom: 8px; font-size:12px;"><span style="color:var(--accent);font-weight:600;">[${ts}]</span> <span style="font-weight:500;">${userMatch[1]}</span>: ${userMatch[2]}</div>`;
+          const user = resolveEmployeeName(userMatch[1]);
+          return `<div style="margin-bottom: 8px; font-size:12px;"><span style="color:var(--accent);font-weight:600;">[${ts}]</span> <span style="font-weight:500;">${user}</span>: ${userMatch[2]}</div>`;
         }
         return `<div style="margin-bottom: 8px; font-size:12px;"><span style="color:var(--accent);font-weight:600;">[${ts}]</span> ${content}</div>`;
       }
 
-      const dashMatch = line.match(/^([\d/:\sAMPM-]+?)\s*-\s*([^\s]+@[^\s]+)\s+(.+)$/i);
+      const dashMatch = line.match(/^([\d/:\sAMPM-]+?)\s*-\s*([^\s@]+@[^\s@]+|[a-fA-F0-9]{32}|EMP-?\d+)\s+(.+)$/i);
       if (dashMatch) {
         const ts = formatDateTime(dashMatch[1].trim());
-        const user = dashMatch[2];
+        const user = resolveEmployeeName(dashMatch[2]);
         const action = dashMatch[3];
         return `<div style="margin-bottom: 8px; font-size:12px;"><span style="color:var(--accent);font-weight:600;">[${ts}]</span> <span style="font-weight:500;">${user}</span>: ${action}</div>`;
       }
@@ -1553,14 +1557,14 @@ window.formatRequestLabel = function (r) {
   const reqId = (window.getFormattedRequestCode ? window.getFormattedRequestCode(r) : r.request_id) || '';
   const desc = r.description || '';
   const procStatus = r.process_status || '';
-  return [pName, desc, procStatus, reqId].filter(x => x !== null && x !== undefined && x !== '').join(' - ');
+  return [pName, desc, procStatus, reqId].filter(x => x !== null && x !== undefined && x !== '').join(' | ');
 };
 
 window.formatCompanyLabel = function (r) {
   if (!r) return '';
   const shortName = r.company_shortname || '';
   const fullName = r.company_fullname || '';
-  return [shortName, fullName].filter(Boolean).join(' - ');
+  return [shortName, fullName].filter(Boolean).join(' | ');
 };
 
 window.formatProcessLabel = function (r) {
@@ -1570,7 +1574,7 @@ window.formatProcessLabel = function (r) {
   if (name.toUpperCase().startsWith('OPPORTUNITY')) {
     name = 'Opportunity';
   }
-  return [id, name].filter(Boolean).join(' - ');
+  return [id, name].filter(Boolean).join(' | ');
 };
 
 window.resolveSelectDisplayVal = function(optionsFrom, val) {
@@ -7627,6 +7631,15 @@ async function loadChildTable(childKey, parentKey, parentPkVal, customData) {
   if (!container) return;
 
   if (childKey === 'logs') {
+    if (!selectCache['employee']) {
+      getSelectOptions('employee').then(opts => {
+        const cont = contentPane.querySelector(`#child-table-container-${childKey}`);
+        if (cont && opts.length > 0) {
+          loadChildTable(childKey, parentKey, parentPkVal, customData);
+        }
+      }).catch(() => { });
+    }
+
     console.log('[DEBUG LOGS] loadChildTable logs called. currentRecord:', currentRecord);
     const activityLog = typeof currentRecord !== 'undefined' && currentRecord ? (currentRecord.logs || currentRecord.log) : '';
     console.log('[DEBUG LOGS] activityLog:', activityLog);
@@ -7814,7 +7827,7 @@ async function loadChildTable(childKey, parentKey, parentPkVal, customData) {
               time: parseLogDate(parsed.timestamp || parsed.sent_at),
               timestampStr: parsed.timestamp || parsed.sent_at || '',
               type: 'activity',
-              user: parsed.user || 'System',
+              user: resolveEmployeeName(parsed.user || parsed.by || 'System'),
               action: actionText,
               detailsHtml: detailsHtml
             });
