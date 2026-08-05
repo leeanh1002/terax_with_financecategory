@@ -6551,14 +6551,14 @@ function buildDetailViewHTML(moduleKey, record) {
 
         if (shouldShowDelete) {
           deleteBtn = `
-                    <button class="btn btn-custom-action btn-custom-action-danger" onclick="confirmDelete('${moduleKey}', '${pkVal}', '${displayName.replace(/'/g, "\\'")}' )" style="background: #FEF2F2; border: 1px solid #FCA5A5; color: #DC2626; font-size: 12px; font-weight: 600; padding: 6px 12px; border-radius: 6px; cursor: pointer; display: inline-flex; align-items: center; gap: 4px;">
+                    <button class="btn btn-custom-action btn-custom-action-danger" onclick="confirmDelete('${moduleKey}', '${pkVal}', '${String(displayName).replace(/'/g, "\\'")}' )" style="background: #FEF2F2; border: 1px solid #FCA5A5; color: #DC2626; font-size: 12px; font-weight: 600; padding: 6px 12px; border-radius: 6px; cursor: pointer; display: inline-flex; align-items: center; gap: 4px;">
                       <span class="material-symbols-rounded" style="font-size: 16px; color: #DC2626;">delete</span> Delete
                     </button>
                   `;
           const isSuperAdmin = authUser && authUser.role && authUser.role.toUpperCase() === 'SUPER ADMIN';
           if (isSuperAdmin) {
             deleteBtn += `
-                    <button class="btn btn-custom-action btn-custom-action-danger" onclick="confirmHardDelete('${moduleKey}', '${pkVal}', '${displayName.replace(/'/g, "\\'")}' )" style="background: #FFF5F5; border: 1px solid #FECACA; color: #EF4444; font-size: 12px; font-weight: 700; padding: 6px 12px; border-radius: 6px; cursor: pointer; display: inline-flex; align-items: center; gap: 4px;">
+                    <button class="btn btn-custom-action btn-custom-action-danger" onclick="confirmHardDelete('${moduleKey}', '${pkVal}', '${String(displayName).replace(/'/g, "\\'")}' )" style="background: #FFF5F5; border: 1px solid #FECACA; color: #EF4444; font-size: 12px; font-weight: 700; padding: 6px 12px; border-radius: 6px; cursor: pointer; display: inline-flex; align-items: center; gap: 4px;">
                       <span class="material-symbols-rounded" style="font-size: 16px; color: #EF4444;">delete_forever</span> Hard Delete
                     </button>
             `;
