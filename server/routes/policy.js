@@ -1,7 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const pool = require('../db');
-const { v4: uuidv4 } = require('uuid');
+const { generateSequentialId } = require('../helpers/idGenerator');
 const { broadcastSSE } = require('../helpers/sseHelper');
 
 // GET all
@@ -94,9 +94,11 @@ router.post('/', async (req, res) => {
     tier1_approval, tier2_approval, tier3_approval, approval_level,
     policy_lead, sr_owner, elements, company_id, department_id
   } = req.body;
-  const id = uuidv4();
+  const client = await pool.connect();
   try {
-    const result = await pool.query(
+    await client.query('BEGIN');
+    const id = await generateSequentialId('policy_and_program', client);
+    const result = await client.query(
       `INSERT INTO POLICY_AND_PROGRAM (
         policy_id, policy_type, policy_name, description, procedure_file, procedure_link,
         tier1_approval, tier2_approval, tier3_approval, approval_level, policy_lead, sr_owner, elements,
@@ -107,10 +109,14 @@ router.post('/', async (req, res) => {
        approval_level, policy_lead, sr_owner || null, elements,
        company_id || null, department_id || null]
     );
+    await client.query('COMMIT');
     broadcastSSE('db_change', { action: 'insert', table: 'policy_and_program', record: result.rows[0] });
     res.status(201).json(result.rows[0]);
   } catch (err) {
+    await client.query('ROLLBACK');
     res.status(500).json({ error: err.message });
+  } finally {
+    client.release();
   }
 });
 

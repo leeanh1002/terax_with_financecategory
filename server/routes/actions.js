@@ -633,6 +633,31 @@ router.post('/execute', async (req, res) => {
       if (rules.length > 0) { // If a rule exists, enforce it
         let hasAccess = false;
 
+        // Scan all rules to find if we need to prefetch any parent records like [request.sr_owner]
+        const parentRecords = {};
+        for (const rule of rules) {
+          const roles = rule.roles ? rule.roles.split(',').map(s => s.trim()) : [];
+          for (const r of roles) {
+            if (r.startsWith('[') && r.endsWith(']')) {
+              const roleStr = r.slice(1, -1).trim();
+              const parts = roleStr.split('.');
+              if (parts.length === 2) {
+                const refCol = parts[0].toLowerCase(); // e.g., 'request'
+                if (record[refCol] && typeof record[refCol] === 'string' && !parentRecords[refCol]) {
+                  const pk = `${refCol}_id`;
+                  try {
+                    const pRes = await client.query(`SELECT * FROM "${refCol}" WHERE "${pk}" = $1`, [record[refCol]]);
+                    if (pRes.rows.length > 0) parentRecords[refCol] = pRes.rows[0];
+                  } catch (err) {
+                    console.log(`Dynamic dot notation fetch failed for ${refCol}:`, err.message);
+                    parentRecords[refCol] = null;
+                  }
+                }
+              }
+            }
+          }
+        }
+
         if (user.role && user.role.toUpperCase() === 'SUPER ADMIN') {
           hasAccess = true;
         } else {
@@ -650,28 +675,65 @@ router.post('/execute', async (req, res) => {
             // Dynamic role check: [sr_owner], [policy_lead], [tier_1_approval], etc.
             for (const r of roles) {
               if (r.startsWith('[') && r.endsWith(']')) {
-                const fieldName = r.slice(1, -1).trim().toLowerCase().replace(/\s+/g, '_')
-                  .replace(/_approver$/, '_approval');
-                let valArr = [];
-                if (fieldName.startsWith('tier_') && fieldName.endsWith('_approval')) {
-                  try {
-                    const flow = typeof record.approval_flow === 'string' ? JSON.parse(record.approval_flow) : record.approval_flow;
-                    if (flow && Array.isArray(flow.steps)) {
-                      const level = parseInt(fieldName.replace('tier_', '').replace('_approval', ''));
-                      const step = flow.steps.find(s => s.level === level);
-                      if (step && step.approver) {
-                        valArr = [step.approver.toLowerCase()];
-                      }
+                const roleStr = r.slice(1, -1).trim();
+                const parts = roleStr.split('.');
+
+                if (parts.length === 2) {
+                  // DOT NOTATION: [request.sr_owner]
+                  const refCol = parts[0].toLowerCase();
+                  let targetField = parts[1].toLowerCase().replace(/\s+/g, '_');
+                  if (targetField.endsWith('_approver')) targetField = targetField.replace('_approver', '_approval');
+
+                  const pRec = parentRecords[refCol];
+                  if (pRec) {
+                    let valArr = [];
+                    if (targetField.startsWith('tier_') && targetField.endsWith('_approval')) {
+                      try {
+                        const flow = typeof pRec.approval_flow === 'string' ? JSON.parse(pRec.approval_flow) : pRec.approval_flow;
+                        if (flow && Array.isArray(flow.steps)) {
+                          const level = parseInt(targetField.replace('tier_', '').replace('_approval', ''));
+                          const step = flow.steps.find(s => s.level === level);
+                          if (step && step.approver) {
+                            valArr = [step.approver.toLowerCase()];
+                          }
+                        }
+                      } catch (e) {}
+                    } else if (pRec[targetField]) {
+                      const fieldVal = pRec[targetField];
+                      valArr = Array.isArray(fieldVal) ? fieldVal.map(s => s.toLowerCase()) : [fieldVal.toLowerCase()];
                     }
-                  } catch (e) {}
-                } else if (record[fieldName]) {
-                  const fieldVal = record[fieldName];
-                  valArr = Array.isArray(fieldVal) ? fieldVal.map(s => s.toLowerCase()) : [fieldVal.toLowerCase()];
-                }
-                const userIds = [user.employee_id, user.email, user.username].filter(Boolean).map(s => s.toLowerCase());
-                if (valArr.some(v => userIds.includes(v))) {
-                  hasAccess = true;
-                  break;
+                    const userIds = [user.employee_id, user.email, user.username].filter(Boolean).map(s => s.toLowerCase());
+                    if (valArr.some(v => userIds.includes(v))) {
+                      hasAccess = true;
+                      break;
+                    }
+                  }
+                } else {
+                  // NORMAL DYNAMIC ROLE: [sr_owner]
+                  let targetField = roleStr.toLowerCase().replace(/\s+/g, '_');
+                  if (targetField.endsWith('_approver')) targetField = targetField.replace('_approver', '_approval');
+
+                  let valArr = [];
+                  if (targetField.startsWith('tier_') && targetField.endsWith('_approval')) {
+                    try {
+                      const flow = typeof record.approval_flow === 'string' ? JSON.parse(record.approval_flow) : record.approval_flow;
+                      if (flow && Array.isArray(flow.steps)) {
+                        const level = parseInt(targetField.replace('tier_', '').replace('_approval', ''));
+                        const step = flow.steps.find(s => s.level === level);
+                        if (step && step.approver) {
+                          valArr = [step.approver.toLowerCase()];
+                        }
+                      }
+                    } catch (e) {}
+                  } else if (record[targetField]) {
+                    const fieldVal = record[targetField];
+                    valArr = Array.isArray(fieldVal) ? fieldVal.map(s => s.toLowerCase()) : [fieldVal.toLowerCase()];
+                  }
+                  const userIds = [user.employee_id, user.email, user.username].filter(Boolean).map(s => s.toLowerCase());
+                  if (valArr.some(v => userIds.includes(v))) {
+                    hasAccess = true;
+                    break;
+                  }
                 }
               }
             }
@@ -892,7 +954,7 @@ router.post('/execute', async (req, res) => {
         console.log(`[APPROVE] Finished loop. new level=${level}, total=${flow.total_levels}`);
         let finalSrStatus = null;
         const nextStepIdx = flow.steps.findIndex(step =>
-          Number(step.level) > level &&
+          Number(step.level) >= level &&
           String(step.status || '').trim().toLowerCase() === 'not started yet' &&
           String(step.approver || '').trim()
         );
@@ -1076,17 +1138,39 @@ router.post('/execute', async (req, res) => {
       `, [newPaymentStatus, newPaymentReqId, record_id]);
 
       // Tạo request mới cho payment này
-      let compName = record.company, empName = record.employee;
-      if (record.company) {
-        const cRes = await client.query(`SELECT company_fullname FROM company WHERE company_id = $1`, [record.company]);
-        if (cRes.rows.length > 0) compName = cRes.rows[0].company_fullname;
-      }
+      let partyName = '';
       if (record.employee) {
-        const eRes = await client.query(`SELECT full_name as fname FROM employee WHERE email = $1`, [record.employee]);
-        if (eRes.rows.length > 0) empName = eRes.rows[0].fname;
+        const eRes = await client.query(`SELECT full_name FROM employee WHERE employee_id = $1 OR email = $1`, [record.employee]);
+        if (eRes.rows.length > 0) partyName = eRes.rows[0].full_name;
+      }
+      if (!partyName && record.company) {
+        const cRes = await client.query(`SELECT company_fullname, company_shortname FROM company WHERE company_id = $1`, [record.company]);
+        if (cRes.rows.length > 0) partyName = cRes.rows[0].company_fullname || cRes.rows[0].company_shortname;
+      }
+      if (!partyName && record.counter_party) {
+        const cRes = await client.query(`SELECT company_fullname, company_shortname FROM company WHERE company_id = $1`, [record.counter_party]);
+        if (cRes.rows.length > 0) {
+          partyName = cRes.rows[0].company_fullname || cRes.rows[0].company_shortname;
+        } else {
+          partyName = record.counter_party;
+        }
       }
 
-      const desc = `${record.payment_description || ''} | ${record.value || 0} ${record.currency || 'VND'} | ${compName || ''} ${empName || ''} | ${record.payment_type || ''} (${record.payment_id})`;
+      const resolveCurrency = (curr) => {
+        if (!curr) return 'VND';
+        const mapping = {
+          '1': 'VND',
+          '2': 'USD',
+          '3': 'EUR',
+          '4': 'SGD',
+          '5': 'THB',
+          '6': 'MMK',
+          '7': 'SGD'
+        };
+        return mapping[curr] || curr;
+      };
+
+      const desc = `${record.payment_description || ''} | ${record.value || 0} ${resolveCurrency(record.currency)} | ${partyName} | ${record.payment_type || ''} (${record.payment_id})`;
 
       const requestData = {
         request_id: newPaymentReqId,
