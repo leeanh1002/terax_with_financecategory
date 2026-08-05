@@ -6356,13 +6356,11 @@ function buildDetailViewHTML(moduleKey, record) {
       `;
     } else if (activeViewName === 'payment') {
       const cols = [
-        buildStatusColumn('SR Status', record.sr_status || 'Draft'),
-        buildStatusColumn('Payment Status', record.payment_status || 'Pending'),
-        buildStatusColumn('Transfer Status', record.transfer_status || 'Not started yet')
+        buildStatusColumn('Payment Status', record.payment_status || 'Pending')
       ];
       statusGridHTML = `
         <div style="display: flex; justify-content: space-between; align-items: stretch; gap: 8px; width: 100%; border: 1px solid #E5E7EB; border-radius: 8px; padding: 12px 16px; background: #F8FAFC;">
-          ${cols.join('<div style="width: 1px; background: #E5E7EB; margin: 0 8px;"></div>')}
+          ${cols.join('')}
         </div>
       `;
     } else {

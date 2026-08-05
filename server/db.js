@@ -679,7 +679,7 @@ pool.query(`
     ('withdraw_request', 'my_request', '[sr_creater],[requester]', 'Withdraw', 'Rút lại yêu cầu đã gửi. Điều kiện hiển thị: Status khác Draft.'),
     ('approve_request', 'my_approval', '[tier_1_approval],[tier_2_approval],[tier_3_approval]', 'Approve', 'Phê duyệt yêu cầu. Điều kiện hiển thị: Status = ''Pending Approval'' VÀ Người dùng là người phê duyệt của cấp hiện tại / Super Admin.'),
     ('reject_request', 'my_approval', '[tier_1_approval],[tier_2_approval],[tier_3_approval]', 'Reject', 'Từ chối yêu cầu. Điều kiện hiển thị: Status = ''Pending Approval'' VÀ Người dùng là người phê duyệt của cấp hiện tại / Super Admin.'),
-    ('payment_req_outgoing', 'payment', '[request.sr_owner],[request.policy_lead],[request.requester],[request.sr_creater]', 'Request payment', 'Yêu cầu thanh toán cho khoản chi đi. Điều kiện hiển thị: Payment Type = ''Outgoing'' VÀ Payment Status = ''Draft'' hoặc ''Not due yet''.'),
+    ('payment_req_outgoing', 'payment', '[request.sr_owner],[request.policy_lead],[request.requester],[request.sr_creater]', 'Request payment', 'Yêu cầu thanh toán cho khoản chi đi. Điều kiện hiển thị: Payment Type = ''Outgoing'' VÀ Payment Status thuộc (''Draft'', ''Not due yet'', ''Overdue'').'),
     ('payment_req_incoming_collection', 'payment', '[request.sr_owner],[request.policy_lead],[request.requester],[request.sr_creater]', 'Request collection', 'Yêu cầu thu nợ cho khoản thu vào. Điều kiện hiển thị: Payment Type = ''Incoming'' VÀ Payment Status = ''Pending payment''.'),
     ('payment_req_incoming_status', 'payment', '[request.sr_owner],[request.policy_lead],[request.requester],[request.sr_creater]', 'Request payment status', 'Yêu cầu kiểm tra trạng thái thanh toán. Điều kiện hiển thị: Payment Type = ''Incoming'' VÀ Payment Status thuộc (''Draft'', ''Not due yet'', ''Pending payment'', ''Collection working'').'),
     ('payment_paid', 'payment', '[request.sr_owner],[request.policy_lead]', 'Paid', 'Đánh dấu đã thanh toán. Điều kiện hiển thị: Payment Status khác ''Paid''.'),
@@ -687,6 +687,11 @@ pool.query(`
     ('payment_update_transaction', 'payment', '[request.sr_owner],[request.policy_lead],[request.requester],[request.sr_creater]', 'Update Transaction', 'Cập nhật thông tin giao dịch. Điều kiện hiển thị: Payment Status = ''Paid''.'),
     ('ACT-REQUEST-016', 'my_request,my_task,my_team,my_approval,request', '[sr_creater],[requester],[sr_owner],[policy_lead]', 'View Main Request', 'Chuyển hướng xem chi tiết yêu cầu gốc. Điều kiện hiển thị: Request ID có chứa ký tự ''-'' VÀ có ít nhất 1 liên kết payment hoặc invoice.')
   ON CONFLICT (action_id) DO NOTHING;
+
+  -- Ensure existing payment_req_outgoing rule gets the updated description
+  UPDATE action_rules 
+  SET description = 'Yêu cầu thanh toán cho khoản chi đi. Điều kiện hiển thị: Payment Type = ''Outgoing'' VÀ Payment Status thuộc (''Draft'', ''Not due yet'', ''Overdue'').' 
+  WHERE action_id = 'payment_req_outgoing';
 
   -- Migrate old generic add/edit/delete action_ids to add_viewname/edit_viewname/delete_viewname format
   -- Only rename rows where action_id is exactly 'add', 'edit', 'delete' (no underscore suffix yet)

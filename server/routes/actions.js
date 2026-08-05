@@ -212,12 +212,12 @@ const ACTION_LOGIC = {
   },
 
   // --- PAYMENT ACTIONS ---
-  // Outgoing: Hiện khi status = Draft (chưa Submit for payment)
+  // Outgoing: Hiện khi status = Draft, Not due yet, Overdue
   'payment_req_outgoing': {
     label: 'Submit for payment', color: 'var(--accent)',
     icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle;"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/><path d="M12 15h4"/></svg>`,
     when: (r) => (r.payment_type && r.payment_type.toLowerCase() === 'outgoing') &&
-      (r.payment_status && r.payment_status.toLowerCase() === 'draft')
+      (r.payment_status && ['draft', 'not due yet', 'overdue'].includes(r.payment_status.toLowerCase()))
   },
   // Paid: Luôn hiện với mọi status (trừ đã Paid), chỉ cho người quản lý account (finance_control)
   // Visibility được kiểm tra qua action_rules + custom account check bên dưới
