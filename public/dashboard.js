@@ -272,7 +272,46 @@ function dashUpdatePaginationControls() {
     }
 
     if (pageInfo) {
-        pageInfo.textContent = `Page ${dashNotiPage} of ${dashNotiTotalPages}`;
+        pageInfo.innerHTML = '';
+        pageInfo.style.display = 'flex';
+        pageInfo.style.gap = '6px';
+        pageInfo.style.alignItems = 'center';
+        
+        const maxVisible = 5;
+        let startPage = Math.max(1, dashNotiPage - Math.floor(maxVisible / 2));
+        let endPage = Math.min(dashNotiTotalPages, startPage + maxVisible - 1);
+        if (endPage - startPage + 1 < maxVisible) {
+            startPage = Math.max(1, endPage - maxVisible + 1);
+        }
+        
+        if (startPage > 1) {
+            const firstBtn = createDashPageButton(1, 1 === dashNotiPage);
+            pageInfo.appendChild(firstBtn);
+            if (startPage > 2) {
+                const dots = document.createElement('span');
+                dots.textContent = '...';
+                dots.style.color = 'var(--text-muted)';
+                dots.style.padding = '0 2px';
+                pageInfo.appendChild(dots);
+            }
+        }
+        
+        for (let i = startPage; i <= endPage; i++) {
+            const btn = createDashPageButton(i, i === dashNotiPage);
+            pageInfo.appendChild(btn);
+        }
+        
+        if (endPage < dashNotiTotalPages) {
+            if (endPage < dashNotiTotalPages - 1) {
+                const dots = document.createElement('span');
+                dots.textContent = '...';
+                dots.style.color = 'var(--text-muted)';
+                dots.style.padding = '0 2px';
+                pageInfo.appendChild(dots);
+            }
+            const lastBtn = createDashPageButton(dashNotiTotalPages, dashNotiTotalPages === dashNotiPage);
+            pageInfo.appendChild(lastBtn);
+        }
     }
     if (prevBtn) {
         prevBtn.disabled = dashNotiPage <= 1;
@@ -284,6 +323,36 @@ function dashUpdatePaginationControls() {
         nextBtn.style.opacity = dashNotiPage >= dashNotiTotalPages ? '0.5' : '1';
         nextBtn.style.cursor = dashNotiPage >= dashNotiTotalPages ? 'not-allowed' : 'pointer';
     }
+}
+
+function createDashPageButton(pageNum, isActive) {
+    const btn = document.createElement('button');
+    btn.textContent = pageNum;
+    btn.className = 'btn btn-sm';
+    btn.style.cssText = `
+        height: 24px;
+        width: 24px;
+        min-width: 24px;
+        padding: 0;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 11px;
+        border: 1px solid ${isActive ? 'var(--accent)' : 'var(--border)'};
+        border-radius: 4px;
+        background: ${isActive ? 'rgba(249, 115, 22, 0.1)' : 'transparent'};
+        color: ${isActive ? 'var(--accent)' : 'var(--text)'};
+        font-weight: ${isActive ? '700' : '500'};
+        cursor: pointer;
+        transition: all 0.2s;
+    `;
+    btn.onclick = () => {
+        if (pageNum !== dashNotiPage) {
+            dashNotiPage = pageNum;
+            dashRenderNotiList();
+        }
+    };
+    return btn;
 }
 
 window.dashChangeNotificationPage = function(dir) {

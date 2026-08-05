@@ -107,7 +107,46 @@ function updatePaginationControls() {
     const pageInfo = document.getElementById('notifPageInfo');
     
     if (pageInfo) {
-        pageInfo.textContent = `Page ${notificationPage} of ${notificationTotalPages}`;
+        pageInfo.innerHTML = '';
+        pageInfo.style.display = 'flex';
+        pageInfo.style.gap = '6px';
+        pageInfo.style.alignItems = 'center';
+        
+        const maxVisible = 5;
+        let startPage = Math.max(1, notificationPage - Math.floor(maxVisible / 2));
+        let endPage = Math.min(notificationTotalPages, startPage + maxVisible - 1);
+        if (endPage - startPage + 1 < maxVisible) {
+            startPage = Math.max(1, endPage - maxVisible + 1);
+        }
+        
+        if (startPage > 1) {
+            const firstBtn = createPageButton(1, 1 === notificationPage);
+            pageInfo.appendChild(firstBtn);
+            if (startPage > 2) {
+                const dots = document.createElement('span');
+                dots.textContent = '...';
+                dots.style.color = 'var(--text-muted)';
+                dots.style.padding = '0 2px';
+                pageInfo.appendChild(dots);
+            }
+        }
+        
+        for (let i = startPage; i <= endPage; i++) {
+            const btn = createPageButton(i, i === notificationPage);
+            pageInfo.appendChild(btn);
+        }
+        
+        if (endPage < notificationTotalPages) {
+            if (endPage < notificationTotalPages - 1) {
+                const dots = document.createElement('span');
+                dots.textContent = '...';
+                dots.style.color = 'var(--text-muted)';
+                dots.style.padding = '0 2px';
+                pageInfo.appendChild(dots);
+            }
+            const lastBtn = createPageButton(notificationTotalPages, notificationTotalPages === notificationPage);
+            pageInfo.appendChild(lastBtn);
+        }
     }
     if (prevBtn) {
         prevBtn.disabled = notificationPage <= 1;
@@ -119,6 +158,36 @@ function updatePaginationControls() {
         nextBtn.style.opacity = notificationPage >= notificationTotalPages ? '0.5' : '1';
         nextBtn.style.cursor = notificationPage >= notificationTotalPages ? 'not-allowed' : 'pointer';
     }
+}
+
+function createPageButton(pageNum, isActive) {
+    const btn = document.createElement('button');
+    btn.textContent = pageNum;
+    btn.className = 'btn btn-sm';
+    btn.style.cssText = `
+        height: 24px;
+        width: 24px;
+        min-width: 24px;
+        padding: 0;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 11px;
+        border: 1px solid ${isActive ? 'var(--accent)' : 'var(--border)'};
+        border-radius: 4px;
+        background: ${isActive ? 'rgba(249, 115, 22, 0.1)' : 'transparent'};
+        color: ${isActive ? 'var(--accent)' : 'var(--text)'};
+        font-weight: ${isActive ? '700' : '500'};
+        cursor: pointer;
+        transition: all 0.2s;
+    `;
+    btn.onclick = async () => {
+        if (pageNum !== notificationPage) {
+            notificationPage = pageNum;
+            await loadNotifications();
+        }
+    };
+    return btn;
 }
 
 window.changeNotificationPage = async function(dir) {
