@@ -5039,6 +5039,12 @@ tr.soft-deleted-row .child-count-badge {
 .topbar-title {
   font-size: 15px !important;
   line-height: 20px !important;
+  max-width: 50% !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  white-space: nowrap !important;
+  flex-shrink: 1 !important;
+  min-width: 0 !important;
 }
 
 .topbar-subtitle {

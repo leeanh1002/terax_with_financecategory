@@ -38,7 +38,11 @@ const MODULES = {
       const logo = r.logo ? `<img src="${r.logo}" style="width:40px;height:40px;border-radius:4px;margin-right:12px;object-fit:contain;" />` : '';
       return `${logo} <span style="font-size:18px;font-weight:700;color:var(--text);">${r.company_fullname || ''}</span>`;
     },
-    displayName: (r) => r.company_shortname || r.company_fullname || r.my_company_id,
+    displayName: (r) => {
+      const short = r.company_shortname || '';
+      const full = r.company_fullname || '';
+      return [short, full].filter(Boolean).join(' - ') || r.my_company_id;
+    },
     groupBy: ['country', 'city', 'state', 'province'],
     detailFields: [
       { section: 'company identity' },
@@ -279,7 +283,11 @@ const MODULES = {
       const logo = r.logo ? `<img src="${r.logo}" style="width:40px;height:40px;border-radius:4px;margin-right:12px;object-fit:contain;" />` : '';
       return `${logo} <span style="font-size:18px;font-weight:700;color:var(--text);">${r.company_fullname || ''}</span>`;
     },
-    displayName: (r) => r.company_shortname || r.company_fullname || r.company_id,
+    displayName: (r) => {
+      const short = r.company_shortname || '';
+      const full = r.company_fullname || '';
+      return [short, full].filter(Boolean).join(' - ') || r.company_id;
+    },
     groupBy: ['type', 'country', 'city'],
     children: ['contact']
   },
@@ -365,8 +373,12 @@ const MODULES = {
       { key: 'description', label: 'Description', type: 'textarea', full: true, required: true },
     ],
     displayName: (r) => {
-      const name = r.policy_name || r.policy_id || '';
-      return name.toUpperCase().startsWith('OPPORTUNITY') ? 'Opportunity' : name;
+      const id = r.policy_id || '';
+      let name = r.policy_name || '';
+      if (name.toUpperCase().startsWith('OPPORTUNITY')) {
+        name = 'Opportunity';
+      }
+      return [id, name].filter(Boolean).join(' - ');
     },
     groupBy: ['company_id', 'department_id', 'policy_type'],
     children: ['request']
@@ -486,15 +498,17 @@ const MODULES = {
       { key: 'process_end_date', label: 'Process End Date' },
     ],
     displayName: (r) => {
-      let pName = r.request_type;
+      let pName = r.request_type || '';
       try {
          if (typeof selectCache !== 'undefined' && selectCache['policy']) {
             const p = selectCache['policy'].find(x => x.policy_id === r.request_type);
-            if (p) pName = p.policy_name;
+            if (p) pName = p.policy_name || r.request_type;
          }
       } catch(e){}
-      const reqId = (window.getFormattedRequestCode ? window.getFormattedRequestCode(r) : r.request_id);
-      return `${pName || 'Policy'} | ${r.description || ''} (${reqId})`;
+      const reqId = (window.getFormattedRequestCode ? window.getFormattedRequestCode(r) : r.request_id) || '';
+      const desc = r.description || '';
+      const procStatus = r.process_status || '';
+      return [pName, desc, procStatus, reqId].filter(x => x !== null && x !== undefined && x !== '').join(' - ');
     },
   },
 
