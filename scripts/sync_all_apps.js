@@ -8,11 +8,15 @@ const FILES_TO_SYNC = [
   'public/index.html',
   'public/config.js',
   'public/app.js',
+  'public/actions_doc.html',
   'server/routes/support.js',
   'server/routes/employee.js',
   'server/helpers/validation.js',
   'server/helpers/cmsSeats.js',
-  'server/routes/auth.js'
+  'server/routes/auth.js',
+  'server/routes/actions.js',
+  'server/db.js',
+  'server/helpers/idGenerator.js'
 ];
 
 const LOCAL_TARGETS = [
