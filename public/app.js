@@ -5312,10 +5312,14 @@ async function openDetailInternal(moduleKey, pkVal, force = false, silent = fals
         const tabBtnHTMLs = {};
         const childHTMLs = {};
         const childSumHTMLs = {};
+        let baseChildren = (moduleKey === 'policy' && pkVal === 'VIRTUAL_OPPORTUNITY') ? ['opportunity_list', 'request'] : (mod.children || []);
+        if (record && (record.log !== undefined || record.logs !== undefined) && !baseChildren.includes('logs')) {
+          baseChildren = [...baseChildren, 'logs'];
+        }
         const childModules = getAllowedDetailChildModules(
           moduleKey,
           record,
-          (moduleKey === 'policy' && pkVal === 'VIRTUAL_OPPORTUNITY') ? ['opportunity_list', 'request'] : (mod.children || [])
+          baseChildren
         );
 
         if (!force) {
@@ -5524,10 +5528,14 @@ async function openDetailInternal(moduleKey, pkVal, force = false, silent = fals
     }
 
     // Asynchronously load child records into the designated container divs
+    let baseChildren = (moduleKey === 'policy' && pkVal === 'VIRTUAL_OPPORTUNITY') ? ['opportunity_list', 'request'] : (mod.children || []);
+    if (record && (record.log !== undefined || record.logs !== undefined) && !baseChildren.includes('logs')) {
+      baseChildren = [...baseChildren, 'logs'];
+    }
     const childModules = getAllowedDetailChildModules(
       moduleKey,
       record,
-      (moduleKey === 'policy' && pkVal === 'VIRTUAL_OPPORTUNITY') ? ['opportunity_list', 'request'] : (mod.children || [])
+      baseChildren
     );
     if (childModules.length > 0) {
       for (const childKey of childModules) {
@@ -6404,8 +6412,14 @@ function buildDetailViewHTML(moduleKey, record) {
     }
     if (record && record.is_support) {
       // Support tickets only show comment/chat tab
-    } else if (mod.children) {
-      let childrenToPush = mod.children.filter(k => k !== 'comment' && k !== 'ticket_comment');
+    } else {
+      let childrenToPush = [];
+      if (mod.children) {
+        childrenToPush = mod.children.filter(k => k !== 'comment' && k !== 'ticket_comment');
+      }
+      if (record && (record.log !== undefined || record.logs !== undefined) && !childrenToPush.includes('logs')) {
+        childrenToPush.push('logs');
+      }
       const pStatus = (record.process_status || '').trim().toLowerCase();
       const isStatusAllowed = ['processing', 'completed'].includes(pStatus);
 
