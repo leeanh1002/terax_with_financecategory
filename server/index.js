@@ -274,6 +274,7 @@ app.use('/api/actions', require('./routes/actions'));
 app.use('/api/my-views', require('./routes/myViews'));
 app.use('/api/notifications', require('./routes/notifications').router);
 app.use('/api/backup', require('./routes/backup'));
+app.use('/api/automations', require('./routes/automations'));
 
 // Fallback: serve index.html for all non-API routes
 app.get('*', (req, res) => {

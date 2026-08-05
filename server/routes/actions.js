@@ -3,6 +3,7 @@ const router = express.Router();
 const pool = require('../db');
 const { broadcastSSE } = require('../helpers/sseHelper');
 const { triggerNotifications } = require('../helpers/notificationHelper');
+const { isAutomationActive, logAutomationRun } = require('../helpers/automationHelper');
 const RequestModel = require('../models/requestModel');
 const ALLOWED_TABLES = [
   'account', 'action_rules',
@@ -979,24 +980,53 @@ router.post('/execute', async (req, res) => {
 
           // Automation: Update linked payment or invoice status when request is approved
           const requestType = record.request_type;
-          if (requestType === '5' || requestType === 'RPM') {
+          const approvalSyncAutomationId = 'app_request_approval_sync_payment_invoice';
+          if ((requestType === '5' || requestType === 'RPM') && await isAutomationActive(approvalSyncAutomationId)) {
             try {
-              await client.query(
+              const automationRes = await client.query(
                 `UPDATE "payment" SET payment_status = 'Ready for payment', updated_by = $2 WHERE payment_request = $1`,
                 [record.request_id, user.employee_id]
               );
+              await logAutomationRun(approvalSyncAutomationId, {
+                table_name: 'payment',
+                record_id: record.request_id,
+                changed_columns: ['payment_status', 'updated_by'],
+                condition_snapshot: { request_id: record.request_id, request_type: requestType, final_sr_status: finalSrStatus },
+                output_snapshot: { payment_status: 'Ready for payment', affected_rows: automationRes.rowCount }
+              });
               console.log(`[Automation] Updated payment for request ${record.request_id} to Ready for payment`);
             } catch (e) {
+              await logAutomationRun(approvalSyncAutomationId, {
+                table_name: 'payment',
+                record_id: record.request_id,
+                status: 'failed',
+                message: e.message,
+                condition_snapshot: { request_id: record.request_id, request_type: requestType, final_sr_status: finalSrStatus }
+              }).catch(() => {});
               console.error('[Automation Error] Payment update failed:', e);
             }
-          } else if (requestType === '12') {
+          } else if (requestType === '12' && await isAutomationActive(approvalSyncAutomationId)) {
             try {
-              await client.query(
+              const automationRes = await client.query(
                 `UPDATE "invoice" SET invoice_status = 'Ready to issue', updated_by = $2 WHERE invoice_request = $1`,
                 [record.request_id, user.employee_id]
               );
+              await logAutomationRun(approvalSyncAutomationId, {
+                table_name: 'invoice',
+                record_id: record.request_id,
+                changed_columns: ['invoice_status', 'updated_by'],
+                condition_snapshot: { request_id: record.request_id, request_type: requestType, final_sr_status: finalSrStatus },
+                output_snapshot: { invoice_status: 'Ready to issue', affected_rows: automationRes.rowCount }
+              });
               console.log(`[Automation] Updated invoice for request ${record.request_id} to Ready to issue`);
             } catch (e) {
+              await logAutomationRun(approvalSyncAutomationId, {
+                table_name: 'invoice',
+                record_id: record.request_id,
+                status: 'failed',
+                message: e.message,
+                condition_snapshot: { request_id: record.request_id, request_type: requestType, final_sr_status: finalSrStatus }
+              }).catch(() => {});
               console.error('[Automation Error] Invoice update failed:', e);
             }
           }
@@ -1076,14 +1106,29 @@ router.post('/execute', async (req, res) => {
 
       // AUTOMATION: If this request is a Payment Request (type '5') and it is started,
       // update the corresponding payment's status to 'Ready for payment'
-      if (record.request_type === '5' || record.request_type === 'RPM') {
+      const startPaymentAutomationId = 'app_request_start_sync_payment';
+      if ((record.request_type === '5' || record.request_type === 'RPM') && await isAutomationActive(startPaymentAutomationId)) {
         try {
-          await client.query(
+          const automationRes = await client.query(
             `UPDATE "payment" SET payment_status = 'Ready for payment', updated_by = $2 WHERE payment_request = $1`,
             [record_id, user.employee_id]
           );
+          await logAutomationRun(startPaymentAutomationId, {
+            table_name: 'payment',
+            record_id,
+            changed_columns: ['payment_status', 'updated_by'],
+            condition_snapshot: { request_id: record_id, request_type: record.request_type, action_id },
+            output_snapshot: { payment_status: 'Ready for payment', affected_rows: automationRes.rowCount }
+          });
           console.log(`[Automation] Started request ${record_id}: updated linked payment to Ready for payment`);
         } catch (e) {
+          await logAutomationRun(startPaymentAutomationId, {
+            table_name: 'payment',
+            record_id,
+            status: 'failed',
+            message: e.message,
+            condition_snapshot: { request_id: record_id, request_type: record.request_type, action_id }
+          }).catch(() => {});
           console.error('[Automation Error] Payment ready update failed:', e);
         }
       }
