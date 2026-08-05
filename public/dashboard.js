@@ -173,10 +173,11 @@ async function dashLoadNotifications() {
             refreshBtn.style.animationIterationCount = '1';
         }
 
-        const res = await apiFetch('/notifications');
-        if (Array.isArray(res)) {
-            dashboardNotiList = res;
-            dashboardTaskList = res.filter(n => n.is_flagged);
+        const res = await apiFetch('/notifications?page=1&limit=50');
+        const list = (res && Array.isArray(res.data)) ? res.data : (Array.isArray(res) ? res : []);
+        if (list) {
+            dashboardNotiList = list;
+            dashboardTaskList = list.filter(n => n.is_flagged);
 
             dashRenderNotiList();
             dashRenderTaskList();
