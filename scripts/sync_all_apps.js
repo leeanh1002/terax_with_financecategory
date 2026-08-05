@@ -16,7 +16,8 @@ const FILES_TO_SYNC = [
   'server/routes/auth.js',
   'server/routes/actions.js',
   'server/db.js',
-  'server/helpers/idGenerator.js'
+  'server/helpers/idGenerator.js',
+  'server/routes/dynamic_crud.js'
 ];
 
 const LOCAL_TARGETS = [
