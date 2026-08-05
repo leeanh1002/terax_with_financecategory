@@ -11,6 +11,7 @@ const { checkPermission, clearPermissionCache } = require('../helpers/permission
 const { broadcastSSE } = require('../helpers/sseHelper');
 const { triggerNotifications } = require('../helpers/notificationHelper');
 const { validateTableData } = require('../helpers/validation');
+const { generateSequentialId, tableConfigs } = require('../helpers/idGenerator');
 
 const UPLOADS_DIR = path.join(__dirname, '../../public/uploads');
 if (!fs.existsSync(UPLOADS_DIR)) {
@@ -299,21 +300,15 @@ function approvalFlowContainsApprover(flow, identities, pendingOnly = false) {
 }
 
 function isUserNamedOnRequest(targetRequest, user) {
-  const userIds = [user.employee_id, user.email, user.username, user.full_name]
+  const userIds = [user.employee_id]
     .map(v => String(v || '').trim().toLowerCase())
     .filter(Boolean);
   if (userIds.length === 0) return false;
 
   return valueContainsIdentity(targetRequest.requester, userIds) ||
     valueContainsIdentity(targetRequest.sr_creater, userIds) ||
-    valueContainsIdentity(targetRequest.tier_1_approval, userIds) ||
-    valueContainsIdentity(targetRequest.tier_2_approval, userIds) ||
-    valueContainsIdentity(targetRequest.tier_3_approval, userIds) ||
     valueContainsIdentity(targetRequest.policy_lead, userIds) ||
     valueContainsIdentity(targetRequest.sr_owner, userIds) ||
-    valueContainsIdentity(targetRequest.tier_1_approval, userIds) ||
-    valueContainsIdentity(targetRequest.tier_2_approval, userIds) ||
-    valueContainsIdentity(targetRequest.tier_3_approval, userIds) ||
     approvalFlowContainsApprover(targetRequest.approval_flow, userIds, false);
 }
 
@@ -321,7 +316,7 @@ async function canUserViewRequestInView(targetRequest, user, viewName) {
   const normalizedView = String(viewName || '').toLowerCase().replace(/-/g, '_');
   if (!['my_request', 'my_approval', 'my_task', 'my_team'].includes(normalizedView)) return true;
 
-  const userIds = [user.employee_id, user.email, user.username, user.full_name]
+  const userIds = [user.employee_id]
     .map(v => String(v || '').trim().toLowerCase())
     .filter(Boolean);
   if (userIds.length === 0) return false;
@@ -377,6 +372,27 @@ router.post('/:tableName/bulk', async (req, res) => {
 
     await client.query('BEGIN');
 
+    let bulkIdCounter = null;
+    let tableConfig = tableConfigs[tableName];
+    if (tableConfig) {
+      await client.query(`LOCK TABLE "${tableName}" IN SHARE ROW EXCLUSIVE MODE`);
+      const result = await client.query(`SELECT "${pk}" FROM "${tableName}"`);
+      let maxSeq = 0;
+      result.rows.forEach(row => {
+        const val = row[pk];
+        if (val) {
+          const match = String(val).match(tableConfig.regex);
+          if (match) {
+            const num = parseInt(match[1], 10);
+            if (!isNaN(num) && num > maxSeq) {
+              maxSeq = num;
+            }
+          }
+        }
+      });
+      bulkIdCounter = maxSeq;
+    }
+
     for (const record of records) {
       let data = { ...record };
       let finalData = {};
@@ -396,7 +412,15 @@ router.post('/:tableName/bulk', async (req, res) => {
       }
 
       // 2. PK Generation
-      if (!finalData[pk]) finalData[pk] = uuidv4();
+      if (!finalData[pk]) {
+        if (bulkIdCounter !== null) {
+          bulkIdCounter++;
+          const seqStr = tableConfig.padding ? String(bulkIdCounter).padStart(tableConfig.padding, '0') : String(bulkIdCounter);
+          finalData[pk] = `${tableConfig.prefix}${seqStr}`;
+        } else {
+          finalData[pk] = uuidv4();
+        }
+      }
 
       // 3. Audit Fields
       // We only set created_by/updated_by if necessary, DB trigger handles dates and logs.
@@ -470,9 +494,10 @@ router.get('/:tableName', async (req, res) => {
         "request"."sr_creater" = $${valIdx} OR
         "request"."policy_lead" = $${valIdx} OR
         $${valIdx} = ANY(COALESCE("request"."sr_owner", ARRAY[]::text[])) OR
-        "request"."tier_1_approval" = $${valIdx} OR
-        "request"."tier_2_approval" = $${valIdx} OR
-        "request"."tier_3_approval" = $${valIdx}
+        EXISTS (
+          SELECT 1 FROM jsonb_array_elements(COALESCE("request"."approval_flow"->'steps', '[]'::jsonb)) AS step 
+          WHERE LOWER(step->>'approver') = LOWER($${valIdx})
+        )
       )`);
       values.push(filters.employee_related);
       valIdx++;
@@ -491,9 +516,10 @@ router.get('/:tableName', async (req, res) => {
             "request"."sr_creater" = $${valIdx} OR
             "request"."policy_lead" = $${valIdx} OR
             $${valIdx} = ANY(COALESCE("request"."sr_owner", ARRAY[]::text[])) OR
-            "request"."tier_1_approval" = $${valIdx} OR
-            "request"."tier_2_approval" = $${valIdx} OR
-            "request"."tier_3_approval" = $${valIdx}
+            EXISTS (
+              SELECT 1 FROM jsonb_array_elements(COALESCE("request"."approval_flow"->'steps', '[]'::jsonb)) AS step 
+              WHERE LOWER(step->>'approver') = LOWER($${valIdx})
+            )
         )
       )`);
       values.push(filters.employee_related);
@@ -512,9 +538,10 @@ router.get('/:tableName', async (req, res) => {
             "request"."sr_creater" = $${valIdx} OR
             "request"."policy_lead" = $${valIdx} OR
             $${valIdx} = ANY(COALESCE("request"."sr_owner", ARRAY[]::text[])) OR
-            "request"."tier_1_approval" = $${valIdx} OR
-            "request"."tier_2_approval" = $${valIdx} OR
-            "request"."tier_3_approval" = $${valIdx}
+            EXISTS (
+              SELECT 1 FROM jsonb_array_elements(COALESCE("request"."approval_flow"->'steps', '[]'::jsonb)) AS step 
+              WHERE LOWER(step->>'approver') = LOWER($${valIdx})
+            )
         )
       )`);
       values.push(filters.employee_related);
@@ -534,9 +561,10 @@ router.get('/:tableName', async (req, res) => {
             "request"."sr_creater" = $${valIdx} OR
             "request"."policy_lead" = $${valIdx} OR
             $${valIdx} = ANY(COALESCE("request"."sr_owner", ARRAY[]::text[])) OR
-            "request"."tier_1_approval" = $${valIdx} OR
-            "request"."tier_2_approval" = $${valIdx} OR
-            "request"."tier_3_approval" = $${valIdx}
+            EXISTS (
+              SELECT 1 FROM jsonb_array_elements(COALESCE("request"."approval_flow"->'steps', '[]'::jsonb)) AS step 
+              WHERE LOWER(step->>'approver') = LOWER($${valIdx})
+            )
         )
       )`);
       values.push(filters.employee_related);
@@ -556,9 +584,10 @@ router.get('/:tableName', async (req, res) => {
             "request"."sr_creater" = $${valIdx} OR
             "request"."policy_lead" = $${valIdx} OR
             $${valIdx} = ANY(COALESCE("request"."sr_owner", ARRAY[]::text[])) OR
-            "request"."tier_1_approval" = $${valIdx} OR
-            "request"."tier_2_approval" = $${valIdx} OR
-            "request"."tier_3_approval" = $${valIdx}
+            EXISTS (
+              SELECT 1 FROM jsonb_array_elements(COALESCE("request"."approval_flow"->'steps', '[]'::jsonb)) AS step 
+              WHERE LOWER(step->>'approver') = LOWER($${valIdx})
+            )
         )
       )`);
       values.push(filters.employee_related);
@@ -1252,7 +1281,7 @@ router.get('/:tableName/:id', async (req, res) => {
           }
 
           if (!isSuperAdmin && !isAdmin) {
-            const userIdentities = [userEmployeeId, req.user.email, req.user.username, req.user.full_name]
+            const userIdentities = [userEmployeeId]
               .map(v => String(v || '').trim().toLowerCase())
               .filter(Boolean);
 
@@ -1288,9 +1317,6 @@ router.get('/:tableName/:id', async (req, res) => {
               userIdentities.includes(requester) || userIdentities.includes(creator) ||
               srOwnerArr.some(owner => userIdentities.includes(owner)) ||
               userIdentities.includes(policyLead) ||
-              valueContainsIdentity(targetRequest.tier_1_approval, userIdentities) ||
-              valueContainsIdentity(targetRequest.tier_2_approval, userIdentities) ||
-              valueContainsIdentity(targetRequest.tier_3_approval, userIdentities) ||
               isInApprovalFlow || isTaggedInComment
             );
 
@@ -1502,6 +1528,8 @@ router.post('/:tableName', async (req, res) => {
             }
           });
           data[pk] = `${prefix}${maxSeq + 1}`;
+        } else if (tableConfigs[tableName]) {
+          data[pk] = await generateSequentialId(tableName, client);
         } else {
           data[pk] = uuidv4();
         }

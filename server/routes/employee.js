@@ -4,6 +4,7 @@ const pool = require('../db');
 const bcrypt = require('bcryptjs');
 const { validateTableData } = require('../helpers/validation');
 const { broadcastSSE } = require('../helpers/sseHelper');
+const { generateSequentialId } = require('../helpers/idGenerator');
 const { pushAppAccessToCMS } = require('../helpers/cmsSeats');
 const crypto = require('crypto');
 
@@ -298,9 +299,17 @@ router.post('/', async (req, res) => {
 
   // Auto generate employee_id if missing
   if (!employee_id) {
-    const countRes = await pool.query("SELECT COUNT(*) FROM EMPLOYEE");
-    const nextNum = parseInt(countRes.rows[0].count, 10) + 1;
-    employee_id = `EMP-${String(nextNum).padStart(4, '0')}`;
+    const client = await pool.connect();
+    try {
+      employee_id = await generateSequentialId('employee', client);
+    } catch (err) {
+      console.error('Error generating employee ID sequential prefix:', err);
+      const countRes = await client.query("SELECT COUNT(*) FROM EMPLOYEE");
+      const nextNum = parseInt(countRes.rows[0].count, 10) + 1;
+      employee_id = `EMP-${String(nextNum).padStart(4, '0')}`;
+    } finally {
+      client.release();
+    }
   }
 
   const enabledVal = (app_user_enabled === undefined || app_user_enabled === null || app_user_enabled === '' || app_user_enabled === true || app_user_enabled === 'true');

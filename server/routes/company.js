@@ -1,7 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const pool = require('../db');
-const { v4: uuidv4 } = require('uuid');
+const { generateSequentialId } = require('../helpers/idGenerator');
 const { broadcastSSE } = require('../helpers/sseHelper');
 
 // GET all
@@ -76,17 +76,23 @@ router.get('/:id', async (req, res) => {
 // POST create
 router.post('/', async (req, res) => {
   const { company_shortname, company_fullname, type, logo, website, address, country, city } = req.body;
-  const id = uuidv4();
+  const client = await pool.connect();
   try {
-    const result = await pool.query(
+    await client.query('BEGIN');
+    const id = await generateSequentialId('company', client);
+    const result = await client.query(
       `INSERT INTO COMPANY (company_id, company_shortname, company_fullname, type, logo, website, address, country, city)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
       [id, company_shortname, company_fullname, type, logo, website, address, country, city]
     );
+    await client.query('COMMIT');
     broadcastSSE('db_change', { action: 'insert', table: 'company', record: result.rows[0] });
     res.status(201).json(result.rows[0]);
   } catch (err) {
+    await client.query('ROLLBACK');
     res.status(500).json({ error: err.message });
+  } finally {
+    client.release();
   }
 });
 

@@ -750,20 +750,20 @@ function canUserEditRecord(moduleKey, record) {
     if (authUser.role && authUser.role.toUpperCase() === 'SUPER ADMIN') return true;
 
     // 3. View-specific User check:
-    const userEmail = (authUser.email || '').toLowerCase();
+    const userEmpId = (authUser.employee_id || '').toLowerCase();
 
     if (moduleKey === 'my_request') {
       const isCreatorOrRequester = (
-        userEmail === (creator || '').toLowerCase() ||
-        userEmail === (requester || '').toLowerCase()
+        userEmpId === (creator || '').toLowerCase() ||
+        userEmpId === (requester || '').toLowerCase()
       );
       return isCreatorOrRequester;
     }
 
     if (moduleKey === 'my_task' || moduleKey === 'my_team') {
       const isLeadOrOwner = (
-        userEmail === (record.policy_lead || '').toLowerCase() ||
-        fieldContainsEmail(record.sr_owner, userEmail)
+        userEmpId === (record.policy_lead || '').toLowerCase() ||
+        fieldContainsEmail(record.sr_owner, userEmpId)
       );
       return isLeadOrOwner;
     }
@@ -774,10 +774,10 @@ function canUserEditRecord(moduleKey, record) {
 
     // Fallback for general 'request' view
     const isAuthorizedUser = (
-      userEmail === (creator || '').toLowerCase() ||
-      userEmail === (requester || '').toLowerCase() ||
-      fieldContainsEmail(record.sr_owner, userEmail) ||
-      userEmail === (record.policy_lead || '').toLowerCase()
+      userEmpId === (creator || '').toLowerCase() ||
+      userEmpId === (requester || '').toLowerCase() ||
+      fieldContainsEmail(record.sr_owner, userEmpId) ||
+      userEmpId === (record.policy_lead || '').toLowerCase()
     );
     return isAuthorizedUser;
   }
@@ -829,7 +829,8 @@ function canUserEditRecord(moduleKey, record) {
       if (parentRequest) {
         const srStatus = (parentRequest.sr_status || '').toLowerCase();
         const processStatus = (parentRequest.process_status || '').toLowerCase();
-        const userEmail = (authUser.email || '').toLowerCase();
+        const userEmpId = (authUser.employee_id || '').toLowerCase();
+
         const requester = (parentRequest.requester || '').toLowerCase();
         const creator = (parentRequest.sr_creater || '').toLowerCase();
         const srOwnerArr = Array.isArray(parentRequest.sr_owner)
@@ -838,9 +839,9 @@ function canUserEditRecord(moduleKey, record) {
         const policyLead = (parentRequest.policy_lead || '').toLowerCase();
 
         // Draft / Rejected: requester or creator can edit child records
-        const isDraftOwner = (srStatus === 'draft' || srStatus === 'rejected') && (userEmail === requester || userEmail === creator);
+        const isDraftOwner = (srStatus === 'draft' || srStatus === 'rejected') && (userEmpId === requester || userEmpId === creator);
         // Processing / Completed: SR Owner or Policy Lead can edit child records
-        const isProcessHandler = (processStatus === 'processing' || processStatus === 'completed') && (srOwnerArr.includes(userEmail) || userEmail === policyLead);
+        const isProcessHandler = (processStatus === 'processing' || processStatus === 'completed') && (srOwnerArr.includes(userEmpId) || userEmpId === policyLead);
 
         if (!isDraftOwner && !isProcessHandler) {
           return false;
@@ -950,7 +951,8 @@ function canUserDeleteRecord(moduleKey, record) {
       if (parentRequest) {
         const srStatus = (parentRequest.sr_status || '').toLowerCase();
         const processStatus = (parentRequest.process_status || '').toLowerCase();
-        const userEmail = (authUser.email || '').toLowerCase();
+        const userEmpId = (authUser.employee_id || '').toLowerCase();
+
         const requester = (parentRequest.requester || '').toLowerCase();
         const creator = (parentRequest.sr_creater || '').toLowerCase();
         const srOwnerArr = Array.isArray(parentRequest.sr_owner)
@@ -959,9 +961,9 @@ function canUserDeleteRecord(moduleKey, record) {
         const policyLead = (parentRequest.policy_lead || '').toLowerCase();
 
         // Draft / Rejected: requester or creator can delete child records
-        const isDraftOwner = (srStatus === 'draft' || srStatus === 'rejected') && (userEmail === requester || userEmail === creator);
+        const isDraftOwner = (srStatus === 'draft' || srStatus === 'rejected') && (userEmpId === requester || userEmpId === creator);
         // Processing / Completed: SR Owner or Policy Lead can delete child records
-        const isProcessHandler = (processStatus === 'processing' || processStatus === 'completed') && (srOwnerArr.includes(userEmail) || userEmail === policyLead);
+        const isProcessHandler = (processStatus === 'processing' || processStatus === 'completed') && (srOwnerArr.includes(userEmpId) || userEmpId === policyLead);
 
         if (!isDraftOwner && !isProcessHandler) {
           return false;
@@ -1013,8 +1015,8 @@ function formatLogEntry(val) {
           .map(([k, v]) => {
             let valHtml = '';
             if (v && typeof v === 'object' && 'old' in v && 'new' in v) {
-              const oldVal = v.old === null || v.old === undefined ? 'null' : String(v.old);
-              const newVal = v.new === null || v.new === undefined ? 'null' : String(v.new);
+              const oldVal = v.old === null || v.old === undefined ? 'null' : (typeof v.old === 'object' ? JSON.stringify(v.old) : String(v.old));
+              const newVal = v.new === null || v.new === undefined ? 'null' : (typeof v.new === 'object' ? JSON.stringify(v.new) : String(v.new));
               if (v.old === null || v.old === undefined) {
                 valHtml = `<span style="color:var(--accent); font-weight:500;">${escapeHTML(newVal)}</span>`;
               } else {
@@ -1122,8 +1124,8 @@ function formatLogEntry(val) {
             .map(([k, v]) => {
               let valHtml = '';
               if (v && typeof v === 'object' && 'old' in v && 'new' in v) {
-                const oldVal = v.old === null || v.old === undefined ? 'null' : String(v.old);
-                const newVal = v.new === null || v.new === undefined ? 'null' : String(v.new);
+                const oldVal = v.old === null || v.old === undefined ? 'null' : (typeof v.old === 'object' ? JSON.stringify(v.old) : String(v.old));
+                const newVal = v.new === null || v.new === undefined ? 'null' : (typeof v.new === 'object' ? JSON.stringify(v.new) : String(v.new));
                 if (v.old === null || v.old === undefined) {
                   valHtml = `<span style="color:var(--accent); font-weight:500;">${escapeHTML(newVal)}</span>`;
                 } else {
@@ -1539,6 +1541,64 @@ function formatEmployeeLabel(emp) {
   return subInfo ? `${emp.full_name} (${subInfo})` : emp.full_name;
 }
 
+window.formatRequestLabel = function (r) {
+  if (!r) return '';
+  let pName = r.request_type || '';
+  try {
+    if (typeof selectCache !== 'undefined' && selectCache['policy']) {
+      const p = selectCache['policy'].find(x => x.policy_id === r.request_type);
+      if (p) pName = p.policy_name || r.request_type;
+    }
+  } catch (e) {}
+  const reqId = (window.getFormattedRequestCode ? window.getFormattedRequestCode(r) : r.request_id) || '';
+  const desc = r.description || '';
+  const procStatus = r.process_status || '';
+  return [pName, desc, procStatus, reqId].filter(x => x !== null && x !== undefined && x !== '').join(' - ');
+};
+
+window.formatCompanyLabel = function (r) {
+  if (!r) return '';
+  const shortName = r.company_shortname || '';
+  const fullName = r.company_fullname || '';
+  return [shortName, fullName].filter(Boolean).join(' - ');
+};
+
+window.formatProcessLabel = function (r) {
+  if (!r) return '';
+  const id = r.policy_id || r.ticket_type_id || '';
+  let name = r.policy_name || r.ticket_name || '';
+  if (name.toUpperCase().startsWith('OPPORTUNITY')) {
+    name = 'Opportunity';
+  }
+  return [id, name].filter(Boolean).join(' - ');
+};
+
+window.resolveSelectDisplayVal = function(optionsFrom, val) {
+  if (!val) return '';
+  if (optionsFrom && selectCache[optionsFrom]) {
+    const pk = MODULES[optionsFrom] ? MODULES[optionsFrom].pk : 'id';
+    const match = selectCache[optionsFrom].find(x => String(x[pk]) === String(val));
+    if (match) {
+      if (optionsFrom === 'request') {
+        return window.formatRequestLabel(match);
+      }
+      if (optionsFrom === 'my_company' || optionsFrom === 'company') {
+        return window.formatCompanyLabel(match);
+      }
+      if (optionsFrom === 'policy' || optionsFrom === 'helpdesk_policy') {
+        return window.formatProcessLabel(match);
+      }
+      if (optionsFrom === 'employee') {
+        return typeof formatEmployeeLabel === 'function' ? formatEmployeeLabel(match) : val;
+      }
+      if (MODULES[optionsFrom].displayName) {
+        return MODULES[optionsFrom].displayName(match);
+      }
+    }
+  }
+  return val;
+};
+
 function resolveLookupValue(moduleKey, fieldKey, val) {
   if (val === null || val === undefined || val === '') return val;
 
@@ -1551,6 +1611,67 @@ function resolveLookupValue(moduleKey, fieldKey, val) {
     if (empMatch) {
       if (['policy_lead', 'sr_owner', 'tier1_approval', 'tier2_approval', 'tier3_approval', 'requester', 'sr_creater', 'created_by', 'updated_by', 'comment_by', 'employee', 'sr_coordinator', 'transaction_managed_by', 'finance_control', 'current_owner', 'direct_manager', 'manager_email', 'tag', 'exceptions'].includes(fieldKey)) {
         return empMatch.full_name;
+      }
+    }
+  }
+
+  const topMod = MODULES[moduleKey];
+  const topFieldDef = topMod ? ((topMod.fields && topMod.fields.find(f => f.key === fieldKey)) || (topMod.columns && topMod.columns.find(c => c.key === fieldKey))) : null;
+  const topOptionsFrom = topFieldDef ? topFieldDef.optionsFrom : null;
+
+  // --- OVERRIDE FOR REQUEST ---
+  const isRequestField = ['request', 'request_id', 'payment_request', 'expense_request', 'invoice_request', 'mtr_request', 'service_request', 'asset_request'].includes(fieldKey) || (topOptionsFrom === 'request');
+  if (isRequestField) {
+    if (selectCache['request']) {
+      const match = selectCache['request'].find(x => 
+        x.request_id && String(x.request_id).trim().toLowerCase() === String(val).trim().toLowerCase()
+      );
+      if (match) {
+        return window.formatRequestLabel(match);
+      }
+    }
+  }
+
+  // --- OVERRIDE FOR COMPANY/SUPPLIER ---
+  const isCompanyField = ['company_id', 'my_company', 'company_entity', 'company_shortname', 'vendor', 'customer', 'partner', 'company'].includes(fieldKey) || (topOptionsFrom === 'my_company' || topOptionsFrom === 'company');
+  if (isCompanyField) {
+    if (selectCache['my_company']) {
+      const match = selectCache['my_company'].find(x => 
+        (x.my_company_id && String(x.my_company_id).trim().toLowerCase() === String(val).trim().toLowerCase()) ||
+        (x.company_shortname && String(x.company_shortname).trim().toLowerCase() === String(val).trim().toLowerCase())
+      );
+      if (match) {
+        return window.formatCompanyLabel(match);
+      }
+    }
+    if (selectCache['company']) {
+      const match = selectCache['company'].find(x => 
+        (x.company_id && String(x.company_id).trim().toLowerCase() === String(val).trim().toLowerCase()) ||
+        (x.company_shortname && String(x.company_shortname).trim().toLowerCase() === String(val).trim().toLowerCase())
+      );
+      if (match) {
+        return window.formatCompanyLabel(match);
+      }
+    }
+  }
+
+  // --- OVERRIDE FOR PROCESS (POLICY) ---
+  const isProcessField = ['request_type', 'policy_id'].includes(fieldKey) || (topOptionsFrom === 'policy' || topOptionsFrom === 'helpdesk_policy');
+  if (isProcessField) {
+    if (selectCache['policy']) {
+      const match = selectCache['policy'].find(x => 
+        x.policy_id && String(x.policy_id).trim().toLowerCase() === String(val).trim().toLowerCase()
+      );
+      if (match) {
+        return window.formatProcessLabel(match);
+      }
+    }
+    if (selectCache['helpdesk_policy']) {
+      const match = selectCache['helpdesk_policy'].find(x => 
+        x.policy_id && String(x.policy_id).trim().toLowerCase() === String(val).trim().toLowerCase()
+      );
+      if (match) {
+        return window.formatProcessLabel(match);
       }
     }
   }
@@ -1635,12 +1756,12 @@ function resolveLookupValue(moduleKey, fieldKey, val) {
           const compMatch = selectCache['company']
             ? selectCache['company'].find(x => String(x.company_id) === String(parsed.id))
             : null;
-          if (compMatch) return compMatch.company_shortname || compMatch.company_fullname || String(parsed.id);
+          if (compMatch) return window.formatCompanyLabel ? window.formatCompanyLabel(compMatch) : (compMatch.company_shortname || compMatch.company_fullname || String(parsed.id));
           // Fallback: try my_company cache
           const myCompMatch = selectCache['my_company']
             ? selectCache['my_company'].find(x => String(x.my_company_id) === String(parsed.id) || String(x.company_id) === String(parsed.id))
             : null;
-          if (myCompMatch) return myCompMatch.company_shortname || myCompMatch.company_fullname || String(parsed.id);
+          if (myCompMatch) return window.formatCompanyLabel ? window.formatCompanyLabel(myCompMatch) : (myCompMatch.company_shortname || myCompMatch.company_fullname || String(parsed.id));
           return String(parsed.id);
         } else if (parsed.type === 'employee') {
           const empMatch = selectCache['employee']
@@ -6174,7 +6295,7 @@ function buildDetailViewHTML(moduleKey, record) {
     const parentKeyNormalized = ['request', 'my_request', 'my_approval', 'my_task', 'my_team'].includes(activeViewName) ? 'request' : activeViewName;
 
     if (parentKeyNormalized === 'request') {
-      headerTitle = record.description || window.getFormattedRequestCode(record) || 'Request';
+      headerTitle = window.formatRequestLabel ? window.formatRequestLabel(record) : (record.description || window.getFormattedRequestCode(record) || 'Request');
     } else if (parentKeyNormalized === 'payment') {
       const type = record.payment_type || 'Payment';
       const desc = record.payment_description || '';
@@ -6575,8 +6696,8 @@ function buildDetailViewHTML(moduleKey, record) {
               .map(([field, fieldVal]) => {
                 let valHtml = '';
                 if (fieldVal && typeof fieldVal === 'object' && 'old' in fieldVal && 'new' in fieldVal) {
-                  const oldVal = fieldVal.old === null || fieldVal.old === undefined ? 'null' : String(fieldVal.old);
-                  const newVal = fieldVal.new === null || fieldVal.new === undefined ? 'null' : String(fieldVal.new);
+                  const oldVal = fieldVal.old === null || fieldVal.old === undefined ? 'null' : (typeof fieldVal.old === 'object' ? JSON.stringify(fieldVal.old) : String(fieldVal.old));
+                  const newVal = fieldVal.new === null || fieldVal.new === undefined ? 'null' : (typeof fieldVal.new === 'object' ? JSON.stringify(fieldVal.new) : String(fieldVal.new));
                   if (fieldVal.old === null || fieldVal.old === undefined) {
                     valHtml = `<span style="color:var(--accent); font-weight:500;">${escapeHTML(newVal)}</span>`;
                   } else {
@@ -9173,7 +9294,7 @@ async function renderFieldHTML(moduleKey, field, record) {
         compSel.innerHTML = `<option value="">— Select Customer/Supplier —</option>` +
           compOpts.map(c => {
             const sel = currentType === 'company' && String(currentId) === String(c.company_id) ? 'selected' : '';
-            return `<option value="${c.company_id}" ${sel}>${escapeHTML(c.company_shortname || c.company_fullname || '')}</option>`;
+            return `<option value="${c.company_id}" ${sel}>${escapeHTML(window.formatCompanyLabel(c))}</option>`;
           }).join('');
 
         empSel.innerHTML = `<option value="">— Select Employee —</option>` +
@@ -9211,6 +9332,12 @@ async function renderFieldHTML(moduleKey, field, record) {
       let lbl = typeof o === 'object' ? o[optLabelKey] : o;
       if (optionsFrom === 'employee' && typeof o === 'object') {
         lbl = formatEmployeeLabel(o);
+      } else if (optionsFrom === 'request') {
+        lbl = window.formatRequestLabel ? window.formatRequestLabel(o) : lbl;
+      } else if (optionsFrom === 'my_company' || optionsFrom === 'company') {
+        lbl = window.formatCompanyLabel ? window.formatCompanyLabel(o) : lbl;
+      } else if (optionsFrom === 'policy' || optionsFrom === 'helpdesk_policy') {
+        lbl = window.formatProcessLabel ? window.formatProcessLabel(o) : lbl;
       }
       return { value: String(val), label: String(lbl) };
     });
@@ -9396,6 +9523,12 @@ async function renderFieldHTML(moduleKey, field, record) {
         let ol = o[field.optionLabel] || ov;
         if (sourceKey === 'employee') {
           ol = formatEmployeeLabel(o);
+        } else if (sourceKey === 'request') {
+          ol = window.formatRequestLabel ? window.formatRequestLabel(o) : ol;
+        } else if (sourceKey === 'my_company' || sourceKey === 'company') {
+          ol = window.formatCompanyLabel ? window.formatCompanyLabel(o) : ol;
+        } else if (sourceKey === 'policy' || sourceKey === 'helpdesk_policy') {
+          ol = window.formatProcessLabel ? window.formatProcessLabel(o) : ol;
         }
         if (String(val) === String(ov)) {
           hasCurrentVal = true;
@@ -10987,19 +11120,20 @@ window.isChildTableActionAllowed = function (childKey, actionId, parentKey = cur
     }
     // For my_task: only sr_owner can add
     if (hashModule === 'my_task' && currentRecord) {
-      const userEmail = (authUser.email || '').toLowerCase();
+      const userEmpId = (authUser.employee_id || '').toLowerCase();
+
       const srOwnerArr = Array.isArray(currentRecord.sr_owner)
         ? currentRecord.sr_owner.map(s => s.toLowerCase())
         : (currentRecord.sr_owner ? [currentRecord.sr_owner.toLowerCase()] : []);
-      if (!srOwnerArr.includes(userEmail) && (authUser.role || '').toUpperCase() !== 'SUPER ADMIN') {
+      if (!srOwnerArr.includes(userEmpId) && (authUser.role || '').toUpperCase() !== 'SUPER ADMIN') {
         return false;
       }
     }
     // For my_team: only policy_lead can add
     if (hashModule === 'my_team' && currentRecord) {
-      const userEmail = (authUser.email || '').toLowerCase();
+      const userEmpId = (authUser.employee_id || '').toLowerCase();
       const policyLead = (currentRecord.policy_lead || '').toLowerCase();
-      if (userEmail !== policyLead && (authUser.role || '').toUpperCase() !== 'SUPER ADMIN') {
+      if (userEmpId !== policyLead && (authUser.role || '').toUpperCase() !== 'SUPER ADMIN') {
         return false;
       }
     }
@@ -11009,7 +11143,9 @@ window.isChildTableActionAllowed = function (childKey, actionId, parentKey = cur
   if (isRequestParent && currentRecord && currentView === 'detail') {
     const srStatus = (currentRecord.sr_status || '').toLowerCase();
     const processStatus = (currentRecord.process_status || '').toLowerCase();
-    const userEmail = (authUser.email || '').toLowerCase();
+    
+    const userEmpId = (authUser.employee_id || '').toLowerCase();
+
     const requester = (currentRecord.requester || '').toLowerCase();
     const creator = (currentRecord.sr_creater || '').toLowerCase();
     // sr_owner is now TEXT[] — normalize for comparison
@@ -11019,9 +11155,9 @@ window.isChildTableActionAllowed = function (childKey, actionId, parentKey = cur
     const policyLead = (currentRecord.policy_lead || '').toLowerCase();
 
     // Draft / Rejected: requester or creator can add/duplicate child records
-    const isDraftOwner = (srStatus === 'draft' || srStatus === 'rejected') && (userEmail === requester || userEmail === creator);
-    // Processing: SR Owner or Policy Lead can add/duplicate child records
-    const isProcessHandler = processStatus === 'processing' && (srOwnerArr.includes(userEmail) || userEmail === policyLead);
+    const isDraftOwner = (srStatus === 'draft' || srStatus === 'rejected') && (userEmpId === requester || userEmpId === creator);
+    // Processing / Completed: SR Owner or Policy Lead can add/duplicate child records
+    const isProcessHandler = (processStatus === 'processing' || processStatus === 'completed') && (srOwnerArr.includes(userEmpId) || userEmpId === policyLead);
 
     if (isDraftOwner || isProcessHandler) {
       return isActionAllowedWithContext(childKey, actionId, normalizedParentKey);
@@ -11136,7 +11272,7 @@ window.addEventListener('DOMContentLoaded', async () => {
       ]);
       window.setupCompleted = setupStatus.setupCompleted;
       window.setupTableCounts = setupStatus.tableCounts;
-      window.isHelpdesk = false;
+      window.isHelpdesk = setupStatus.isHelpdesk || false;
       if (window.setupCompleted === false) {
         document.body.classList.add('setup-active');
         const navSetup = document.getElementById('nav-setup');
@@ -11842,12 +11978,6 @@ window.duplicateRecord = async function (moduleKey, pkVal) {
     }
   } else if (moduleKey === 'payment') {
     initialData.payment_status = 'Draft';
-    delete initialData.transaction_id;
-    delete initialData.payment_date;
-    delete initialData.due_date;
-    delete initialData.value;
-    delete initialData.value_in_vnd;
-    delete initialData.exchange_rate;
   }
 
   const resolvedAddKey = ['my_request', 'my_approval', 'my_task', 'my_team'].includes(moduleKey) ? 'request' : moduleKey;
@@ -13854,7 +13984,7 @@ window.handleRequestCompanyChange = async function () {
     const currentVal = typeEl.value;
 
     typeEl.innerHTML = '<option value="">-- Select --</option>' +
-      filteredPolicies.map(p => `<option value="${p.policy_id}">${escapeHTML(p.policy_name)}</option>`).join('');
+      filteredPolicies.map(p => `<option value="${p.policy_id}">${escapeHTML(window.formatProcessLabel(p))}</option>`).join('');
 
     if (currentVal && filteredPolicies.some(p => String(p.policy_id) === String(currentVal))) {
       typeEl.value = currentVal;

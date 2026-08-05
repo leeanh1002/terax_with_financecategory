@@ -265,7 +265,7 @@ router.get('/:viewType', async (req, res) => {
           AND EXISTS (
             SELECT 1
             FROM jsonb_array_elements(r.approval_flow->'steps') AS step
-            WHERE LOWER(step->>'status') = 'pending approval'
+            WHERE LOWER(step->>'status') IN ('pending approval', 'approved', 'rejected')
               AND (LOWER(step->>'approver') = LOWER($1) OR LOWER(step->>'approver') = LOWER($2))
           )
         ORDER BY r.created_date DESC NULLS LAST
