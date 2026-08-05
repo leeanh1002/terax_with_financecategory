@@ -4915,6 +4915,15 @@ window.toggleRowActionMenu = async function (moduleKey, pkVal, btn, event) {
           <span>Delete</span>
         </button>
       `);
+      const isSuperAdmin = authUser && authUser.role && authUser.role.toUpperCase() === 'SUPER ADMIN';
+      if (isSuperAdmin) {
+        allItems.push(`
+          <button class="row-action-dropdown-item is-danger" style="background:#FFF5F5; border-top:1px solid #FFEBEB;" onclick="closeRowActionDropdown(); confirmHardDelete('${moduleKey}', '${pkVal}', '${String(displayName).replace(/'/g, "\\'")}')">
+            <span class="material-symbols-rounded" style="font-size:15px; color:#EF4444;">delete_forever</span>
+            <span style="color:#EF4444; font-weight:600;">Hard Delete</span>
+          </button>
+        `);
+      }
     }
 
     if (allItems.length === 0) {
@@ -6356,13 +6365,11 @@ function buildDetailViewHTML(moduleKey, record) {
       `;
     } else if (activeViewName === 'payment') {
       const cols = [
-        buildStatusColumn('SR Status', record.sr_status || 'Draft'),
-        buildStatusColumn('Payment Status', record.payment_status || 'Pending'),
-        buildStatusColumn('Transfer Status', record.transfer_status || 'Not started yet')
+        buildStatusColumn('Payment Status', record.payment_status || 'Pending')
       ];
       statusGridHTML = `
         <div style="display: flex; justify-content: space-between; align-items: stretch; gap: 8px; width: 100%; border: 1px solid #E5E7EB; border-radius: 8px; padding: 12px 16px; background: #F8FAFC;">
-          ${cols.join('<div style="width: 1px; background: #E5E7EB; margin: 0 8px;"></div>')}
+          ${cols.join('')}
         </div>
       `;
     } else {
@@ -6422,7 +6429,9 @@ function buildDetailViewHTML(moduleKey, record) {
       childrenToPush = childrenToPush.filter(childKey => {
         if (childKey === 'logs') return true;
         if (!canShowDetailChildren) return false;
-        if (elementsVal && activeElements.length > 0) {
+        
+        const isRequest = ['request', 'my_request', 'my_approval', 'my_task', 'my_team'].includes(moduleKey);
+        if (isRequest) {
           if (childKey === 'expense') return activeElements.includes('EXPENSE');
           if (childKey === 'payment') return activeElements.includes('PAYMENT');
           if (childKey === 'service') return activeElements.includes('SERVICE');
@@ -6544,10 +6553,18 @@ function buildDetailViewHTML(moduleKey, record) {
 
         if (shouldShowDelete) {
           deleteBtn = `
-                    <button class="btn btn-custom-action btn-custom-action-danger" onclick="confirmDelete('${moduleKey}', '${pkVal}', '${displayName.replace(/'/g, "\\'")}' )" style="background: #FEF2F2; border: 1px solid #FCA5A5; color: #DC2626; font-size: 12px; font-weight: 600; padding: 6px 12px; border-radius: 6px; cursor: pointer; display: inline-flex; align-items: center; gap: 4px;">
+                    <button class="btn btn-custom-action btn-custom-action-danger" onclick="confirmDelete('${moduleKey}', '${pkVal}', '${String(displayName).replace(/'/g, "\\'")}' )" style="background: #FEF2F2; border: 1px solid #FCA5A5; color: #DC2626; font-size: 12px; font-weight: 600; padding: 6px 12px; border-radius: 6px; cursor: pointer; display: inline-flex; align-items: center; gap: 4px;">
                       <span class="material-symbols-rounded" style="font-size: 16px; color: #DC2626;">delete</span> Delete
                     </button>
                   `;
+          const isSuperAdmin = authUser && authUser.role && authUser.role.toUpperCase() === 'SUPER ADMIN';
+          if (isSuperAdmin) {
+            deleteBtn += `
+                    <button class="btn btn-custom-action btn-custom-action-danger" onclick="confirmHardDelete('${moduleKey}', '${pkVal}', '${String(displayName).replace(/'/g, "\\'")}' )" style="background: #FFF5F5; border: 1px solid #FECACA; color: #EF4444; font-size: 12px; font-weight: 700; padding: 6px 12px; border-radius: 6px; cursor: pointer; display: inline-flex; align-items: center; gap: 4px;">
+                      <span class="material-symbols-rounded" style="font-size: 16px; color: #EF4444;">delete_forever</span> Hard Delete
+                    </button>
+            `;
+          }
         }
 
         return editBtn + deleteBtn;
@@ -10552,6 +10569,66 @@ async function doDelete(moduleKey, pkVal) {
           } else {
             loadChildTable(moduleKey, currentModule, currentRecord[MODULES[currentModule].pk]);
           }
+        }
+      }
+    } else {
+      await refreshTableData(currentModule, true);
+    }
+  } catch (err) {
+    closeModal('confirm-modal');
+    showToast(err.message, 'error');
+  }
+}
+
+function confirmHardDelete(moduleKey, pkVal, name) {
+  document.getElementById('confirm-message').textContent =
+    `WARNING: Are you sure you want to PERMANENTLY delete "${name}"? This will delete it directly from the database and cascade-delete all related child records. This action CANNOT be undone!`;
+  const btn = document.getElementById('confirm-ok-btn');
+  btn.onclick = () => doHardDelete(moduleKey, pkVal);
+  openModal('confirm-modal');
+}
+
+async function doHardDelete(moduleKey, pkVal) {
+  const mod = MODULES[moduleKey];
+  let endpointPath = getRecordEndpoint(moduleKey, pkVal, false) + '?hard=true';
+  if (currentView === 'detail' && moduleKey !== currentModule && currentModule) {
+    endpointPath += `&view=${currentModule}`;
+  }
+  try {
+    await apiDelete(endpointPath);
+    closeModal('confirm-modal');
+    showToast('Record and its child records permanently deleted!', 'success');
+    delete selectCache[moduleKey];
+
+    // Clear DOM cache pane for this module to force reload on next navigation
+    const cachedPane = document.getElementById('pane-' + moduleKey);
+    if (cachedPane) cachedPane.dataset.dirty = 'true';
+    if (moduleKey === 'request') {
+      ['my_request', 'my_approval', 'my_task', 'my_team'].forEach(v => {
+        const p = document.getElementById('pane-' + v);
+        if (p) p.dataset.dirty = 'true';
+      });
+    } else if (['my_request', 'my_approval', 'my_task', 'my_team'].includes(moduleKey)) {
+      const p = document.getElementById('pane-request');
+      if (p) p.dataset.dirty = 'true';
+      ['my_request', 'my_approval', 'my_task', 'my_team'].forEach(v => {
+        if (v !== moduleKey) {
+          const p2 = document.getElementById('pane-' + v);
+          if (p2) p2.dataset.dirty = 'true';
+        }
+      });
+    }
+
+    lastCurrencyCache = { key: null, value: 'VND' };
+    if (['permissions', 'exception_rules', 'action_rules'].includes(moduleKey)) {
+      await applyMenuPermissions();
+    }
+    if (currentView === 'detail') {
+      if (moduleKey === currentModule) {
+        closeTabPane('content');
+      } else {
+        if (currentRecord) {
+          loadChildTable(moduleKey, currentModule, currentRecord[MODULES[currentModule].pk]);
         }
       }
     } else {

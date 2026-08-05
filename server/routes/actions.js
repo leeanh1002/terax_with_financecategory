@@ -212,56 +212,36 @@ const ACTION_LOGIC = {
   },
 
   // --- PAYMENT ACTIONS ---
-  // Outgoing: Hiện khi status = Draft (chưa Submit for payment)
+  // Outgoing: Hiện khi status = Draft, Not due yet, Overdue
   'payment_req_outgoing': {
     label: 'Submit for payment', color: 'var(--accent)',
     icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle;"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/><path d="M12 15h4"/></svg>`,
     when: (r) => (r.payment_type && r.payment_type.toLowerCase() === 'outgoing') &&
-      (r.payment_status && r.payment_status.toLowerCase() === 'draft')
+      (r.payment_status && ['draft', 'not due yet', 'overdue'].includes(r.payment_status.toLowerCase()))
   },
   // Paid: Luôn hiện với mọi status (trừ đã Paid), chỉ cho người quản lý account (finance_control)
   // Visibility được kiểm tra qua action_rules + custom account check bên dưới
   'payment_paid': {
     label: 'Paid', color: 'var(--accent-green)',
     icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle;"><path d="M12 1v22M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/><path d="M16 21l2 2 4-4" stroke="currentColor" stroke-width="3"/></svg>`,
-    when: async (r, u) => {
-      // Không hiện nếu đã Paid
-      if (r.payment_status && r.payment_status.toLowerCase() === 'paid') return false;
-      if (!u) return false;
-
-      // Super Admin luôn thấy
-      if (u.role && u.role.toUpperCase() === 'SUPER ADMIN') return true;
-
-      // Kiểm tra user có trong finance_control hoặc transaction_managed_by của account
-      // thuộc my_company của payment (lọc theo company_entity = my_company)
-      try {
-        const accRes = await pool.query(
-          `SELECT finance_control, transaction_managed_by FROM account WHERE company_entity = $1`,
-          [r.my_company]
-        );
-        const uEmailNormalized = (u.employee_id || "").toLowerCase();
-        for (const row of accRes.rows) {
-          // Kiểm tra finance_control (comma-separated list of emails)
-          if (row.finance_control) {
-            const controls = row.finance_control.split(',').map(s => normalizeEmail(s.trim()));
-            if (controls.includes(uEmailNormalized)) return true;
-          }
-          // Kiểm tra transaction_managed_by (comma-separated)
-          if (row.transaction_managed_by) {
-            const managers = row.transaction_managed_by.split(',').map(s => normalizeEmail(s.trim()));
-            if (managers.includes(uEmailNormalized)) return true;
-          }
-        }
-      } catch (err) {
-        console.error('Error checking account access for payment_paid:', err);
-      }
-      return false;
-    }
+    when: (r) => !r.payment_status || r.payment_status.toLowerCase() !== 'paid'
   },
   'payment_ready': {
     label: 'Ready for Payment', color: 'var(--accent)',
     icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle;"><path d="M20 12V8H6a2 2 0 0 1-2-2c0-1.1.9-2 2-2h12v4"/><path d="M4 6v12a2 2 0 0 0 2 2h14v-4"/><path d="M18 12a2 2 0 0 0-2 2c0 1.1.9 2 2 2h4v-4h-4z"/><circle cx="12" cy="12" r="1"/></svg>`,
     when: (r) => false // Chạy ngầm tự động, ẩn trên giao diện
+  },
+  'payment_update_transaction': {
+    label: 'Update Transaction', color: 'var(--accent)',
+    icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle;"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>`,
+    when: (r) => (r.payment_status && r.payment_status.toLowerCase() === 'paid') &&
+      (!r.transaction_id || String(r.transaction_id).trim() === '')
+  },
+  'payment_change_mtr': {
+    label: 'Change MTR', color: 'var(--accent)',
+    icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle;"><path d="M17 1l4 4-4 4"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><path d="M7 23l-4-4 4-4"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>`,
+    when: (r) => (r.payment_status && r.payment_status.toLowerCase() === 'paid') &&
+      (r.transaction_id && String(r.transaction_id).trim() !== '')
   }
 };
 
@@ -479,33 +459,43 @@ router.get('/:tableName/:recordId', async (req, res) => {
         }
       }
 
-      // --- CUSTOM ACCOUNT FINANCE_CONTROL CHECK FOR PAYMENT PAID ---
-      // payment_paid hiện với mọi status (trừ Paid), chỉ cho người quản lý account
-      if (!hasAccess && tableName === 'payment' && actionId === 'payment_paid') {
-        try {
-          const accRes = await pool.query(
-            `SELECT finance_control, transaction_managed_by FROM account WHERE company_entity = $1`,
-            [record.my_company]
-          );
-          const uEmailNormalized = (user.employee_id || "").toLowerCase();
-          for (const row of accRes.rows) {
-            if (row.finance_control) {
-              const controls = row.finance_control.split(',').map(s => normalizeEmail(s.trim()));
-              if (controls.includes(uEmailNormalized)) {
-                hasAccess = true;
-                break;
+      // --- CUSTOM ACCOUNT FINANCE_CONTROL CHECK FOR MTR ACTIONS (AND CONDITION) ---
+      // payment_paid, payment_update_transaction, và payment_change_mtr chỉ hiện khi 
+      // thỏa mãn đồng thời phân quyền của vai trò (hasAccess = true) VÀ 
+      // người dùng thuộc danh sách quản lý tài chính (finance_control hoặc transaction_managed_by) của công ty
+      const mtrRequiredActions = ['payment_paid', 'payment_update_transaction', 'payment_change_mtr'];
+      if (hasAccess && tableName === 'payment' && mtrRequiredActions.includes(actionId)) {
+        const isSuperAdmin = user.role && user.role.toUpperCase() === 'SUPER ADMIN';
+        if (!isSuperAdmin) {
+          let hasFinanceAccess = false;
+          try {
+            const accRes = await pool.query(
+              `SELECT finance_control, transaction_managed_by FROM account WHERE company_entity = $1`,
+              [record.my_company]
+            );
+            const uEmailNormalized = (user.employee_id || "").toLowerCase();
+            for (const row of accRes.rows) {
+              if (row.finance_control) {
+                const controls = row.finance_control.split(',').map(s => normalizeEmail(s.trim()));
+                if (controls.includes(uEmailNormalized)) {
+                  hasFinanceAccess = true;
+                  break;
+                }
+              }
+              if (row.transaction_managed_by) {
+                const managers = row.transaction_managed_by.split(',').map(s => normalizeEmail(s.trim()));
+                if (managers.includes(uEmailNormalized)) {
+                  hasFinanceAccess = true;
+                  break;
+                }
               }
             }
-            if (row.transaction_managed_by) {
-              const managers = row.transaction_managed_by.split(',').map(s => normalizeEmail(s.trim()));
-              if (managers.includes(uEmailNormalized)) {
-                hasAccess = true;
-                break;
-              }
-            }
+          } catch (err) {
+            console.error('Error checking account finance access for MTR actions:', err);
           }
-        } catch (err) {
-          console.error('Error checking account finance_control access for payment_paid:', err);
+          if (!hasFinanceAccess) {
+            hasAccess = false;
+          }
         }
       }
 
@@ -1101,7 +1091,7 @@ router.post('/execute', async (req, res) => {
     } else if (action_id === 'payment_req_outgoing') {
       // Outgoing: Submit for payment → tạo request mới, update status = 'Submitted for payment'
       const newPaymentStatus = 'Submitted for payment';
-      const newRequestType = 'RPM'; // Payment Request type ID (RPM)
+      const newRequestType = '5'; // Payment Request type ID (5)
 
       const vnDate = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Ho_Chi_Minh' }));
       const dd = String(vnDate.getDate()).padStart(2, '0');
@@ -1148,11 +1138,37 @@ router.post('/execute', async (req, res) => {
         if (cRes.rows.length > 0) partyName = cRes.rows[0].company_fullname || cRes.rows[0].company_shortname;
       }
       if (!partyName && record.counter_party) {
-        const cRes = await client.query(`SELECT company_fullname, company_shortname FROM company WHERE company_id = $1`, [record.counter_party]);
-        if (cRes.rows.length > 0) {
-          partyName = cRes.rows[0].company_fullname || cRes.rows[0].company_shortname;
+        let cpType = 'company';
+        let cpId = record.counter_party;
+        if (typeof record.counter_party === 'object' && record.counter_party !== null) {
+          cpType = record.counter_party.type || 'company';
+          cpId = record.counter_party.id;
         } else {
-          partyName = record.counter_party;
+          try {
+            const parsed = JSON.parse(record.counter_party);
+            if (parsed && parsed.id) {
+              cpType = parsed.type || 'company';
+              cpId = parsed.id;
+            }
+          } catch (e) {
+            // Keep as is
+          }
+        }
+
+        if (cpType === 'employee') {
+          const eRes = await client.query(`SELECT full_name FROM employee WHERE employee_id = $1 OR email = $1`, [cpId]);
+          if (eRes.rows.length > 0) {
+            partyName = eRes.rows[0].full_name;
+          } else {
+            partyName = cpId;
+          }
+        } else {
+          const cRes = await client.query(`SELECT company_fullname, company_shortname FROM company WHERE company_id = $1`, [cpId]);
+          if (cRes.rows.length > 0) {
+            partyName = cRes.rows[0].company_fullname || cRes.rows[0].company_shortname;
+          } else {
+            partyName = cpId;
+          }
         }
       }
 
