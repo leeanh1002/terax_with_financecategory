@@ -41,7 +41,7 @@ const MODULES = {
     displayName: (r) => {
       const short = r.company_shortname || '';
       const full = r.company_fullname || '';
-      return [short, full].filter(Boolean).join(' - ') || r.my_company_id;
+      return [short, full].filter(Boolean).join(' | ') || r.my_company_id;
     },
     groupBy: ['country', 'city', 'state', 'province'],
     detailFields: [
@@ -286,7 +286,7 @@ const MODULES = {
     displayName: (r) => {
       const short = r.company_shortname || '';
       const full = r.company_fullname || '';
-      return [short, full].filter(Boolean).join(' - ') || r.company_id;
+      return [short, full].filter(Boolean).join(' | ') || r.company_id;
     },
     groupBy: ['type', 'country', 'city'],
     children: ['contact']
@@ -378,7 +378,7 @@ const MODULES = {
       if (name.toUpperCase().startsWith('OPPORTUNITY')) {
         name = 'Opportunity';
       }
-      return [id, name].filter(Boolean).join(' - ');
+      return [id, name].filter(Boolean).join(' | ');
     },
     groupBy: ['company_id', 'department_id', 'policy_type'],
     children: ['request']
@@ -508,7 +508,7 @@ const MODULES = {
       const reqId = (window.getFormattedRequestCode ? window.getFormattedRequestCode(r) : r.request_id) || '';
       const desc = r.description || '';
       const procStatus = r.process_status || '';
-      return [pName, desc, procStatus, reqId].filter(x => x !== null && x !== undefined && x !== '').join(' - ');
+      return [pName, desc, procStatus, reqId].filter(x => x !== null && x !== undefined && x !== '').join(' | ');
     },
   },
 
