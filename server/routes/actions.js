@@ -262,6 +262,18 @@ const ACTION_LOGIC = {
     label: 'Ready for Payment', color: 'var(--accent)',
     icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle;"><path d="M20 12V8H6a2 2 0 0 1-2-2c0-1.1.9-2 2-2h12v4"/><path d="M4 6v12a2 2 0 0 0 2 2h14v-4"/><path d="M18 12a2 2 0 0 0-2 2c0 1.1.9 2 2 2h4v-4h-4z"/><circle cx="12" cy="12" r="1"/></svg>`,
     when: (r) => false // Chạy ngầm tự động, ẩn trên giao diện
+  },
+  'payment_update_transaction': {
+    label: 'Update Transaction', color: 'var(--accent)',
+    icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle;"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>`,
+    when: (r) => (r.payment_status && r.payment_status.toLowerCase() === 'paid') &&
+      (!r.transaction_id || String(r.transaction_id).trim() === '')
+  },
+  'payment_change_mtr': {
+    label: 'Change MTR', color: 'var(--accent)',
+    icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle;"><path d="M17 1l4 4-4 4"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><path d="M7 23l-4-4 4-4"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>`,
+    when: (r) => (r.payment_status && r.payment_status.toLowerCase() === 'paid') &&
+      (r.transaction_id && String(r.transaction_id).trim() !== '')
   }
 };
 

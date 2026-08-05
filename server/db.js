@@ -684,14 +684,23 @@ pool.query(`
     ('payment_req_incoming_status', 'payment', '[request.sr_owner],[request.policy_lead],[request.requester],[request.sr_creater]', 'Request payment status', 'Yêu cầu kiểm tra trạng thái thanh toán. Điều kiện hiển thị: Payment Type = ''Incoming'' VÀ Payment Status thuộc (''Draft'', ''Not due yet'', ''Pending payment'', ''Collection working'').'),
     ('payment_paid', 'payment', '[request.sr_owner],[request.policy_lead]', 'Paid', 'Đánh dấu đã thanh toán. Điều kiện hiển thị: Payment Status khác ''Paid''.'),
     ('payment_ready', 'payment', '[request.sr_owner],[request.policy_lead],[request.requester],[request.sr_creater]', 'Ready for Payment', 'Sẵn sàng thanh toán (Luôn hiển thị).'),
-    ('payment_update_transaction', 'payment', '[request.sr_owner],[request.policy_lead],[request.requester],[request.sr_creater]', 'Update Transaction', 'Cập nhật thông tin giao dịch. Điều kiện hiển thị: Payment Status = ''Paid''.'),
+    ('payment_update_transaction', 'payment', '[request.sr_owner],[request.policy_lead],[request.requester],[request.sr_creater]', 'Update Transaction', 'Cập nhật thông tin giao dịch. Điều kiện hiển thị: Payment Status = ''Paid'' VÀ chưa có Transaction ID.'),
+    ('payment_change_mtr', 'payment', '[request.sr_owner],[request.policy_lead]', 'Change MTR', 'Thay đổi MTR transaction cho payment đã thanh toán. Điều kiện hiển thị: Payment Status = ''Paid'' VÀ đã có Transaction ID.'),
     ('ACT-REQUEST-016', 'my_request,my_task,my_team,my_approval,request', '[sr_creater],[requester],[sr_owner],[policy_lead]', 'View Main Request', 'Chuyển hướng xem chi tiết yêu cầu gốc. Điều kiện hiển thị: Request ID có chứa ký tự ''-'' VÀ có ít nhất 1 liên kết payment hoặc invoice.')
   ON CONFLICT (action_id) DO NOTHING;
 
-  -- Ensure existing payment_req_outgoing rule gets the updated description
+  -- Ensure existing payment rules get updated descriptions
   UPDATE action_rules 
   SET description = 'Yêu cầu thanh toán cho khoản chi đi. Điều kiện hiển thị: Payment Type = ''Outgoing'' VÀ Payment Status thuộc (''Draft'', ''Not due yet'', ''Overdue'').' 
   WHERE action_id = 'payment_req_outgoing';
+
+  UPDATE action_rules 
+  SET description = 'Cập nhật thông tin giao dịch. Điều kiện hiển thị: Payment Status = ''Paid'' VÀ chưa có Transaction ID.' 
+  WHERE action_id = 'payment_update_transaction';
+
+  UPDATE action_rules 
+  SET description = 'Thay đổi MTR transaction cho payment đã thanh toán. Điều kiện hiển thị: Payment Status = ''Paid'' VÀ đã có Transaction ID.' 
+  WHERE action_id = 'payment_change_mtr';
 
   -- Migrate old generic add/edit/delete action_ids to add_viewname/edit_viewname/delete_viewname format
   -- Only rename rows where action_id is exactly 'add', 'edit', 'delete' (no underscore suffix yet)
