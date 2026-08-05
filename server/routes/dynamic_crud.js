@@ -11,6 +11,7 @@ const { checkPermission, clearPermissionCache } = require('../helpers/permission
 const { broadcastSSE } = require('../helpers/sseHelper');
 const { triggerNotifications } = require('../helpers/notificationHelper');
 const { validateTableData } = require('../helpers/validation');
+const { generateSequentialId, tableConfigs } = require('../helpers/idGenerator');
 
 const UPLOADS_DIR = path.join(__dirname, '../../public/uploads');
 if (!fs.existsSync(UPLOADS_DIR)) {
@@ -371,6 +372,27 @@ router.post('/:tableName/bulk', async (req, res) => {
 
     await client.query('BEGIN');
 
+    let bulkIdCounter = null;
+    let tableConfig = tableConfigs[tableName];
+    if (tableConfig) {
+      await client.query(`LOCK TABLE "${tableName}" IN SHARE ROW EXCLUSIVE MODE`);
+      const result = await client.query(`SELECT "${pk}" FROM "${tableName}"`);
+      let maxSeq = 0;
+      result.rows.forEach(row => {
+        const val = row[pk];
+        if (val) {
+          const match = String(val).match(tableConfig.regex);
+          if (match) {
+            const num = parseInt(match[1], 10);
+            if (!isNaN(num) && num > maxSeq) {
+              maxSeq = num;
+            }
+          }
+        }
+      });
+      bulkIdCounter = maxSeq;
+    }
+
     for (const record of records) {
       let data = { ...record };
       let finalData = {};
@@ -390,7 +412,15 @@ router.post('/:tableName/bulk', async (req, res) => {
       }
 
       // 2. PK Generation
-      if (!finalData[pk]) finalData[pk] = uuidv4();
+      if (!finalData[pk]) {
+        if (bulkIdCounter !== null) {
+          bulkIdCounter++;
+          const seqStr = tableConfig.padding ? String(bulkIdCounter).padStart(tableConfig.padding, '0') : String(bulkIdCounter);
+          finalData[pk] = `${tableConfig.prefix}${seqStr}`;
+        } else {
+          finalData[pk] = uuidv4();
+        }
+      }
 
       // 3. Audit Fields
       // We only set created_by/updated_by if necessary, DB trigger handles dates and logs.
@@ -1498,45 +1528,8 @@ router.post('/:tableName', async (req, res) => {
             }
           });
           data[pk] = `${prefix}${maxSeq + 1}`;
-        } else if (tableName === 'department') {
-          await client.query('LOCK TABLE department IN SHARE ROW EXCLUSIVE MODE');
-          const seqResult = await client.query(`SELECT department_id FROM department`);
-          let maxSeq = 0;
-          seqResult.rows.forEach(row => {
-            if (row.department_id) {
-              const num = parseInt(row.department_id.replace(/\D/g, ''), 10);
-              if (!isNaN(num) && num > maxSeq) {
-                maxSeq = num;
-              }
-            }
-          });
-          data[pk] = `DEP-${maxSeq + 1}`;
-        } else if (tableName === 'service') {
-          await client.query('LOCK TABLE service IN SHARE ROW EXCLUSIVE MODE');
-          const seqResult = await client.query(`SELECT service_id FROM service`);
-          let maxSeq = 0;
-          seqResult.rows.forEach(row => {
-            if (row.service_id) {
-              const num = parseInt(row.service_id.replace(/\D/g, ''), 10);
-              if (!isNaN(num) && num > maxSeq) {
-                maxSeq = num;
-              }
-            }
-          });
-          data[pk] = `SRV-${maxSeq + 1}`;
-        } else if (tableName === 'asset') {
-          await client.query('LOCK TABLE asset IN SHARE ROW EXCLUSIVE MODE');
-          const seqResult = await client.query(`SELECT office_asset_id FROM asset`);
-          let maxSeq = 0;
-          seqResult.rows.forEach(row => {
-            if (row.office_asset_id) {
-              const num = parseInt(row.office_asset_id.replace(/\D/g, ''), 10);
-              if (!isNaN(num) && num > maxSeq) {
-                maxSeq = num;
-              }
-            }
-          });
-          data[pk] = `AST-${maxSeq + 1}`;
+        } else if (tableConfigs[tableName]) {
+          data[pk] = await generateSequentialId(tableName, client);
         } else {
           data[pk] = uuidv4();
         }
