@@ -224,39 +224,7 @@ const ACTION_LOGIC = {
   'payment_paid': {
     label: 'Paid', color: 'var(--accent-green)',
     icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle;"><path d="M12 1v22M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/><path d="M16 21l2 2 4-4" stroke="currentColor" stroke-width="3"/></svg>`,
-    when: async (r, u) => {
-      // Không hiện nếu đã Paid
-      if (r.payment_status && r.payment_status.toLowerCase() === 'paid') return false;
-      if (!u) return false;
-
-      // Super Admin luôn thấy
-      if (u.role && u.role.toUpperCase() === 'SUPER ADMIN') return true;
-
-      // Kiểm tra user có trong finance_control hoặc transaction_managed_by của account
-      // thuộc my_company của payment (lọc theo company_entity = my_company)
-      try {
-        const accRes = await pool.query(
-          `SELECT finance_control, transaction_managed_by FROM account WHERE company_entity = $1`,
-          [r.my_company]
-        );
-        const uEmailNormalized = (u.employee_id || "").toLowerCase();
-        for (const row of accRes.rows) {
-          // Kiểm tra finance_control (comma-separated list of emails)
-          if (row.finance_control) {
-            const controls = row.finance_control.split(',').map(s => normalizeEmail(s.trim()));
-            if (controls.includes(uEmailNormalized)) return true;
-          }
-          // Kiểm tra transaction_managed_by (comma-separated)
-          if (row.transaction_managed_by) {
-            const managers = row.transaction_managed_by.split(',').map(s => normalizeEmail(s.trim()));
-            if (managers.includes(uEmailNormalized)) return true;
-          }
-        }
-      } catch (err) {
-        console.error('Error checking account access for payment_paid:', err);
-      }
-      return false;
-    }
+    when: (r) => !r.payment_status || r.payment_status.toLowerCase() !== 'paid'
   },
   'payment_ready': {
     label: 'Ready for Payment', color: 'var(--accent)',
