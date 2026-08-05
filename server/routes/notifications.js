@@ -43,15 +43,37 @@ async function sendPushNotification(userEmail, title, body, url = '/') {
 
 
 // GET /api/notifications
-// Fetch notifications for the current user
+// Fetch notifications for the current user (with pagination)
 router.get('/', async (req, res) => {
     const userEmail = req.user.employee_id;
+    const page = parseInt(req.query.page, 10) || 1;
+    const limit = parseInt(req.query.limit, 10) || 10;
+    const offset = (page - 1) * limit;
+
     try {
-        const result = await pool.query(
-            `SELECT * FROM "notification" WHERE user_employee_id = $1 ORDER BY is_read ASC, created_date DESC LIMIT 50`,
+        // Fetch total count of notifications
+        const countRes = await pool.query(
+            `SELECT COUNT(*) FROM "notification" WHERE user_employee_id = $1`,
             [userEmail]
         );
-        res.json(result.rows);
+        const total = parseInt(countRes.rows[0].count, 10);
+
+        // Fetch paginated results
+        const result = await pool.query(
+            `SELECT * FROM "notification" 
+             WHERE user_employee_id = $1 
+             ORDER BY is_read ASC, created_date DESC 
+             LIMIT $2 OFFSET $3`,
+            [userEmail, limit, offset]
+        );
+
+        res.json({
+            data: result.rows,
+            total,
+            page,
+            limit,
+            totalPages: Math.ceil(total / limit)
+        });
     } catch (err) {
         console.error('[Notification] Error fetching notifications', err);
         res.status(500).json({ error: err.message });
