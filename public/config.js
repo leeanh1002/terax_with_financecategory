@@ -895,8 +895,8 @@ const MODULES = {
       { key: 'currency', label: 'CURRENCY', type: 'select', options: ['VND', 'USD', 'EUR', 'MMK', 'SGD', 'THB'] },
       { key: 'exchange_rate', label: 'EXCHANGE RATE', type: 'text' },
       { section: 'management & control' },
-      { key: 'transaction_managed_by', label: 'TRANSACTION MANAGED BY', type: 'multi-select', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name', full: true },
-      { key: 'finance_control', label: 'FINANCE CONTROL', type: 'select', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name' },
+      { key: 'transaction_managed_by', label: 'TRANSACTION MANAGED BY', type: 'multiselect', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name', full: true },
+      { key: 'finance_control', label: 'FINANCE CONTROL', type: 'multiselect', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name', full: true },
       { section: 'additional information' },
       { key: 'account_infor', label: 'ACCOUNT INFOR', type: 'textarea', full: true }
     ],
