@@ -1541,6 +1541,64 @@ function formatEmployeeLabel(emp) {
   return subInfo ? `${emp.full_name} (${subInfo})` : emp.full_name;
 }
 
+window.formatRequestLabel = function (r) {
+  if (!r) return '';
+  let pName = r.request_type || '';
+  try {
+    if (typeof selectCache !== 'undefined' && selectCache['policy']) {
+      const p = selectCache['policy'].find(x => x.policy_id === r.request_type);
+      if (p) pName = p.policy_name || r.request_type;
+    }
+  } catch (e) {}
+  const reqId = (window.getFormattedRequestCode ? window.getFormattedRequestCode(r) : r.request_id) || '';
+  const desc = r.description || '';
+  const procStatus = r.process_status || '';
+  return [pName, desc, procStatus, reqId].filter(x => x !== null && x !== undefined && x !== '').join(' - ');
+};
+
+window.formatCompanyLabel = function (r) {
+  if (!r) return '';
+  const shortName = r.company_shortname || '';
+  const fullName = r.company_fullname || '';
+  return [shortName, fullName].filter(Boolean).join(' - ');
+};
+
+window.formatProcessLabel = function (r) {
+  if (!r) return '';
+  const id = r.policy_id || r.ticket_type_id || '';
+  let name = r.policy_name || r.ticket_name || '';
+  if (name.toUpperCase().startsWith('OPPORTUNITY')) {
+    name = 'Opportunity';
+  }
+  return [id, name].filter(Boolean).join(' - ');
+};
+
+window.resolveSelectDisplayVal = function(optionsFrom, val) {
+  if (!val) return '';
+  if (optionsFrom && selectCache[optionsFrom]) {
+    const pk = MODULES[optionsFrom] ? MODULES[optionsFrom].pk : 'id';
+    const match = selectCache[optionsFrom].find(x => String(x[pk]) === String(val));
+    if (match) {
+      if (optionsFrom === 'request') {
+        return window.formatRequestLabel(match);
+      }
+      if (optionsFrom === 'my_company' || optionsFrom === 'company') {
+        return window.formatCompanyLabel(match);
+      }
+      if (optionsFrom === 'policy' || optionsFrom === 'helpdesk_policy') {
+        return window.formatProcessLabel(match);
+      }
+      if (optionsFrom === 'employee') {
+        return typeof formatEmployeeLabel === 'function' ? formatEmployeeLabel(match) : val;
+      }
+      if (MODULES[optionsFrom].displayName) {
+        return MODULES[optionsFrom].displayName(match);
+      }
+    }
+  }
+  return val;
+};
+
 function resolveLookupValue(moduleKey, fieldKey, val) {
   if (val === null || val === undefined || val === '') return val;
 
@@ -1553,6 +1611,67 @@ function resolveLookupValue(moduleKey, fieldKey, val) {
     if (empMatch) {
       if (['policy_lead', 'sr_owner', 'tier1_approval', 'tier2_approval', 'tier3_approval', 'requester', 'sr_creater', 'created_by', 'updated_by', 'comment_by', 'employee', 'sr_coordinator', 'transaction_managed_by', 'finance_control', 'current_owner', 'direct_manager', 'manager_email', 'tag', 'exceptions'].includes(fieldKey)) {
         return empMatch.full_name;
+      }
+    }
+  }
+
+  const topMod = MODULES[moduleKey];
+  const topFieldDef = topMod ? ((topMod.fields && topMod.fields.find(f => f.key === fieldKey)) || (topMod.columns && topMod.columns.find(c => c.key === fieldKey))) : null;
+  const topOptionsFrom = topFieldDef ? topFieldDef.optionsFrom : null;
+
+  // --- OVERRIDE FOR REQUEST ---
+  const isRequestField = ['request', 'request_id', 'payment_request', 'expense_request', 'invoice_request', 'mtr_request', 'service_request', 'asset_request'].includes(fieldKey) || (topOptionsFrom === 'request');
+  if (isRequestField) {
+    if (selectCache['request']) {
+      const match = selectCache['request'].find(x => 
+        x.request_id && String(x.request_id).trim().toLowerCase() === String(val).trim().toLowerCase()
+      );
+      if (match) {
+        return window.formatRequestLabel(match);
+      }
+    }
+  }
+
+  // --- OVERRIDE FOR COMPANY/SUPPLIER ---
+  const isCompanyField = ['company_id', 'my_company', 'company_entity', 'company_shortname', 'vendor', 'customer', 'partner', 'company'].includes(fieldKey) || (topOptionsFrom === 'my_company' || topOptionsFrom === 'company');
+  if (isCompanyField) {
+    if (selectCache['my_company']) {
+      const match = selectCache['my_company'].find(x => 
+        (x.my_company_id && String(x.my_company_id).trim().toLowerCase() === String(val).trim().toLowerCase()) ||
+        (x.company_shortname && String(x.company_shortname).trim().toLowerCase() === String(val).trim().toLowerCase())
+      );
+      if (match) {
+        return window.formatCompanyLabel(match);
+      }
+    }
+    if (selectCache['company']) {
+      const match = selectCache['company'].find(x => 
+        (x.company_id && String(x.company_id).trim().toLowerCase() === String(val).trim().toLowerCase()) ||
+        (x.company_shortname && String(x.company_shortname).trim().toLowerCase() === String(val).trim().toLowerCase())
+      );
+      if (match) {
+        return window.formatCompanyLabel(match);
+      }
+    }
+  }
+
+  // --- OVERRIDE FOR PROCESS (POLICY) ---
+  const isProcessField = ['request_type', 'policy_id'].includes(fieldKey) || (topOptionsFrom === 'policy' || topOptionsFrom === 'helpdesk_policy');
+  if (isProcessField) {
+    if (selectCache['policy']) {
+      const match = selectCache['policy'].find(x => 
+        x.policy_id && String(x.policy_id).trim().toLowerCase() === String(val).trim().toLowerCase()
+      );
+      if (match) {
+        return window.formatProcessLabel(match);
+      }
+    }
+    if (selectCache['helpdesk_policy']) {
+      const match = selectCache['helpdesk_policy'].find(x => 
+        x.policy_id && String(x.policy_id).trim().toLowerCase() === String(val).trim().toLowerCase()
+      );
+      if (match) {
+        return window.formatProcessLabel(match);
       }
     }
   }
@@ -1637,12 +1756,12 @@ function resolveLookupValue(moduleKey, fieldKey, val) {
           const compMatch = selectCache['company']
             ? selectCache['company'].find(x => String(x.company_id) === String(parsed.id))
             : null;
-          if (compMatch) return compMatch.company_shortname || compMatch.company_fullname || String(parsed.id);
+          if (compMatch) return window.formatCompanyLabel ? window.formatCompanyLabel(compMatch) : (compMatch.company_shortname || compMatch.company_fullname || String(parsed.id));
           // Fallback: try my_company cache
           const myCompMatch = selectCache['my_company']
             ? selectCache['my_company'].find(x => String(x.my_company_id) === String(parsed.id) || String(x.company_id) === String(parsed.id))
             : null;
-          if (myCompMatch) return myCompMatch.company_shortname || myCompMatch.company_fullname || String(parsed.id);
+          if (myCompMatch) return window.formatCompanyLabel ? window.formatCompanyLabel(myCompMatch) : (myCompMatch.company_shortname || myCompMatch.company_fullname || String(parsed.id));
           return String(parsed.id);
         } else if (parsed.type === 'employee') {
           const empMatch = selectCache['employee']
@@ -6176,7 +6295,7 @@ function buildDetailViewHTML(moduleKey, record) {
     const parentKeyNormalized = ['request', 'my_request', 'my_approval', 'my_task', 'my_team'].includes(activeViewName) ? 'request' : activeViewName;
 
     if (parentKeyNormalized === 'request') {
-      headerTitle = record.description || window.getFormattedRequestCode(record) || 'Request';
+      headerTitle = window.formatRequestLabel ? window.formatRequestLabel(record) : (record.description || window.getFormattedRequestCode(record) || 'Request');
     } else if (parentKeyNormalized === 'payment') {
       const type = record.payment_type || 'Payment';
       const desc = record.payment_description || '';
@@ -9175,7 +9294,7 @@ async function renderFieldHTML(moduleKey, field, record) {
         compSel.innerHTML = `<option value="">— Select Customer/Supplier —</option>` +
           compOpts.map(c => {
             const sel = currentType === 'company' && String(currentId) === String(c.company_id) ? 'selected' : '';
-            return `<option value="${c.company_id}" ${sel}>${escapeHTML(c.company_shortname || c.company_fullname || '')}</option>`;
+            return `<option value="${c.company_id}" ${sel}>${escapeHTML(window.formatCompanyLabel(c))}</option>`;
           }).join('');
 
         empSel.innerHTML = `<option value="">— Select Employee —</option>` +
@@ -9213,6 +9332,12 @@ async function renderFieldHTML(moduleKey, field, record) {
       let lbl = typeof o === 'object' ? o[optLabelKey] : o;
       if (optionsFrom === 'employee' && typeof o === 'object') {
         lbl = formatEmployeeLabel(o);
+      } else if (optionsFrom === 'request') {
+        lbl = window.formatRequestLabel ? window.formatRequestLabel(o) : lbl;
+      } else if (optionsFrom === 'my_company' || optionsFrom === 'company') {
+        lbl = window.formatCompanyLabel ? window.formatCompanyLabel(o) : lbl;
+      } else if (optionsFrom === 'policy' || optionsFrom === 'helpdesk_policy') {
+        lbl = window.formatProcessLabel ? window.formatProcessLabel(o) : lbl;
       }
       return { value: String(val), label: String(lbl) };
     });
@@ -9398,6 +9523,12 @@ async function renderFieldHTML(moduleKey, field, record) {
         let ol = o[field.optionLabel] || ov;
         if (sourceKey === 'employee') {
           ol = formatEmployeeLabel(o);
+        } else if (sourceKey === 'request') {
+          ol = window.formatRequestLabel ? window.formatRequestLabel(o) : ol;
+        } else if (sourceKey === 'my_company' || sourceKey === 'company') {
+          ol = window.formatCompanyLabel ? window.formatCompanyLabel(o) : ol;
+        } else if (sourceKey === 'policy' || sourceKey === 'helpdesk_policy') {
+          ol = window.formatProcessLabel ? window.formatProcessLabel(o) : ol;
         }
         if (String(val) === String(ov)) {
           hasCurrentVal = true;
@@ -13853,7 +13984,7 @@ window.handleRequestCompanyChange = async function () {
     const currentVal = typeEl.value;
 
     typeEl.innerHTML = '<option value="">-- Select --</option>' +
-      filteredPolicies.map(p => `<option value="${p.policy_id}">${escapeHTML(p.policy_name)}</option>`).join('');
+      filteredPolicies.map(p => `<option value="${p.policy_id}">${escapeHTML(window.formatProcessLabel(p))}</option>`).join('');
 
     if (currentVal && filteredPolicies.some(p => String(p.policy_id) === String(currentVal))) {
       typeEl.value = currentVal;
