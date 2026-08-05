@@ -1138,11 +1138,37 @@ router.post('/execute', async (req, res) => {
         if (cRes.rows.length > 0) partyName = cRes.rows[0].company_fullname || cRes.rows[0].company_shortname;
       }
       if (!partyName && record.counter_party) {
-        const cRes = await client.query(`SELECT company_fullname, company_shortname FROM company WHERE company_id = $1`, [record.counter_party]);
-        if (cRes.rows.length > 0) {
-          partyName = cRes.rows[0].company_fullname || cRes.rows[0].company_shortname;
+        let cpType = 'company';
+        let cpId = record.counter_party;
+        if (typeof record.counter_party === 'object' && record.counter_party !== null) {
+          cpType = record.counter_party.type || 'company';
+          cpId = record.counter_party.id;
         } else {
-          partyName = record.counter_party;
+          try {
+            const parsed = JSON.parse(record.counter_party);
+            if (parsed && parsed.id) {
+              cpType = parsed.type || 'company';
+              cpId = parsed.id;
+            }
+          } catch (e) {
+            // Keep as is
+          }
+        }
+
+        if (cpType === 'employee') {
+          const eRes = await client.query(`SELECT full_name FROM employee WHERE employee_id = $1 OR email = $1`, [cpId]);
+          if (eRes.rows.length > 0) {
+            partyName = eRes.rows[0].full_name;
+          } else {
+            partyName = cpId;
+          }
+        } else {
+          const cRes = await client.query(`SELECT company_fullname, company_shortname FROM company WHERE company_id = $1`, [cpId]);
+          if (cRes.rows.length > 0) {
+            partyName = cRes.rows[0].company_fullname || cRes.rows[0].company_shortname;
+          } else {
+            partyName = cpId;
+          }
         }
       }
 

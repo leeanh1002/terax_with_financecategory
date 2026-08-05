@@ -6429,7 +6429,9 @@ function buildDetailViewHTML(moduleKey, record) {
       childrenToPush = childrenToPush.filter(childKey => {
         if (childKey === 'logs') return true;
         if (!canShowDetailChildren) return false;
-        if (elementsVal && activeElements.length > 0) {
+        
+        const isRequest = ['request', 'my_request', 'my_approval', 'my_task', 'my_team'].includes(moduleKey);
+        if (isRequest) {
           if (childKey === 'expense') return activeElements.includes('EXPENSE');
           if (childKey === 'payment') return activeElements.includes('PAYMENT');
           if (childKey === 'service') return activeElements.includes('SERVICE');
