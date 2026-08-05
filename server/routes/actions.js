@@ -459,33 +459,43 @@ router.get('/:tableName/:recordId', async (req, res) => {
         }
       }
 
-      // --- CUSTOM ACCOUNT FINANCE_CONTROL CHECK FOR PAYMENT PAID ---
-      // payment_paid hiện với mọi status (trừ Paid), chỉ cho người quản lý account
-      if (!hasAccess && tableName === 'payment' && actionId === 'payment_paid') {
-        try {
-          const accRes = await pool.query(
-            `SELECT finance_control, transaction_managed_by FROM account WHERE company_entity = $1`,
-            [record.my_company]
-          );
-          const uEmailNormalized = (user.employee_id || "").toLowerCase();
-          for (const row of accRes.rows) {
-            if (row.finance_control) {
-              const controls = row.finance_control.split(',').map(s => normalizeEmail(s.trim()));
-              if (controls.includes(uEmailNormalized)) {
-                hasAccess = true;
-                break;
+      // --- CUSTOM ACCOUNT FINANCE_CONTROL CHECK FOR MTR ACTIONS (AND CONDITION) ---
+      // payment_paid, payment_update_transaction, và payment_change_mtr chỉ hiện khi 
+      // thỏa mãn đồng thời phân quyền của vai trò (hasAccess = true) VÀ 
+      // người dùng thuộc danh sách quản lý tài chính (finance_control hoặc transaction_managed_by) của công ty
+      const mtrRequiredActions = ['payment_paid', 'payment_update_transaction', 'payment_change_mtr'];
+      if (hasAccess && tableName === 'payment' && mtrRequiredActions.includes(actionId)) {
+        const isSuperAdmin = user.role && user.role.toUpperCase() === 'SUPER ADMIN';
+        if (!isSuperAdmin) {
+          let hasFinanceAccess = false;
+          try {
+            const accRes = await pool.query(
+              `SELECT finance_control, transaction_managed_by FROM account WHERE company_entity = $1`,
+              [record.my_company]
+            );
+            const uEmailNormalized = (user.employee_id || "").toLowerCase();
+            for (const row of accRes.rows) {
+              if (row.finance_control) {
+                const controls = row.finance_control.split(',').map(s => normalizeEmail(s.trim()));
+                if (controls.includes(uEmailNormalized)) {
+                  hasFinanceAccess = true;
+                  break;
+                }
+              }
+              if (row.transaction_managed_by) {
+                const managers = row.transaction_managed_by.split(',').map(s => normalizeEmail(s.trim()));
+                if (managers.includes(uEmailNormalized)) {
+                  hasFinanceAccess = true;
+                  break;
+                }
               }
             }
-            if (row.transaction_managed_by) {
-              const managers = row.transaction_managed_by.split(',').map(s => normalizeEmail(s.trim()));
-              if (managers.includes(uEmailNormalized)) {
-                hasAccess = true;
-                break;
-              }
-            }
+          } catch (err) {
+            console.error('Error checking account finance access for MTR actions:', err);
           }
-        } catch (err) {
-          console.error('Error checking account finance_control access for payment_paid:', err);
+          if (!hasFinanceAccess) {
+            hasAccess = false;
+          }
         }
       }
 
