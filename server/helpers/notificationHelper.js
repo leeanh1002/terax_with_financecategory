@@ -42,6 +42,18 @@ async function initNotificationTable() {
                 created_date TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             );
         `);
+        await pool.query(`
+            ALTER TABLE "notification"
+              ADD COLUMN IF NOT EXISTS user_employee_id VARCHAR(255),
+              ADD COLUMN IF NOT EXISTS title VARCHAR(255),
+              ADD COLUMN IF NOT EXISTS body TEXT,
+              ADD COLUMN IF NOT EXISTS link VARCHAR(512),
+              ADD COLUMN IF NOT EXISTS is_read BOOLEAN DEFAULT FALSE,
+              ADD COLUMN IF NOT EXISTS created_date TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+              ADD COLUMN IF NOT EXISTS is_pinned BOOLEAN DEFAULT FALSE,
+              ADD COLUMN IF NOT EXISTS is_flagged BOOLEAN DEFAULT FALSE,
+              ADD COLUMN IF NOT EXISTS flagged_note TEXT;
+        `);
         console.log('[Notification] Table initialized');
     } catch (e) {
         console.error('[Notification] Error initializing table', e);

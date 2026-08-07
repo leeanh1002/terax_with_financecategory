@@ -29,6 +29,80 @@ function debounce(func, wait) {
   };
 }
 
+const SERVER_SEARCH_MODULES = new Set(['employee', 'employee_active', 'payment', 'expense', 'invoice', 'request', 'service', 'asset', 'mtr', 'account', 'request_activity_log', 'finance', 'contract']);
+
+function isServerSearchModule(moduleKey) {
+  return SERVER_SEARCH_MODULES.has(moduleKey);
+}
+
+function sortFilterEntries(filterModuleKey, filterKey, entries) {
+  if (filterModuleKey === 'payment' && filterKey === 'fy') {
+    return entries.sort(([a], [b]) => {
+      const yearA = parseInt(String(a).match(/\d{4}/)?.[0] || '0', 10);
+      const yearB = parseInt(String(b).match(/\d{4}/)?.[0] || '0', 10);
+      if (yearA !== yearB) return yearB - yearA;
+      return String(b).localeCompare(String(a));
+    });
+  }
+
+  if (filterModuleKey === 'payment' && filterKey === 'overdue') {
+    const overdueOrder = {
+      '0 - 30 days': 0,
+      '30 - 60 days': 1,
+      '60 - 90 days': 2,
+      'Over 90 days': 3
+    };
+    return entries.sort(([a], [b]) => {
+      const orderA = overdueOrder[a] ?? Number.MAX_SAFE_INTEGER;
+      const orderB = overdueOrder[b] ?? Number.MAX_SAFE_INTEGER;
+      if (orderA !== orderB) return orderA - orderB;
+      return String(a).localeCompare(String(b));
+    });
+  }
+
+  return entries.sort((a, b) => b[1] - a[1]);
+}
+
+function getStickyTableColumnStyle(moduleKey, columnKey, isHeader, mod = null) {
+  const background = isHeader ? '#f8fafc' : '#ffffff';
+  const zIndex = isHeader ? 12 : 8;
+
+  if ((moduleKey === 'employee' || moduleKey === 'employee_active') && columnKey === 'full_name') {
+    return `position: sticky; left: 0; background: ${background}; z-index: ${zIndex}; border-right: 1px solid #E2E8F0; width: 240px; min-width: 240px; max-width: 240px;`;
+  }
+
+  if (moduleKey === 'payment' && columnKey === 'payment_description') {
+    return `position: sticky; left: 60px; background: ${background}; z-index: ${isHeader ? 11 : 7}; border-right: 1px solid #E2E8F0; width: 395px; min-width: 395px; max-width: 395px;${isHeader ? '' : ' white-space: nowrap; overflow: hidden; text-overflow: ellipsis;'}`;
+  }
+
+  if (moduleKey === 'contract' && columnKey === 'contract_name_or_description') {
+    return `position: sticky; left: 60px; background: ${background}; z-index: ${zIndex}; border-right: 1px solid #E2E8F0;`;
+  }
+
+  const leftPinnedColumns = {
+    account: 'account_name',
+    service: 'service_name',
+    asset: 'asset_name',
+    policy: 'policy_name'
+  };
+  if (leftPinnedColumns[moduleKey] === columnKey) {
+    return `position: sticky; left: 0; background: ${background}; z-index: ${zIndex}; border-right: 1px solid #E2E8F0;`;
+  }
+
+  if (moduleKey === 'finance') {
+    if (columnKey === 'finance_account_number') {
+      const offsetLeft = mod && mod.hasRowActions ? 70 : 0;
+      return `position: sticky; left: ${offsetLeft}px; background: ${background}; z-index: ${zIndex}; border-right: 1px solid #E2E8F0; width: 110px; min-width: 110px; max-width: 110px;`;
+    }
+    if (columnKey === 'finance_account_name') {
+      const offsetLeft = mod && mod.hasRowActions ? 180 : 110;
+      return `position: sticky; left: ${offsetLeft}px; background: ${background}; z-index: ${zIndex}; border-right: 1px solid #E2E8F0; width: 280px; min-width: 280px; max-width: 280px;${isHeader ? '' : ' white-space: nowrap; overflow: hidden; text-overflow: ellipsis;'}`;
+    }
+  }
+
+  return '';
+}
+
 // --- Authentication Check ---
 if (window.location.hash.includes('token=')) {
   const hashParams = new URLSearchParams(window.location.hash.substring(1));
@@ -1319,7 +1393,7 @@ async function getSelectOptions(moduleKey) {
   if (!mod) return [];
 
   let endpointUrl = mod.endpoint;
-  if (['employee', 'my_company', 'department', 'policy', 'company', 'operation_program', 'account', 'v_finance', 'finance'].includes(moduleKey)) {
+  if (['employee', 'my_company', 'department', 'policy', 'company', 'operation_program', 'account', 'v_finance', 'finance', 'cms_country', 'cms_city', 'cms_currency'].includes(moduleKey)) {
     endpointUrl += (endpointUrl.includes('?') ? '&' : '?') + 'limit=1000000';
   }
 
@@ -3800,7 +3874,7 @@ function buildDropdownFiltersHTML(moduleKey) {
       for (const k of Object.keys(policyCounts)) policyCounts[k] = 0;
       data.forEach(r => { const val = r.policy_name || resolveLookupValue(moduleKey, 'request_type', r.request_type) || 'N/A'; policyCounts[val] = (policyCounts[val] || 0) + 1; });
     }
-    filterGroups.push({ key: 'policy_name', label: 'Policy / Type', values: policyCounts });
+    filterGroups.push({ key: 'policy_name', label: 'Process Name / Process Type', values: policyCounts });
   } else if (moduleKey === 'service' || moduleKey === 'asset' || moduleKey === 'mtr' || moduleKey === 'account' || moduleKey === 'my_company' || moduleKey === 'request_activity_log' || moduleKey === 'finance') {
     if (moduleKey === 'service') {
       // 1. Fiscal Year
@@ -4293,7 +4367,7 @@ function buildDropdownFiltersHTML(moduleKey) {
       });
     }
 
-    const sortedEntries = Object.entries(group.values).sort((a, b) => b[1] - a[1]);
+    const sortedEntries = sortFilterEntries(moduleKey, group.key, Object.entries(group.values));
     const groupUniqueKey = `${moduleKey}_${group.key}`;
 
     const hasCheckedInRemaining = sortedEntries.slice(5).some(([val]) => isFilterValueChecked(filters[group.key], val));
@@ -4869,7 +4943,7 @@ async function renderTableView(moduleKey, page = 1, skipFetch = false) {
     <div class="dv-search-header" style="padding:12px 24px; display:flex; gap:12px; align-items:center; border-bottom:1px solid #E5E7EB; background:#ffffff; flex-shrink:0; height:72px;">
       <div style="position:relative; flex:1; min-width:200px; height:48px;">
         <span class="material-symbols-rounded" style="position:absolute; left:16px; top:50%; transform:translateY(-50%); font-size:18px; color:#6B7280;">search</span>
-        <input type="text" class="search-input form-input" placeholder="${t('table.search_placeholder', 'Search')} ${meta.title}..." value="${escapeHTML(currentSearch)}" oninput="filterTable('${moduleKey}', this.value)" onkeydown="if(event.key === 'Enter') triggerGlobalSearch('${moduleKey}', this.value)" style="padding:12px 16px 12px 44px; width:100%; border-radius:8px; border:1px solid #E5E7EB; height:48px; font-size:13px; font-family:'Inter',sans-serif; color:#111827; background:#FFFFFF;" />
+        <input type="text" class="search-input form-input" placeholder="${t('table.search_placeholder', 'Search')} ${meta.title}..." value="${escapeHTML(currentSearch)}" oninput="filterTable('${moduleKey}', this.value)" style="padding:12px 16px 12px 44px; width:100%; border-radius:8px; border:1px solid #E5E7EB; height:48px; font-size:13px; font-family:'Inter',sans-serif; color:#111827; background:#FFFFFF;" />
       </div>
       <div class="table-actions-wrapper" id="table-actions-${moduleKey}" style="display:flex; gap:8px; align-items:center;"></div>
     </div>
@@ -4894,16 +4968,7 @@ async function renderTableView(moduleKey, page = 1, skipFetch = false) {
                 ${['my_request', 'my_approval', 'my_task', 'my_team', 'contract', 'invoice', 'payment'].includes(moduleKey) ? `<th style="width:36px; text-align:center;"></th>` : ''}
                 ${mod.hasRowActions ? `<th style="width:70px; min-width:70px; max-width:70px; text-align:center; ${moduleKey === 'finance' ? 'position: sticky; left: 0; background: #f8fafc; z-index: 12; border-right: 1px solid #E2E8F0;' : ''}"></th>` : ''}
                 ${mod.columns.filter(c => !c.hidden && isColumnAllowed(moduleKey, c.key)).map(c => {
-        let extraStyle = '';
-        if (moduleKey === 'finance') {
-          if (c.key === 'finance_account_number') {
-            const offsetLeft = mod.hasRowActions ? 70 : 0;
-            extraStyle = `position: sticky; left: ${offsetLeft}px; background: #f8fafc; z-index: 12; border-right: 1px solid #E2E8F0; width: 110px; min-width: 110px; max-width: 110px;`;
-          } else if (c.key === 'finance_account_name') {
-            const offsetLeft = mod.hasRowActions ? 180 : 110;
-            extraStyle = `position: sticky; left: ${offsetLeft}px; background: #f8fafc; z-index: 12; border-right: 1px solid #E2E8F0; width: 280px; min-width: 280px; max-width: 280px;`;
-          }
-        }
+        const extraStyle = getStickyTableColumnStyle(moduleKey, c.key, true, mod);
         return `<th onclick="toggleTableSort('${moduleKey}', '${c.key}')" style="cursor:pointer; user-select:none; ${extraStyle}">${t(c.labelKey || ('col.' + c.key), c.label)}${getSortIcon(moduleKey, c.key)}</th>`;
       }).join('')}
               </tr>
@@ -4936,7 +5001,7 @@ async function renderTableView(moduleKey, page = 1, skipFetch = false) {
            <div style="display:flex; align-items:center; gap:12px; flex:1; max-width:550px; min-width:200px;">
              <div class="search-input-group" style="flex:1; max-width:400px; min-width:200px;">
                <span class="search-icon material-symbols-rounded" style="font-size:16px;">search</span>
-               <input type="text" class="search-input" placeholder="${t('table.search_placeholder', 'Search')} ${meta.title} (Enter to search all)..." value="${escapeHTML(currentSearch)}" oninput="filterTable('${moduleKey}', this.value)" onkeydown="if(event.key === 'Enter') triggerGlobalSearch('${moduleKey}', this.value)">
+               <input type="text" class="search-input" placeholder="${t('table.search_placeholder', 'Search')} ${meta.title}..." value="${escapeHTML(currentSearch)}" oninput="filterTable('${moduleKey}', this.value)">
              </div>
              <span id="count-${moduleKey}" class="search-count" style="font-size:10px; color:var(--text-muted); padding:4px 8px; background:rgba(0,0,0,0.1); border-radius:4px; white-space:nowrap;">${formatNumber(data.length)} ${t('table.records', 'records')}</span>
            </div>
@@ -4957,16 +5022,7 @@ async function renderTableView(moduleKey, page = 1, skipFetch = false) {
               ${['my_request', 'my_approval', 'my_task', 'my_team'].includes(moduleKey) ? `<th style="width:36px; text-align:center;"></th>` : ''}
               ${mod.hasRowActions ? `<th style="width:70px; min-width:70px; max-width:70px; text-align:center; ${moduleKey === 'finance' ? 'position: sticky; left: 0; background: #f8fafc; z-index: 12; border-right: 1px solid #E2E8F0;' : ''}"></th>` : ''}
               ${mod.columns.filter(c => !c.hidden && isColumnAllowed(moduleKey, c.key)).map(c => {
-        let extraStyle = '';
-        if (moduleKey === 'finance') {
-          if (c.key === 'finance_account_number') {
-            const offsetLeft = mod.hasRowActions ? 70 : 0;
-            extraStyle = `position: sticky; left: ${offsetLeft}px; background: #f8fafc; z-index: 12; border-right: 1px solid #E2E8F0; width: 110px; min-width: 110px; max-width: 110px;`;
-          } else if (c.key === 'finance_account_name') {
-            const offsetLeft = mod.hasRowActions ? 180 : 110;
-            extraStyle = `position: sticky; left: ${offsetLeft}px; background: #f8fafc; z-index: 12; border-right: 1px solid #E2E8F0; width: 280px; min-width: 280px; max-width: 280px;`;
-          }
-        }
+        const extraStyle = getStickyTableColumnStyle(moduleKey, c.key, true, mod);
         return `<th onclick="toggleTableSort('${moduleKey}', '${c.key}')" style="cursor:pointer; user-select:none; ${extraStyle}">${t(c.labelKey || ('col.' + c.key), c.label)}${getSortIcon(moduleKey, c.key)}</th>`;
       }).join('')}
             </tr>
@@ -5248,7 +5304,7 @@ function buildSingleRowHTML(moduleKey, row, parentGroupId = '', visibleCols = nu
 
 
     // Special Merging for Avatar / Logo in specific modules
-    const isEmployeeName = moduleKey === 'employee' && k === 'full_name';
+    const isEmployeeName = (moduleKey === 'employee' || moduleKey === 'employee_active') && k === 'full_name';
     const isPartnerName = moduleKey === 'company' && (k === 'company_fullname' || k === 'company_shortname');
 
     if (isEmployeeName || isPartnerName) {
@@ -5257,7 +5313,8 @@ function buildSingleRowHTML(moduleKey, row, parentGroupId = '', visibleCols = nu
       const imgHTML = (imgVal && String(imgVal).includes('base64'))
         ? `<img src="${imgVal}" style="width:24px;height:24px;${isEmployeeName ? 'border-radius:50%;' : 'border-radius:4px;'}object-fit:cover;margin-right:8px;vertical-align:middle;" />`
         : '';
-      return `<td class="col-${col.key}" data-label="${escapeHTML(col.label)}" title="${String(val).replace(/"/g, '&quot;')}">${imgHTML}${val}</td>`;
+      const stickyStyle = isEmployeeName ? `${getStickyTableColumnStyle(moduleKey, col.key, false, mod)} white-space: nowrap; overflow: hidden; text-overflow: ellipsis;` : '';
+      return `<td class="col-${col.key}" data-label="${escapeHTML(col.label)}" title="${String(val).replace(/"/g, '&quot;')}" style="${stickyStyle}">${imgHTML}${val}</td>`;
     }
 
     if (typeof val === 'string' && val.trim().toLowerCase().includes('data:image') && val.trim().toLowerCase().includes('base64')) {
@@ -5269,16 +5326,7 @@ function buildSingleRowHTML(moduleKey, row, parentGroupId = '', visibleCols = nu
       return `<td class="col-${col.key}" data-label="${escapeHTML(col.label)}"><img src="${val.trim()}" alt="Img" style="${style}vertical-align:middle;" /></td>`;
     }
     const display = String(val).length > 50 ? String(val).substring(0, 48) + '…' : String(val);
-    let tdStyle = '';
-    if (moduleKey === 'finance') {
-      if (col.key === 'finance_account_number') {
-        const offsetLeft = mod.hasRowActions ? 70 : 0;
-        tdStyle = `position: sticky; left: ${offsetLeft}px; background: #ffffff; z-index: 8; border-right: 1px solid #E2E8F0; width: 110px; min-width: 110px; max-width: 110px;`;
-      } else if (col.key === 'finance_account_name') {
-        const offsetLeft = mod.hasRowActions ? 180 : 110;
-        tdStyle = `position: sticky; left: ${offsetLeft}px; background: #ffffff; z-index: 8; border-right: 1px solid #E2E8F0; width: 280px; min-width: 280px; max-width: 280px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;`;
-      }
-    }
+    let tdStyle = getStickyTableColumnStyle(moduleKey, col.key, false, mod);
     return `<td class="col-${col.key}" data-label="${escapeHTML(col.label)}" title="${escapeHTML(String(val))}" style="${tdStyle}">${escapeHTML(display)}</td>`;
   });
 
@@ -5350,12 +5398,23 @@ function buildSingleRowHTML(moduleKey, row, parentGroupId = '', visibleCols = nu
 }
 
 const debouncedFilterTable = debounce((moduleKey, query) => {
-  currentSearch = query.toLowerCase();
+  const normalizedQuery = query.toLowerCase();
+  currentSearch = normalizedQuery;
   if (!moduleStates[moduleKey]) moduleStates[moduleKey] = {};
-  moduleStates[moduleKey].search = currentSearch;
+  moduleStates[moduleKey].search = normalizedQuery;
+  moduleStates[moduleKey].page = 1;
+  moduleStates[moduleKey].scrollTop = 0;
+
+  if (isServerSearchModule(moduleKey)) {
+    moduleStates[moduleKey].serverSearch = query.trim();
+    savePersistedFilters(moduleKey);
+    loadModule(moduleKey, false);
+    return;
+  }
+
   savePersistedFilters(moduleKey);
   applyAllFilters(moduleKey);
-}, 250);
+}, 400);
 
 /* ============================================================
    Row Quick-Action Menu — toggle & populate dropdown
@@ -10965,6 +11024,13 @@ async function renderFieldHTML(moduleKey, fieldOrig, record) {
         } else if (moduleKey === 'payment') {
           displayOpts = opts.filter(o => !o.payment_type || o.payment_type.includes('Payment') || String(o[field.optionValue]) === String(val));
         }
+      } else if (field.filterByCountryField) {
+        const countryEl = document.getElementById(`f-${field.filterByCountryField}`);
+        const selectedCountry = countryEl ? countryEl.value : (record ? record[field.filterByCountryField] : '');
+        displayOpts = getFilteredCmsCities(selectedCountry);
+        if (val && !displayOpts.some(o => String(o[field.optionValue]) === String(val))) {
+          displayOpts = displayOpts.concat(opts.filter(o => String(o[field.optionValue]) === String(val)));
+        }
       }
       let hasCurrentVal = false;
       const optHTML = displayOpts.map(o => {
@@ -11750,6 +11816,35 @@ function getCompanyAbbreviation(shortName) {
   // If single word, take up to 4 characters
   return cleanName.slice(0, 4);
 }
+
+function getCmsCountryByName(countryName) {
+  if (!countryName || !selectCache['cms_country']) return null;
+  return selectCache['cms_country'].find(country => String(country.name || '').trim() === String(countryName).trim()) || null;
+}
+
+function getFilteredCmsCities(countryName) {
+  const cities = selectCache['cms_city'] || [];
+  const country = getCmsCountryByName(countryName);
+  if (!country) return [];
+  return cities.filter(city => String(city.country_id || '') === String(country.id || ''));
+}
+
+window.handleCompanyCountryChange = function () {
+  const countryEl = document.getElementById('f-country');
+  const cityEl = document.getElementById('f-city');
+  if (!countryEl || !cityEl) return;
+
+  const cities = getFilteredCmsCities(countryEl.value);
+  const currentCity = cityEl.value;
+  cityEl.innerHTML = `<option value="">— Select —</option>` + cities.map(city => {
+    const cityName = city.name || '';
+    return `<option value="${escapeHTML(cityName)}" ${String(currentCity) === String(cityName) ? 'selected' : ''}>${escapeHTML(cityName)}</option>`;
+  }).join('');
+
+  if (currentCity && !cities.some(city => String(city.name) === String(currentCity))) {
+    cityEl.value = '';
+  }
+};
 
 async function submitAdd(moduleKey, extraData = {}) {
   const mod = MODULES[moduleKey];
@@ -14451,10 +14546,11 @@ window.changeDashboardPage = function (viewKey, page) {
 const debouncedFilterDashboardTable = debounce((viewKey, query) => {
   if (!moduleStates[viewKey]) moduleStates[viewKey] = {};
   moduleStates[viewKey].search = query;
+  moduleStates[viewKey].serverSearch = query.trim();
   currentDashboardPage = 1;
   savePersistedFilters(viewKey);
-  applyDashboardFilters(viewKey);
-}, 250);
+  loadDashboardView(viewKey);
+}, 400);
 
 window.filterDashboardTable = function (viewKey, query) {
   debouncedFilterDashboardTable(viewKey, query);
