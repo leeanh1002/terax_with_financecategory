@@ -91,12 +91,27 @@ router.post('/tenant-seats/release', async (req, res) => {
 
 // GET all employees
 router.get('/', async (req, res) => {
-  let { page, limit, status, company_id, department_id, search, my_company, department_name, app_user_enabled } = req.query;
+  let { page, limit, status, company_id, department_id, search, my_company, department_name, app_user_enabled, sort_by, sort_dir } = req.query;
   
   const isSuperAdmin = req.user && req.user.role && req.user.role.toUpperCase() === 'SUPER ADMIN';
   let whereClauses = isSuperAdmin ? [] : ['e.deleted_at IS NULL'];
   let values = [];
   let paramIndex = 1;
+
+  let orderBy = 'e.full_name';
+  if (sort_by) {
+    const allowedCols = ['employee_id', 'full_name', 'email', 'username', 'status', 'company_shortname', 'department_name', 'app_user_enabled'];
+    if (allowedCols.includes(sort_by)) {
+      const dir = (sort_dir && sort_dir.toUpperCase() === 'ASC') ? 'ASC' : 'DESC';
+      if (sort_by === 'company_shortname') {
+        orderBy = `mc.company_shortname ${dir}`;
+      } else if (sort_by === 'department_name') {
+        orderBy = `d.department_name ${dir}`;
+      } else {
+        orderBy = `e."${sort_by}" ${dir}`;
+      }
+    }
+  }
 
   if (status) { whereClauses.push(`e.status = $${paramIndex++}`); values.push(status); }
   if (company_id) { whereClauses.push(`e.company_id = $${paramIndex++}`); values.push(company_id); }
@@ -151,7 +166,7 @@ router.get('/', async (req, res) => {
         LEFT JOIN MY_COMPANY mc ON e.company_id = mc.my_company_id
         LEFT JOIN EMPLOYEE m ON e.direct_manager = m.employee_id
         ${whereString}
-        ORDER BY e.full_name
+        ORDER BY ${orderBy}
         LIMIT $${paramIndex} OFFSET $${paramIndex + 1}
       `;
       const result = await pool.query(queryStr, [...values, limit, offset]);
@@ -220,7 +235,7 @@ router.get('/', async (req, res) => {
       LEFT JOIN MY_COMPANY mc ON e.company_id = mc.my_company_id
       LEFT JOIN EMPLOYEE m ON (e.direct_manager = m.employee_id OR e.direct_manager = m.email)
       ${whereString}
-      ORDER BY e.full_name
+      ORDER BY ${orderBy}
     `;
     const result = await pool.query(queryStr, values);
     res.json(result.rows);
@@ -459,9 +474,9 @@ router.put('/:id', async (req, res) => {
         full_name=$4, avatar=$5, gen=$6, position=$7, employee_level=$8, company_id=$9, department_id=$10,
         status=$11, direct_manager=$12, role=$13, location_base=$14, email=$15, phone=$16, address=$17,
         emergency_contact_name=$18, emergency_contact_phone=$19, social_insurance_code=$20, pit_code=$21, start_date=$22, end_date=$23, bank_account=$24, bank_name=$25, bank_city=$26, sow=$27,
-        updated_by=$28, updated_date=CURRENT_TIMESTAMP, log=COALESCE(log, '[]'::jsonb) || $29::jsonb,
-        app_user_enabled=COALESCE($31, app_user_enabled)
-       WHERE (employee_id=$30 OR email=$30 OR username=$30)`;
+        log=COALESCE(log, '[]'::jsonb) || $28::jsonb,
+        app_user_enabled=COALESCE($30, app_user_enabled)
+       WHERE (employee_id=$29 OR email=$29 OR username=$29)`;
     if (!isSuperAdmin) {
       query += ' AND deleted_at IS NULL';
     }
@@ -472,7 +487,7 @@ router.put('/:id', async (req, res) => {
        status, direct_manager, resolvedRole, location_base, email, phone, address,
        emergency_contact_name, emergency_contact_phone, social_insurance_code,
        pit_code, start_date, end_date, bank_account, bank_name, bank_city, sow,
-       userEmail, JSON.stringify([logEntry]), req.params.id, enabledVal !== undefined ? enabledVal : null]
+       JSON.stringify([logEntry]), req.params.id, enabledVal !== undefined ? enabledVal : null]
     );
     if (result.rows.length === 0) return res.status(404).json({ error: 'Not found' });
     
@@ -540,14 +555,13 @@ router.patch('/:id/app-access', async (req, res) => {
   try {
     const result = await pool.query(
       `UPDATE EMPLOYEE
-       SET app_user_enabled = $1, updated_by = $2, updated_date = CURRENT_TIMESTAMP,
-           log = COALESCE(log, '[]'::jsonb) || $3::jsonb
-       WHERE (employee_id = $4 OR email = $4 OR username = $4)
+       SET app_user_enabled = $1,
+           log = COALESCE(log, '[]'::jsonb) || $2::jsonb
+       WHERE (employee_id = $3 OR email = $3 OR username = $3)
          AND deleted_at IS NULL
        RETURNING employee_id, username, full_name, email, role, app_user_enabled`,
       [
         app_user_enabled,
-        req.user.employee_id || 'system',
         JSON.stringify([{
           timestamp: new Date().toISOString(),
           user: req.user.employee_id,

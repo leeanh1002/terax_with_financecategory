@@ -78,6 +78,8 @@ const paymentSchema = z.object({
   payment_period: z.union([z.number(), z.string().min(1, 'Payment period là bắt buộc')]),
   request: z.string().optional().nullable(),
   contractspood: z.string().optional().nullable(),
+  contract_id: z.string().optional().nullable(),
+  source: z.string().optional().nullable(),
   counter_party: z.string().optional().nullable(),
   company: z.string().optional().nullable(),
   employee: z.string().optional().nullable(),

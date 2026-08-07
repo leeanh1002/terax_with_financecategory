@@ -6,7 +6,7 @@ const { broadcastSSE } = require('../helpers/sseHelper');
 
 // GET all
 router.get('/', async (req, res) => {
-  const { page, limit, search, ...filters } = req.query;
+  const { page, limit, search, sort_by, sort_dir, ...filters } = req.query;
   const isSuperAdmin = req.user && req.user.role && req.user.role.toUpperCase() === 'SUPER ADMIN';
   try {
     let whereClauses = isSuperAdmin ? [] : ['mc.deleted_at IS NULL'];
@@ -18,6 +18,19 @@ router.get('/', async (req, res) => {
       whereClauses.push(`mc.${key} = $${valIdx}`);
       values.push(value);
       valIdx++;
+    }
+
+    let orderBy = 'mc.company_shortname';
+    if (sort_by) {
+      const allowedCols = ['my_company_id', 'company_shortname', 'company_fullname', 'country', 'city', 'department', 'employee', 'account', 'policy', 'my_location'];
+      if (allowedCols.includes(sort_by)) {
+        const dir = (sort_dir && sort_dir.toUpperCase() === 'ASC') ? 'ASC' : 'DESC';
+        if (['department', 'employee', 'account', 'policy', 'my_location'].includes(sort_by)) {
+          orderBy = `"${sort_by}" ${dir}`;
+        } else {
+          orderBy = `mc."${sort_by}" ${dir}`;
+        }
+      }
     }
 
     if (search) {
@@ -35,7 +48,7 @@ router.get('/', async (req, res) => {
         (SELECT COUNT(*)::int FROM "account" a WHERE (a."company_entity" = mc."my_company_id" OR a."company_entity" = mc."company_shortname")) as "account",
         (SELECT COUNT(*)::int FROM "policy_and_program" p WHERE (p."company_id" = mc."my_company_id" OR p."company_id" = mc."company_shortname" OR (p."company_id" IS NULL AND mc."my_company_id" = '1'))) as "policy",
         (SELECT COUNT(*)::int FROM "my_location" l WHERE (l."my_company" = mc."company_shortname" OR l."my_company" = mc."my_company_id")) as "my_location",
-        (SELECT COUNT(*)::int FROM "operation_program") as "operation_program"
+        (SELECT COUNT(*)::int FROM "operation_program" op WHERE (op."company_id" = mc."my_company_id" OR op."company_id" = mc."company_shortname")) as "operation_program"
       FROM MY_COMPANY mc
     `;
 
@@ -48,7 +61,7 @@ router.get('/', async (req, res) => {
       const totalCount = parseInt(countResult.rows[0].count);
 
       const queryParams = [...values, l, offset];
-      const result = await pool.query(`${baseQuery} ${whereStr} ORDER BY mc.company_shortname LIMIT $${valIdx} OFFSET $${valIdx + 1}`, queryParams);
+      const result = await pool.query(`${baseQuery} ${whereStr} ORDER BY ${orderBy} LIMIT $${valIdx} OFFSET $${valIdx + 1}`, queryParams);
 
       return res.json({
         data: result.rows,
@@ -61,7 +74,7 @@ router.get('/', async (req, res) => {
       });
     }
 
-    const result = await pool.query(`${baseQuery} ${whereStr} ORDER BY mc.company_shortname`, values);
+    const result = await pool.query(`${baseQuery} ${whereStr} ORDER BY ${orderBy}`, values);
     res.json(result.rows);
   } catch (err) {
     res.status(500).json({ error: err.message });

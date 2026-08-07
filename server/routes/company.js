@@ -6,7 +6,7 @@ const { broadcastSSE } = require('../helpers/sseHelper');
 
 // GET all
 router.get('/', async (req, res) => {
-  const { page, limit, search, ...filters } = req.query;
+  const { page, limit, search, sort_by, sort_dir, ...filters } = req.query;
   const isSuperAdmin = req.user && req.user.role && req.user.role.toUpperCase() === 'SUPER ADMIN';
   try {
     let whereClauses = isSuperAdmin ? [] : ['deleted_at IS NULL'];
@@ -15,9 +15,18 @@ router.get('/', async (req, res) => {
 
     for (const [key, value] of Object.entries(filters)) {
       if (['slice', 'summary'].includes(key)) continue;
-      whereClauses.push(`${key} = $${valIdx}`);
+      whereClauses.push(`"${key}" = $${valIdx}`);
       values.push(value);
       valIdx++;
+    }
+
+    let orderBy = 'company_shortname';
+    if (sort_by) {
+      const allowedCols = ['company_id', 'company_shortname', 'company_fullname', 'country', 'city'];
+      if (allowedCols.includes(sort_by)) {
+        const dir = (sort_dir && sort_dir.toUpperCase() === 'ASC') ? 'ASC' : 'DESC';
+        orderBy = `"${sort_by}" ${dir}`;
+      }
     }
 
     if (search) {
@@ -37,7 +46,7 @@ router.get('/', async (req, res) => {
       const totalCount = parseInt(countResult.rows[0].count);
 
       const queryParams = [...values, l, offset];
-      const result = await pool.query(`SELECT * FROM COMPANY ${whereStr} ORDER BY company_shortname LIMIT $${valIdx} OFFSET $${valIdx + 1}`, queryParams);
+      const result = await pool.query(`SELECT * FROM COMPANY ${whereStr} ORDER BY ${orderBy} LIMIT $${valIdx} OFFSET $${valIdx + 1}`, queryParams);
 
       return res.json({
         data: result.rows,
@@ -50,7 +59,7 @@ router.get('/', async (req, res) => {
       });
     }
 
-    const result = await pool.query(`SELECT * FROM COMPANY ${whereStr} ORDER BY company_shortname`, values);
+    const result = await pool.query(`SELECT * FROM COMPANY ${whereStr} ORDER BY ${orderBy}`, values);
     res.json(result.rows);
   } catch (err) {
     res.status(500).json({ error: err.message });

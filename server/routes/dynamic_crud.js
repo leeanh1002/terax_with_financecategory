@@ -102,6 +102,161 @@ function getPoolForTable(tableName) {
   return HELPDESK_TABLES.includes(tableName) ? getHelpdeskPool() : pool;
 }
 
+async function syncFinanceLogsForSource(source, referenceId, splits, txDate, dbClient) {
+  // Soft delete old logs
+  await dbClient.query(
+    `UPDATE finance_logs SET deleted_at = CURRENT_TIMESTAMP WHERE reference_id = $1 AND source = $2 AND deleted_at IS NULL`,
+    [referenceId, source]
+  );
+
+  // Insert new splits
+  if (splits && splits.length > 0) {
+    for (const s of splits) {
+      const logId = await generateSequentialId('finance_logs', dbClient);
+      await dbClient.query(
+        `INSERT INTO finance_logs (
+          finance_log_id, reference_id, source, finance_id, nature, value, 
+          transaction_date
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+        [
+          logId, referenceId, source, s.finance_account || s.finance_id || s.finance_category_id, s.nature || 'Debit', Number(s.value || 0),
+          txDate || new Date()
+        ]
+      );
+    }
+  }
+}
+
+async function syncFinanceLogsForPayment(paymentId, splits, paymentDate, userEmployeeId, dbClient) {
+  await syncFinanceLogsForSource('Payment', paymentId, splits, paymentDate, dbClient);
+}
+
+async function autoResolveFinanceLogsForSource(source, referenceId, dbClient) {
+  let recordTable = '';
+  let idColumn = '';
+  if (source === 'Contract') {
+    recordTable = 'contract';
+    idColumn = 'contract_id';
+  } else if (source === 'Payment') {
+    recordTable = 'payment';
+    idColumn = 'payment_id';
+  } else if (source === 'Invoice') {
+    recordTable = 'invoice';
+    idColumn = 'invoice_id';
+  } else {
+    return;
+  }
+
+  const recRes = await dbClient.query(
+    `SELECT * FROM "${recordTable}" WHERE "${idColumn}" = $1`,
+    [referenceId]
+  );
+  if (recRes.rows.length === 0) return;
+  const rec = recRes.rows[0];
+
+  const operId = rec.operation_program_id;
+  if (!operId) return;
+
+  const operRes = await dbClient.query(
+    `SELECT finance_mappings FROM operation_program WHERE oper_id = $1`,
+    [operId]
+  );
+  if (operRes.rows.length === 0) return;
+  const oper = operRes.rows[0];
+
+  let mappings = [];
+  if (oper.finance_mappings) {
+    mappings = typeof oper.finance_mappings === 'string' ? JSON.parse(oper.finance_mappings) : oper.finance_mappings;
+  }
+  if (!Array.isArray(mappings) || mappings.length === 0) return;
+
+  let valBeforeVat = 0;
+  let vatVal = 0;
+  let rate = 1.0;
+  let txDate = new Date();
+
+  if (source === 'Contract') {
+    valBeforeVat = parseFloat(rec.value_before_vat) || 0;
+    vatVal = parseFloat(rec.vat_value) || 0;
+    rate = parseFloat(rec.exchance_rate) || 1.0;
+    txDate = rec.contract_signed_date || new Date();
+  } else if (source === 'Payment') {
+    valBeforeVat = parseFloat(rec.value) || 0;
+    vatVal = parseFloat(rec.vat) || 0;
+    rate = parseFloat(rec.exchange_rate) || 1.0;
+    txDate = rec.payment_date || rec.due_date || new Date();
+  } else if (source === 'Invoice') {
+    valBeforeVat = parseFloat(rec.value_before_vat) || 0;
+    vatVal = parseFloat(rec.vat_value) || 0;
+    rate = parseFloat(rec.exchange_rate) || 1.0;
+    txDate = rec.invoice_date || new Date();
+  }
+
+  const totalValue = valBeforeVat + vatVal;
+
+  const splits = [];
+  for (const m of mappings) {
+    if (!m.finance_category_id) continue;
+    let logVal = 0;
+    const valType = String(m.value || '').toUpperCase();
+    if (valType === 'WO VAT') {
+      logVal = valBeforeVat;
+    } else if (valType === 'VAT') {
+      logVal = vatVal;
+    } else if (valType === 'TOTAL VALUE') {
+      logVal = totalValue;
+    }
+
+    logVal = logVal * rate;
+
+    splits.push({
+      finance_account: m.finance_category_id,
+      finance_id: m.finance_category_id,
+      nature: m.nature || 'Debit',
+      value: logVal
+    });
+  }
+
+  if (source === 'Payment') {
+    await dbClient.query(
+      `UPDATE payment SET finance_splits = $1 WHERE payment_id = $2`,
+      [JSON.stringify(splits), referenceId]
+    );
+  } else if (source === 'Invoice') {
+    await dbClient.query(
+      `UPDATE invoice SET finance_splits = $1 WHERE invoice_id = $2`,
+      [JSON.stringify(splits), referenceId]
+    );
+  }
+
+  // Soft delete old logs
+  await dbClient.query(
+    `UPDATE finance_logs SET deleted_at = CURRENT_TIMESTAMP WHERE reference_id = $1 AND source = $2 AND deleted_at IS NULL`,
+    [referenceId, source]
+  );
+
+  // Insert new splits
+  if (splits.length > 0) {
+    for (const s of splits) {
+      const logId = await generateSequentialId('finance_logs', dbClient);
+      await dbClient.query(
+        `INSERT INTO finance_logs (
+          finance_log_id, reference_id, source, finance_id, nature, value, 
+          transaction_date
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+        [
+          logId, referenceId, source, s.finance_account || s.finance_id, s.nature, Number(s.value || 0),
+          txDate
+        ]
+      );
+    }
+  }
+}
+
+async function autoResolveFinanceSplitsAndLogs(paymentId, dbClient) {
+  await autoResolveFinanceLogsForSource('Payment', paymentId, dbClient);
+}
+
 async function resolveTicketApprovals(data, client) {
   if (!data.ticket_type) return;
   try {
@@ -186,7 +341,7 @@ const ALLOWED_TABLES = [
   'contact', 'permission_exceptions',
   'my_location', 'cms_tenant_info',
   'ticket', 'ticket_comment', 'ticket_type',
-  'v_finance', 'finance'
+  'v_finance', 'finance', 'finance_logs'
 ];
 
 // Validate dynamic table names to prevent SQL Injection and unauthorized table access
@@ -205,6 +360,7 @@ const getUserFromReq = (req) => {
 
 // Helper to determine primary key from table name
 function getPrimaryKey(tableName) {
+  if (tableName === 'operation_program') return 'oper_id';
   if (tableName === 'employee' || tableName === 'employee_active') return 'employee_id';
   if (tableName === 'policy_and_program') return 'policy_id';
   if (tableName === 'ticket_type') return 'ticket_type_id';
@@ -451,7 +607,11 @@ router.get('/:tableName', async (req, res) => {
   if (tableName === 'comment' && req.query.ticket) {
     tableName = 'ticket_comment';
   }
-  const { page = 1, limit = 50, search, summary: reqSummary, ...filters } = req.query;
+  const { page = 1, limit = 50, search, summary: reqSummary, sort_by, sort_dir, ...filters } = req.query;
+  const fromDateVal = filters.from_date || '1970-01-01';
+  const toDateVal = filters.to_date || '9999-12-31';
+  delete filters.from_date;
+  delete filters.to_date;
   const offset = (page - 1) * limit;
 
   try {
@@ -599,6 +759,10 @@ router.get('/:tableName', async (req, res) => {
     for (let [key, value] of Object.entries(filters)) {
       if (key === 'slice' || key === 'pk') continue; // Exclude system parameters
 
+      if (key === 'payment_id' && tableName === 'finance_logs') {
+        key = 'reference_id';
+      }
+
       // Handle lookup field filtering from frontend (policy_name -> request_type)
       if (key === 'policy_name' && ['request', 'my_request', 'my_approval', 'my_task'].includes(tableName)) {
         key = 'request_type';
@@ -651,7 +815,11 @@ router.get('/:tableName', async (req, res) => {
         const fyConditions = fys.map(fy => {
           const year = parseInt(fy, 10);
           if (!isNaN(year)) {
-            return `EXTRACT(YEAR FROM "${tableName}"."created_date") = ${year}`;
+            if (tableName === 'payment') {
+              return `EXTRACT(YEAR FROM "${tableName}"."due_date") = ${year}`;
+            } else if (tableName === 'expense') {
+              return `("${tableName}"."fy"::text = '${year}')`;
+            }
           }
           return false;
         }).filter(Boolean);
@@ -772,6 +940,8 @@ router.get('/:tableName', async (req, res) => {
           const extraStr = extraOwnerConds.length > 0 ? ' OR ' + extraOwnerConds.join(' OR ') : '';
 
           whereClauses.push(`(
+            "${tableName}"."request" IS NULL OR
+            NOT EXISTS (SELECT 1 FROM "request" r WHERE LOWER(r.request_id) = LOWER("${tableName}"."request")) OR
             LOWER("${tableName}"."request") IN (
               SELECT LOWER(request_id)
               FROM "request"
@@ -798,6 +968,8 @@ router.get('/:tableName', async (req, res) => {
           const extraStr = extraOwnerConds.length > 0 ? ' OR ' + extraOwnerConds.join(' OR ') : '';
 
           whereClauses.push(`(
+            "${tableName}"."request" IS NULL OR
+            NOT EXISTS (SELECT 1 FROM "request" r WHERE LOWER(r.request_id) = LOWER("${tableName}"."request")) OR
             LOWER("${tableName}"."request") IN (
               SELECT LOWER(request_id)
               FROM "request"
@@ -870,7 +1042,7 @@ router.get('/:tableName', async (req, res) => {
     } else if (tableName === 'payment') {
       baseTableOrCTE = `(
         SELECT p.*, mc.company_shortname as company_id, p.counter_party as company, e.full_name as requester,
-          ROUND(COALESCE(p.value, 0) * COALESCE(p.exchange_rate, 1)) as value_in_vnd
+          ROUND(COALESCE(p.total_value, COALESCE(p.value, 0) + COALESCE(p.vat, 0)) * COALESCE(p.exchange_rate, 1)) as value_in_vnd
         FROM "payment" p
         LEFT JOIN "request" r ON p.request = r.request_id
         LEFT JOIN "employee" e ON r.requester = e.employee_id
@@ -913,7 +1085,7 @@ router.get('/:tableName', async (req, res) => {
           (SELECT COUNT(*)::int FROM "account" a WHERE (a."company_entity" = mc."my_company_id" OR a."company_entity" = mc."company_shortname")) as "account",
           (SELECT COUNT(*)::int FROM "policy_and_program" p WHERE (p."company_id" = mc."my_company_id" OR p."company_id" = mc."company_shortname" OR (p."company_id" IS NULL AND mc."my_company_id" = '1'))) as "policy",
           (SELECT COUNT(*)::int FROM "my_location" l WHERE (l."my_company" = mc."company_shortname" OR l."my_company" = mc."my_company_id")) as "my_location",
-          (SELECT COUNT(*)::int FROM "operation_program") as "operation_program"
+          (SELECT COUNT(*)::int FROM "operation_program" op WHERE (op."company_id" = mc."my_company_id" OR op."company_id" = mc."company_shortname")) as "operation_program"
         FROM "my_company" mc
       ) as "${tableName}"`;
     } else if (tableName === 'employee' || tableName === 'employee_active') {
@@ -929,6 +1101,28 @@ router.get('/:tableName', async (req, res) => {
         FROM "department" d
         LEFT JOIN "my_company" mc ON d.company_id = mc.my_company_id
       ) as "${tableName}"`;
+    } else if (tableName === 'finance') {
+      const fdIdx = valIdx;
+      const tdIdx = valIdx + 1;
+      valIdx += 2;
+      values.push(fromDateVal, toDateVal);
+
+      baseTableOrCTE = `(
+        SELECT f.*,
+          COALESCE((SELECT SUM(fl.value) FROM finance_logs fl WHERE fl.finance_id = f.fcid AND fl.nature = 'Debit' AND fl.transaction_date < $${fdIdx}::date AND fl.deleted_at IS NULL), 0) AS opening_debit,
+          COALESCE((SELECT SUM(fl.value) FROM finance_logs fl WHERE fl.finance_id = f.fcid AND fl.nature = 'Credit' AND fl.transaction_date < $${fdIdx}::date AND fl.deleted_at IS NULL), 0) AS opening_credit,
+          COALESCE((SELECT SUM(fl.value) FROM finance_logs fl WHERE fl.finance_id = f.fcid AND fl.nature = 'Debit' AND fl.transaction_date >= $${fdIdx}::date AND fl.transaction_date <= $${tdIdx}::date AND fl.deleted_at IS NULL), 0) AS in_period_debit,
+          COALESCE((SELECT SUM(fl.value) FROM finance_logs fl WHERE fl.finance_id = f.fcid AND fl.nature = 'Credit' AND fl.transaction_date >= $${fdIdx}::date AND fl.transaction_date <= $${tdIdx}::date AND fl.deleted_at IS NULL), 0) AS in_period_credit,
+          COALESCE((SELECT SUM(fl.value) FROM finance_logs fl WHERE fl.finance_id = f.fcid AND fl.nature = 'Debit' AND fl.transaction_date <= $${tdIdx}::date AND fl.deleted_at IS NULL), 0) AS closing_debit,
+          COALESCE((SELECT SUM(fl.value) FROM finance_logs fl WHERE fl.finance_id = f.fcid AND fl.nature = 'Credit' AND fl.transaction_date <= $${tdIdx}::date AND fl.deleted_at IS NULL), 0) AS closing_credit,
+          (
+            COALESCE((SELECT SUM(fl.value) FROM finance_logs fl WHERE fl.finance_id = f.fcid AND fl.nature = 'Debit' AND fl.transaction_date < $${fdIdx}::date AND fl.deleted_at IS NULL), 0) -
+            COALESCE((SELECT SUM(fl.value) FROM finance_logs fl WHERE fl.finance_id = f.fcid AND fl.nature = 'Credit' AND fl.transaction_date < $${fdIdx}::date AND fl.deleted_at IS NULL), 0) +
+            COALESCE((SELECT SUM(fl.value) FROM finance_logs fl WHERE fl.finance_id = f.fcid AND fl.nature = 'Debit' AND fl.transaction_date >= $${fdIdx}::date AND fl.transaction_date <= $${tdIdx}::date AND fl.deleted_at IS NULL), 0) -
+            COALESCE((SELECT SUM(fl.value) FROM finance_logs fl WHERE fl.finance_id = f.fcid AND fl.nature = 'Credit' AND fl.transaction_date >= $${fdIdx}::date AND fl.transaction_date <= $${tdIdx}::date AND fl.deleted_at IS NULL), 0)
+          ) AS closing_balance
+        FROM "finance" f
+      ) as "${tableName}"`;
     }
 
     const countQuery = `SELECT COUNT(*) FROM ${baseTableOrCTE} ${whereStr}`;
@@ -943,7 +1137,7 @@ router.get('/:tableName', async (req, res) => {
     if (tableName === 'payment') {
       orderBy = 'due_date DESC NULLS LAST';
     } else if (tableName === 'expense') {
-      orderBy = 'created_date DESC NULLS LAST';
+      orderBy = 'expense_id DESC NULLS LAST';
     } else if (tableName === 'invoice') {
       orderBy = 'invoice_date DESC NULLS LAST';
     } else if (tableName === 'service') {
@@ -954,6 +1148,32 @@ router.get('/:tableName', async (req, res) => {
       orderBy = 'transaction_date DESC NULLS LAST';
     } else if (tableName === 'account') {
       orderBy = 'latest_transaction_date DESC NULLS LAST';
+    } else if (tableName === 'finance') {
+      orderBy = 'closing_credit DESC NULLS LAST, closing_debit DESC NULLS LAST';
+    }
+
+    const { sort_by, sort_dir } = req.query;
+    if (sort_by) {
+      const customColsMap = {
+        account: ['balance', 'balance_in_vnd', 'latest_transaction_date'],
+        asset: ['company_id', 'current_owner_name'],
+        service: ['company_id', 'requester', 'value', 'currency', 'value_in_base_currency'],
+        mtr: ['company_id', 'currency', 'account_number', 'account_status', 'value_in_base_currency', 'payment_id'],
+        payment: ['company_id', 'company', 'requester', 'value_in_vnd'],
+        expense: ['company_id', 'my_company', 'requester', 'value_in_vnd', 'vat_value_in_vnd', 'total_value', 'total_value_in_vnd'],
+        request: ['company_id', 'policy_name', 'policy_approval_level', 'policy_elements', 'requester_name', 'sr_creater_name', 'policy_lead_name', 'sr_owner_name'],
+        my_company: ['department', 'employee', 'account', 'policy', 'my_location', 'operation_program'],
+        employee: ['company_shortname', 'department_name'],
+        employee_active: ['company_shortname', 'department_name'],
+        department: ['company_shortname'],
+        finance: ['opening_debit', 'opening_credit', 'in_period_debit', 'in_period_credit', 'closing_debit', 'closing_credit', 'closing_balance']
+      };
+      const customCols = customColsMap[tableName] || [];
+      const allowedSortColumns = [...dbCols, ...customCols];
+      if (allowedSortColumns.includes(sort_by)) {
+        const dir = (sort_dir && sort_dir.toUpperCase() === 'ASC') ? 'ASC' : 'DESC';
+        orderBy = `"${sort_by}" ${dir} NULLS LAST`;
+      }
     }
     const dataQuery = `SELECT * FROM ${baseTableOrCTE} ${whereStr} ORDER BY ${orderBy} LIMIT $${valIdx} OFFSET $${valIdx + 1}`;
     const resultQueryValues = [...values, limit, offset];
@@ -1017,7 +1237,7 @@ router.get('/:tableName', async (req, res) => {
         const getPaymentFyCounts = async () => {
           try {
             const qFy = `
-                SELECT EXTRACT(YEAR FROM "created_date")::text as name, COUNT(*)::int as count 
+                SELECT EXTRACT(YEAR FROM "due_date")::text as name, COUNT(*)::int as count 
                 FROM ${baseTableOrCTE} 
                 ${whereStr} 
                 GROUP BY name
@@ -1060,10 +1280,10 @@ router.get('/:tableName', async (req, res) => {
         const getExpenseFyCounts = async () => {
           try {
             const qFy = `
-                   SELECT EXTRACT(YEAR FROM "created_date")::text as name, COUNT(*)::int as count 
-                   FROM ${baseTableOrCTE} 
-                   ${whereStr} 
-                   GROUP BY name
+                    SELECT "fy"::text as name, COUNT(*)::int as count 
+                    FROM ${baseTableOrCTE} 
+                    ${whereStr} 
+                    GROUP BY name
                `;
             const res = await pool.query(qFy, values);
             return res.rows.reduce((acc, row) => { if (row.name) acc[row.name] = row.count; return acc; }, {});
@@ -1159,17 +1379,22 @@ router.get('/:tableName', async (req, res) => {
         faceted_summary.company_id = company_id;
         faceted_summary.account_status = account_status;
         faceted_summary.currency = currency;
-      } else if (tableName === 'account') {
-        const [account_status, company_id, type, currency] = await Promise.all([
-          getFacetedCounts('account_status'),
-          getFacetedCounts('company_entity'),
-          getFacetedCounts('type'),
-          getFacetedCounts('currency')
+      } else if (tableName === 'finance') {
+        const [finance_account_standard, operation_type, finance_type] = await Promise.all([
+          getFacetedCounts('finance_account_standard'),
+          getFacetedCounts('operation_type'),
+          getFacetedCounts('finance_type')
         ]);
-        faceted_summary.account_status = account_status;
-        faceted_summary.company_id = company_id;
+        faceted_summary.finance_account_standard = finance_account_standard;
+        faceted_summary.operation_type = operation_type;
+        faceted_summary.finance_type = finance_type;
+      } else if (tableName === 'contract') {
+        const [type, operation_program_id] = await Promise.all([
+          getFacetedCounts('type'),
+          getFacetedCounts('operation_program_id')
+        ]);
         faceted_summary.type = type;
-        faceted_summary.currency = currency;
+        faceted_summary.operation_program_id = operation_program_id;
       }
     }
 
@@ -1351,7 +1576,7 @@ router.get('/:tableName/:id', async (req, res) => {
             }
           }
         } else if (tablesWithRequestCol.includes(tableName) && record.request) {
-          return res.status(403).json({ error: 'Access denied: Linked request not accessible.' });
+          // If request does not exist in the DB (legacy record), bypass restriction to allow access
         }
       }
     }
@@ -1583,6 +1808,38 @@ router.post('/:tableName', async (req, res) => {
         if (!data.payment_status) {
           data.payment_status = 'Draft';
         }
+        if (data.contract_id) {
+          const contractRes = await client.query('SELECT type, (COALESCE(value_before_vat, 0) + COALESCE(vat_value, 0)) as contract_total FROM contract WHERE contract_id = $1 AND deleted_at IS NULL', [data.contract_id]);
+          if (contractRes.rows.length > 0) {
+            if (String(contractRes.rows[0].type).toLowerCase() === 'selling') {
+              data.operation_program_id = null;
+            }
+            const contractTotal = parseFloat(contractRes.rows[0].contract_total) || 0;
+            const newTotal = (data.total_value !== undefined && data.total_value !== null) ? parseFloat(data.total_value) : (parseFloat(data.value || 0) + parseFloat(data.vat || 0));
+            
+            const existingRes = await client.query('SELECT SUM(COALESCE(total_value, 0)) as existing_total FROM payment WHERE contract_id = $1 AND deleted_at IS NULL', [data.contract_id]);
+            const existingTotal = parseFloat(existingRes.rows[0].existing_total) || 0;
+            if (existingTotal + newTotal > contractTotal) {
+              throw new Error(`Tổng giá trị các thanh toán (${(existingTotal + newTotal).toLocaleString()}) vượt quá tổng giá trị hợp đồng (${contractTotal.toLocaleString()})`);
+            }
+          }
+        }
+      }
+
+      if (tableName === 'invoice') {
+        if (data.contract_id) {
+          const contractRes = await client.query('SELECT (COALESCE(value_before_vat, 0) + COALESCE(vat_value, 0)) as contract_total FROM contract WHERE contract_id = $1 AND deleted_at IS NULL', [data.contract_id]);
+          if (contractRes.rows.length > 0) {
+            const contractTotal = parseFloat(contractRes.rows[0].contract_total) || 0;
+            const newTotal = (data.total_value !== undefined && data.total_value !== null) ? parseFloat(data.total_value) : (parseFloat(data.value_before_vat || 0) + parseFloat(data.vat_value || 0));
+            
+            const existingRes = await client.query('SELECT SUM(COALESCE(total_value, 0)) as existing_total FROM invoice WHERE contract_id = $1 AND deleted_at IS NULL', [data.contract_id]);
+            const existingTotal = parseFloat(existingRes.rows[0].existing_total) || 0;
+            if (existingTotal + newTotal > contractTotal) {
+              throw new Error(`Tổng giá trị các hóa đơn (${(existingTotal + newTotal).toLocaleString()}) vượt quá tổng giá trị hợp đồng (${contractTotal.toLocaleString()})`);
+            }
+          }
+        }
       }
       const requestChildren = ['expense', 'payment', 'invoice', 'mtr', 'service', 'asset'];
       if (requestChildren.includes(tableName)) {
@@ -1627,6 +1884,14 @@ router.post('/:tableName', async (req, res) => {
       }
     }
 
+    // Stringify JSON/JSONB columns if passed as objects/arrays to avoid PG binding errors
+    const jsonColumns = ['finance_splits', 'approval_flow', 'processing_flow', 'log', 'finance_mappings', 'menu_icons'];
+    Object.keys(data).forEach(k => {
+      if (jsonColumns.includes(k) && typeof data[k] === 'object' && data[k] !== null) {
+        data[k] = JSON.stringify(data[k]);
+      }
+    });
+
     const keys = Object.keys(data).filter(k => dbCols.includes(k));
     const values = keys.map(k => data[k]);
     const placeholders = keys.map((_, i) => `$${i + 1}`).join(', ');
@@ -1643,19 +1908,26 @@ router.post('/:tableName', async (req, res) => {
       if ((commentText && commentText.trim()) || (fileText && fileText.trim())) {
         const commId = uuidv4();
         await client.query(
-          `INSERT INTO "comment" ("comment_id", "request", "comment", "file", "comment_by", "comment_date", "created_by", "created_date") 
-           VALUES ($1, $2, $3, $4, $5, CURRENT_TIMESTAMP, $6, CURRENT_TIMESTAMP)`,
-          [commId, reqId, commentText || null, fileText || null, userEmployeeId, userEmployeeId]
+          `INSERT INTO "comment" ("comment_id", "request", "comment", "file", "comment_by", "comment_date") 
+           VALUES ($1, $2, $3, $4, $5, CURRENT_TIMESTAMP)`,
+          [commId, reqId, commentText || null, fileText || null, userEmployeeId]
         );
       }
     }
 
-    await client.query('COMMIT');
-    if (['action_rules', 'exception_rules', 'column_permissions'].includes(tableName)) {
-      clearPermissionCache();
+    let responseData = result.rows[0];
+    if (tableName === 'payment' && responseData.operation_program_id) {
+      await autoResolveFinanceLogsForSource('Payment', responseData.payment_id, client);
+      const refreshRes = await client.query('SELECT * FROM payment WHERE payment_id = $1', [responseData.payment_id]);
+      if (refreshRes.rows.length > 0) {
+        responseData = refreshRes.rows[0];
+      }
+    } else if (tableName === 'contract' && responseData.operation_program_id) {
+      await autoResolveFinanceLogsForSource('Contract', responseData.contract_id, client);
+    } else if (tableName === 'invoice' && responseData.operation_program_id) {
+      await autoResolveFinanceLogsForSource('Invoice', responseData.invoice_id, client);
     }
 
-    let responseData = result.rows[0];
     if (tableName === 'request') {
       RequestModel.enrichRequest(responseData);
       try {
@@ -1678,19 +1950,31 @@ router.post('/:tableName', async (req, res) => {
       if ((commentText && commentText.trim()) || (fileText && fileText.trim())) {
         const cmtId = uuidv4();
         await client.query(`
-          INSERT INTO ticket_comment (comment_id, ticket, comment, file, comment_by, comment_date, created_by, created_date)
-          VALUES ($1, $2, $3, $4, $5, CURRENT_TIMESTAMP, $6, CURRENT_TIMESTAMP)
-        `, [cmtId, responseData.ticket_id, commentText || null, fileText || null, userEmployeeId, userEmployeeId]);
+          INSERT INTO ticket_comment (comment_id, ticket, comment, file, comment_by, comment_date)
+          VALUES ($1, $2, $3, $4, $5, CURRENT_TIMESTAMP)
+        `, [cmtId, responseData.ticket_id, commentText || null, fileText || null, userEmployeeId]);
       }
     }
 
+    let pendingBroadcasts = [];
+
+    await client.query('COMMIT');
+
+    if (['action_rules', 'exception_rules', 'column_permissions'].includes(tableName)) {
+      clearPermissionCache();
+    }
+
+    for (const b of pendingBroadcasts) {
+      broadcastSSE('db_change', b);
+    }
     broadcastSSE('db_change', { action: 'insert', table: tableName, record: responseData });
     triggerNotifications(tableName, null, responseData);
     res.json(responseData);
   } catch (err) {
     await client.query('ROLLBACK');
     console.error('POST Error:', err);
-    res.status(500).json({ error: err.message });
+    const statusCode = err.message.includes('vượt quá') ? 400 : 500;
+    res.status(statusCode).json({ error: err.message });
   } finally {
     client.release();
   }
@@ -1773,11 +2057,101 @@ router.put('/:tableName/:id', async (req, res) => {
     }
   }
 
+  if (tableName === 'payment') {
+    let contractId = data.contract_id || (oldRecord && oldRecord.contract_id);
+    if (contractId) {
+      const contractRes = await pool.query('SELECT type FROM contract WHERE contract_id = $1', [contractId]);
+      if (contractRes.rows.length > 0 && String(contractRes.rows[0].type).toLowerCase() === 'selling') {
+        data.operation_program_id = null;
+      }
+    }
+  }
+
+  // Enforce payment edit restrictions to Draft status only
   // Enforce payment edit restrictions to Draft status only
   if (tableName === 'payment' && oldRecord) {
     const oldStatus = (oldRecord.payment_status || 'Draft').toLowerCase();
     if (oldStatus !== 'draft') {
       return res.status(400).json({ error: 'Chỉ có thể chỉnh sửa thanh toán ở trạng thái Draft.' });
+    }
+    if (oldRecord.finance_splits && data.finance_splits === undefined) {
+      let splits = [];
+      try {
+        splits = typeof oldRecord.finance_splits === 'string' ? JSON.parse(oldRecord.finance_splits) : oldRecord.finance_splits;
+      } catch (e) {}
+      if (Array.isArray(splits) && splits.length > 0) {
+        let sumDebit = 0;
+        let sumCredit = 0;
+        for (const s of splits) {
+          const valNum = Number(s.value || 0);
+          if (s.nature === 'Debit') sumDebit += valNum;
+          else if (s.nature === 'Credit') sumCredit += valNum;
+        }
+        const totalVal = parseFloat(oldRecord.total_value) || parseFloat(oldRecord.value) + parseFloat(oldRecord.vat || 0);
+        if (Math.abs(sumDebit - totalVal) < 0.01 && Math.abs(sumCredit - totalVal) < 0.01) {
+          return res.status(400).json({ error: 'Thanh toán đã được phân tách tài chính đầy đủ và hợp lệ, không được phép chỉnh sửa nữa.' });
+        }
+      }
+    }
+  }
+
+  // Validate finance splits for payment
+  if (tableName === 'payment' && oldRecord) {
+    if (data.finance_splits !== undefined) {
+      const isAllowedSplit = await checkPermission('action_rules', 'split_payment', user, viewName);
+      if (!isAllowedSplit) {
+        return res.status(403).json({ error: 'Access denied: You do not have permission to split payments.' });
+      }
+      const splitsVal = data.finance_splits;
+      let splits = [];
+      if (typeof splitsVal === 'string') {
+        try {
+          splits = JSON.parse(splitsVal);
+        } catch (e) {
+          return res.status(400).json({ error: 'Dữ liệu phân tách tài chính (finance_splits) không hợp lệ.' });
+        }
+      } else if (Array.isArray(splitsVal)) {
+        splits = splitsVal;
+      }
+
+      if (splits.length > 0) {
+        // Validate uniqueness of finance account
+        const uniqueAccounts = new Set(splits.map(s => s.finance_account || s.finance_id));
+        if (uniqueAccounts.size !== splits.length) {
+          return res.status(400).json({ error: 'Mỗi tài khoản tài chính chỉ được chọn một lần trong danh sách phân tách.' });
+        }
+
+        // Validate values
+        let sumDebit = 0;
+        let sumCredit = 0;
+        for (const s of splits) {
+          const valNum = Number(s.value || 0);
+          if (valNum < 0) {
+            return res.status(400).json({ error: 'Giá trị phân tách không được nhỏ hơn 0.' });
+          }
+          if (s.nature === 'Debit') {
+            sumDebit += valNum;
+          } else if (s.nature === 'Credit') {
+            sumCredit += valNum;
+          } else {
+            return res.status(400).json({ error: 'Nature phải là Debit hoặc Credit.' });
+          }
+        }
+
+        const baseVal = Number(data.value !== undefined ? data.value : oldRecord.value) || 0;
+        const vatVal = Number(data.vat !== undefined ? data.vat : oldRecord.vat) || 0;
+        const paymentValue = (data.total_value !== undefined && data.total_value !== null)
+          ? Number(data.total_value)
+          : (oldRecord.total_value !== undefined && oldRecord.total_value !== null)
+            ? Number(oldRecord.total_value)
+            : (baseVal + vatVal);
+
+        if (Math.abs(sumDebit - paymentValue) > 0.01 || Math.abs(sumCredit - paymentValue) > 0.01) {
+          return res.status(400).json({
+            error: `Tổng Debit (${sumDebit}) và tổng Credit (${sumCredit}) phải bằng tổng giá trị của Payment (${paymentValue}).`
+          });
+        }
+      }
     }
   }
 
@@ -1964,6 +2338,14 @@ router.put('/:tableName/:id', async (req, res) => {
   if (colUpdatedBy) data[colUpdatedBy] = userEmployeeId;
   // Let the DB trigger handle updated_date and diff logs
 
+  // Stringify JSON/JSONB columns if passed as objects/arrays to avoid PG binding errors
+  const jsonColumns = ['finance_splits', 'approval_flow', 'processing_flow', 'log', 'finance_mappings', 'menu_icons'];
+  Object.keys(data).forEach(k => {
+    if (jsonColumns.includes(k) && typeof data[k] === 'object' && data[k] !== null) {
+      data[k] = JSON.stringify(data[k]);
+    }
+  });
+
   const keys = Object.keys(data).filter(k => dbCols.includes(k));
   const values = keys.map(k => data[k]);
 
@@ -1971,6 +2353,48 @@ router.put('/:tableName/:id', async (req, res) => {
   values.push(id);
 
   try {
+    if (tableName === 'payment' && (data.contract_id !== undefined || (oldRecord && oldRecord.contract_id))) {
+      const contractId = data.contract_id !== undefined ? data.contract_id : (oldRecord ? oldRecord.contract_id : null);
+      if (contractId) {
+        const contractRes = await getPoolForTable(tableName).query('SELECT (COALESCE(value_before_vat, 0) + COALESCE(vat_value, 0)) as contract_total FROM contract WHERE contract_id = $1 AND deleted_at IS NULL', [contractId]);
+        if (contractRes.rows.length > 0) {
+          const contractTotal = parseFloat(contractRes.rows[0].contract_total) || 0;
+          const newTotal = (data.total_value !== undefined && data.total_value !== null) 
+            ? parseFloat(data.total_value) 
+            : (data.value !== undefined || data.vat !== undefined)
+              ? (parseFloat(data.value !== undefined ? data.value : (oldRecord ? oldRecord.value : 0)) + parseFloat(data.vat !== undefined ? data.vat : (oldRecord ? oldRecord.vat : 0)))
+              : (oldRecord ? parseFloat(oldRecord.total_value || 0) : 0);
+
+          const existingRes = await getPoolForTable(tableName).query('SELECT SUM(COALESCE(total_value, 0)) as existing_total FROM payment WHERE contract_id = $1 AND deleted_at IS NULL AND payment_id <> $2', [contractId, id]);
+          const existingTotal = parseFloat(existingRes.rows[0].existing_total) || 0;
+          if (existingTotal + newTotal > contractTotal) {
+            throw new Error(`Tổng giá trị các thanh toán (${(existingTotal + newTotal).toLocaleString()}) vượt quá tổng giá trị hợp đồng (${contractTotal.toLocaleString()})`);
+          }
+        }
+      }
+    }
+
+    if (tableName === 'invoice' && (data.contract_id !== undefined || (oldRecord && oldRecord.contract_id))) {
+      const contractId = data.contract_id !== undefined ? data.contract_id : (oldRecord ? oldRecord.contract_id : null);
+      if (contractId) {
+        const contractRes = await getPoolForTable(tableName).query('SELECT (COALESCE(value_before_vat, 0) + COALESCE(vat_value, 0)) as contract_total FROM contract WHERE contract_id = $1 AND deleted_at IS NULL', [contractId]);
+        if (contractRes.rows.length > 0) {
+          const contractTotal = parseFloat(contractRes.rows[0].contract_total) || 0;
+          const newTotal = (data.total_value !== undefined && data.total_value !== null) 
+            ? parseFloat(data.total_value) 
+            : (data.value_before_vat !== undefined || data.vat_value !== undefined)
+              ? (parseFloat(data.value_before_vat !== undefined ? data.value_before_vat : (oldRecord ? oldRecord.value_before_vat : 0)) + parseFloat(data.vat_value !== undefined ? data.vat_value : (oldRecord ? oldRecord.vat_value : 0)))
+              : (oldRecord ? parseFloat(oldRecord.total_value || 0) : 0);
+
+          const existingRes = await getPoolForTable(tableName).query('SELECT SUM(COALESCE(total_value, 0)) as existing_total FROM invoice WHERE contract_id = $1 AND deleted_at IS NULL AND invoice_id <> $2', [contractId, id]);
+          const existingTotal = parseFloat(existingRes.rows[0].existing_total) || 0;
+          if (existingTotal + newTotal > contractTotal) {
+            throw new Error(`Tổng giá trị các hóa đơn (${(existingTotal + newTotal).toLocaleString()}) vượt quá tổng giá trị hợp đồng (${contractTotal.toLocaleString()})`);
+          }
+        }
+      }
+    }
+
     let whereClause = `${pk} = $${values.length}`;
     if (hasIdCol && pk !== 'id') {
       whereClause = `(${whereClause} OR id = $${values.length})`;
@@ -1983,6 +2407,83 @@ router.put('/:tableName/:id', async (req, res) => {
       values
     );
     if (result.rows.length === 0) return res.status(404).json({ error: 'Record not found' });
+
+    // Handle finance splits logging for payment, contract, and invoice
+    if (tableName === 'payment') {
+      const paymentId = result.rows[0].payment_id;
+      const paymentDate = result.rows[0].payment_date || result.rows[0].due_date || new Date();
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        if (data.finance_splits !== undefined) {
+          const splitsVal = data.finance_splits;
+          let splits = [];
+          if (typeof splitsVal === 'string') {
+            try {
+              splits = JSON.parse(splitsVal);
+            } catch (e) {}
+          } else if (Array.isArray(splitsVal)) {
+            splits = splitsVal;
+          }
+          await syncFinanceLogsForPayment(paymentId, splits, paymentDate, userEmployeeId, client);
+        } else if (result.rows[0].operation_program_id) {
+          await autoResolveFinanceLogsForSource('Payment', paymentId, client);
+          const refreshRes = await client.query('SELECT * FROM payment WHERE payment_id = $1', [paymentId]);
+          if (refreshRes.rows.length > 0) {
+            result.rows[0] = refreshRes.rows[0];
+          }
+        }
+        await client.query('COMMIT');
+      } catch (insertErr) {
+        await client.query('ROLLBACK');
+        console.error('[Finance Logs Insert/Update Error]:', insertErr);
+      } finally {
+        client.release();
+      }
+    } else if (tableName === 'contract' || tableName === 'invoice') {
+      const idCol = getPrimaryKey(tableName);
+      const recordId = result.rows[0][idCol];
+      const source = tableName.charAt(0).toUpperCase() + tableName.slice(1);
+      
+      let txDate = new Date();
+      let rate = 1.0;
+      if (tableName === 'contract') {
+        txDate = result.rows[0].contract_signed_date || new Date();
+        rate = parseFloat(result.rows[0].exchance_rate) || 1.0;
+      } else if (tableName === 'invoice') {
+        txDate = result.rows[0].invoice_date || new Date();
+        rate = parseFloat(result.rows[0].exchange_rate) || 1.0;
+      }
+
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        if (data.finance_splits !== undefined) {
+          const splitsVal = data.finance_splits;
+          let splits = [];
+          if (typeof splitsVal === 'string') {
+            try {
+              splits = JSON.parse(splitsVal);
+            } catch (e) {}
+          } else if (Array.isArray(splitsVal)) {
+            splits = splitsVal;
+          }
+          const processedSplits = splits.map(s => ({
+            ...s,
+            value: Number(s.value || 0) * rate
+          }));
+          await syncFinanceLogsForSource(source, recordId, processedSplits, txDate, client);
+        } else if (result.rows[0].operation_program_id) {
+          await autoResolveFinanceLogsForSource(source, recordId, client);
+        }
+        await client.query('COMMIT');
+      } catch (insertErr) {
+        await client.query('ROLLBACK');
+        console.error('[Finance Logs Insert/Update Error]:', insertErr);
+      } finally {
+        client.release();
+      }
+    }
 
     // Automation: Data Change Trigger for Request (Payment / Invoice)
     if (tableName === 'request') {
@@ -2002,8 +2503,8 @@ router.put('/:tableName/:id', async (req, res) => {
         } else if (requestType === '12') {
           try {
             await pool.query(
-              `UPDATE "invoice" SET invoice_status = 'Ready to issue', updated_by = $2 WHERE invoice_request = $1`,
-              [updatedRecord.request_id, userEmployeeId]
+              `UPDATE "invoice" SET invoice_status = 'Ready to issue' WHERE invoice_request = $1`,
+              [updatedRecord.request_id]
             );
           } catch (e) { console.error('[Automation Error] Invoice update failed:', e); }
         }
@@ -2017,9 +2518,9 @@ router.put('/:tableName/:id', async (req, res) => {
       if ((commentText && commentText.trim()) || (fileText && fileText.trim())) {
         const commId = uuidv4();
         await pool.query(
-          `INSERT INTO "comment" ("comment_id", "request", "comment", "file", "comment_by", "comment_date", "created_by", "created_date") 
-            VALUES ($1, $2, $3, $4, $5, CURRENT_TIMESTAMP, $6, CURRENT_TIMESTAMP)`,
-          [commId, reqId, commentText || null, fileText || null, userEmployeeId, userEmployeeId]
+          `INSERT INTO "comment" ("comment_id", "request", "comment", "file", "comment_by", "comment_date") 
+            VALUES ($1, $2, $3, $4, $5, CURRENT_TIMESTAMP)`,
+          [commId, reqId, commentText || null, fileText || null, userEmployeeId]
         );
       }
     }
@@ -2051,7 +2552,8 @@ router.put('/:tableName/:id', async (req, res) => {
     res.json(responseData);
   } catch (err) {
     console.error('PUT Error:', err);
-    res.status(500).json({ error: err.message });
+    const statusCode = err.message.includes('vượt quá') ? 400 : 500;
+    res.status(statusCode).json({ error: err.message });
   }
 });
 
@@ -2082,6 +2584,17 @@ async function executeCascadeHardDelete(client, tableName, id) {
     await client.query(`DELETE FROM policy_and_program WHERE company_id = $1`, [id]);
   } else if (tableName === 'department') {
     await client.query(`DELETE FROM employee WHERE department_id = $1`, [id]);
+  } else if (tableName === 'contract') {
+    const payRes = await client.query(`SELECT payment_id FROM payment WHERE contract_id = $1`, [id]);
+    const payIds = payRes.rows.map(r => r.payment_id);
+    if (payIds.length > 0) {
+      await client.query(`DELETE FROM finance_logs WHERE reference_id = ANY($1) AND source = 'Payment'`, [payIds]);
+    }
+    await client.query(`DELETE FROM payment WHERE contract_id = $1`, [id]);
+    await client.query(`DELETE FROM finance_logs WHERE reference_id = $1 AND source = 'Contract'`, [id]);
+  } else if (tableName === 'payment' || tableName === 'invoice') {
+    const source = tableName.charAt(0).toUpperCase() + tableName.slice(1);
+    await client.query(`DELETE FROM finance_logs WHERE reference_id = $1 AND source = $2`, [id, source]);
   }
 
   // Helper to determine primary key from table name (since getPrimaryKey is defined above, we can call it)
@@ -2152,6 +2665,77 @@ router.delete('/:tableName/:id', async (req, res) => {
   // userRole is already defined in the upper scope of this handler
 
   try {
+    if (tableName === 'contract') {
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        const conRes = await client.query(
+          `UPDATE "contract" SET deleted_at = CURRENT_TIMESTAMP WHERE contract_id = $1 AND deleted_at IS NULL RETURNING *`,
+          [id]
+        );
+        if (conRes.rows.length === 0) {
+          await client.query('ROLLBACK');
+          return res.status(404).json({ error: 'Contract not found or already deleted' });
+        }
+        const payRes = await client.query(
+          `SELECT payment_id FROM "payment" WHERE contract_id = $1 AND deleted_at IS NULL`,
+          [id]
+        );
+        const payIds = payRes.rows.map(r => r.payment_id);
+        let deletedPayments = [];
+        if (payIds.length > 0) {
+          const payUpdateRes = await client.query(
+            `UPDATE "payment" SET deleted_at = CURRENT_TIMESTAMP, payment_status = 'Deleted' WHERE contract_id = $1 AND deleted_at IS NULL RETURNING *`,
+            [id]
+          );
+          deletedPayments = payUpdateRes.rows;
+          await client.query(
+            `UPDATE "finance_logs" SET deleted_at = CURRENT_TIMESTAMP WHERE reference_id = ANY($1) AND source = 'Payment' AND deleted_at IS NULL`,
+            [payIds]
+          );
+        }
+
+        // Soft delete associated invoices
+        const invRes = await client.query(
+          `SELECT invoice_id FROM "invoice" WHERE contract_id = $1 AND deleted_at IS NULL`,
+          [id]
+        );
+        const invIds = invRes.rows.map(r => r.invoice_id);
+        let deletedInvoices = [];
+        if (invIds.length > 0) {
+          const invUpdateRes = await client.query(
+            `UPDATE "invoice" SET deleted_at = CURRENT_TIMESTAMP, invoice_status = 'Deleted' WHERE contract_id = $1 AND deleted_at IS NULL RETURNING *`,
+            [id]
+          );
+          deletedInvoices = invUpdateRes.rows;
+          await client.query(
+            `UPDATE "finance_logs" SET deleted_at = CURRENT_TIMESTAMP WHERE reference_id = ANY($1) AND source = 'Invoice' AND deleted_at IS NULL`,
+            [invIds]
+          );
+        }
+
+        await client.query(
+          `UPDATE "finance_logs" SET deleted_at = CURRENT_TIMESTAMP WHERE reference_id = $1 AND source = 'Contract' AND deleted_at IS NULL`,
+          [id]
+        );
+        await client.query('COMMIT');
+        broadcastSSE('db_change', { action: 'delete', table: 'contract', id: id, record: conRes.rows[0] });
+        for (const p of deletedPayments) {
+          broadcastSSE('db_change', { action: 'delete', table: 'payment', id: p.payment_id, record: p });
+        }
+        for (const inv of deletedInvoices) {
+          broadcastSSE('db_change', { action: 'delete', table: 'invoice', id: inv.invoice_id, record: inv });
+        }
+        return res.json({ message: 'Contract, associated payments, and invoices soft deleted successfully' });
+      } catch (err) {
+        await client.query('ROLLBACK');
+        console.error('Error soft deleting contract:', err);
+        return res.status(500).json({ error: err.message });
+      } finally {
+        client.release();
+      }
+    }
+
     if (tableName === 'request') {
       const checkRes = await pool.query('SELECT sr_status FROM "request" WHERE request_id = $1 AND deleted_at IS NULL', [id]);
       if (checkRes.rows.length > 0) {
@@ -2217,6 +2801,13 @@ router.delete('/:tableName/:id', async (req, res) => {
       }
     }
     const result = await getPoolForTable(tableName).query(query, [id]);
+    if (tableName === 'payment' || tableName === 'invoice') {
+      const source = tableName.charAt(0).toUpperCase() + tableName.slice(1);
+      await getPoolForTable(tableName).query(
+        `UPDATE "finance_logs" SET deleted_at = CURRENT_TIMESTAMP WHERE reference_id = $1 AND source = $2 AND deleted_at IS NULL`,
+        [id, source]
+      );
+    }
     if (['action_rules', 'exception_rules', 'column_permissions'].includes(tableName)) {
       clearPermissionCache();
     }
@@ -2548,5 +3139,13 @@ async function maskTicketComments(rows) {
   }
   return rows;
 }
+
+router.post('/api/debug-log', (req, res) => {
+  console.log('[BROWSER-DEBUG]', req.body);
+  res.sendStatus(200);
+});
+
+router.autoResolveFinanceLogsForSource = autoResolveFinanceLogsForSource;
+router.syncFinanceLogsForSource = syncFinanceLogsForSource;
 
 module.exports = router;

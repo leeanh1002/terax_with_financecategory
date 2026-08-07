@@ -21,8 +21,7 @@ const FILES_TO_SYNC = [
 ];
 
 const LOCAL_TARGETS = [
-  '/opt/app/terax',
-  ...Array.from({ length: 15 }, (_, i) => `/opt/app/demoapp${String(i + 1).padStart(2, '0')}`)
+  '/opt/app/terax'
 ];
 
 const SSH_CONFIG = {
@@ -122,8 +121,7 @@ async function main() {
   // 3. Restart K8s deployments
   console.log('\n--- 3. Restarting Kubernetes deployments ---');
   const deployments = [
-    'crc-app-deployment',
-    ...Array.from({ length: 15 }, (_, i) => `crc-deployment-demoapp${String(i + 1).padStart(2, '0')}`)
+    'crc-app-deployment'
   ];
 
   for (const dep of deployments) {
