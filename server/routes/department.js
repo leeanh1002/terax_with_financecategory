@@ -6,7 +6,7 @@ const { broadcastSSE } = require('../helpers/sseHelper');
 
 // GET all
 router.get('/', async (req, res) => {
-  const { search, ...filters } = req.query;
+  const { search, sort_by, sort_dir, ...filters } = req.query;
   const isSuperAdmin = req.user && req.user.role && req.user.role.toUpperCase() === 'SUPER ADMIN';
   try {
     let whereClauses = isSuperAdmin ? [] : ['d.deleted_at IS NULL'];
@@ -22,6 +22,19 @@ router.get('/', async (req, res) => {
       valIdx++;
     }
 
+    let orderBy = 'd.department_name';
+    if (sort_by) {
+      const allowedCols = ['department_id', 'department_name', 'company_shortname'];
+      if (allowedCols.includes(sort_by)) {
+        const dir = (sort_dir && sort_dir.toUpperCase() === 'ASC') ? 'ASC' : 'DESC';
+        if (sort_by === 'company_shortname') {
+          orderBy = `mc.company_shortname ${dir}`;
+        } else {
+          orderBy = `d."${sort_by}" ${dir}`;
+        }
+      }
+    }
+
     if (search) {
       whereClauses.push(`"DEPARTMENT"::text ILIKE $${valIdx}`);
       values.push(`%${search}%`);
@@ -35,7 +48,7 @@ router.get('/', async (req, res) => {
       FROM DEPARTMENT d
       LEFT JOIN MY_COMPANY mc ON d.company_id = mc.my_company_id
       ${whereStr}
-      ORDER BY d.department_name
+      ORDER BY ${orderBy}
     `;
 
     const result = await pool.query(query, values);
