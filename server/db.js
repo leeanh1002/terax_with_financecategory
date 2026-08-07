@@ -800,6 +800,14 @@ pool.query(`
     ('edit_my_company', 'my_company', NULL, 'Edit Company (My Company)', 'Edit internal company records'),
     ('delete_my_company', 'my_company', NULL, 'Delete Company (My Company)', 'Delete internal company records'),
 
+    ('add_finance', 'finance', NULL, 'Add Finance Category', 'Add new finance category records'),
+    ('edit_finance', 'finance', NULL, 'Edit Finance Category', 'Edit finance category records'),
+    ('delete_finance', 'finance', NULL, 'Delete Finance Category', 'Delete finance category records'),
+
+    ('add_finance_logs', 'finance_logs', NULL, 'Add Finance Log', 'Add new finance log records'),
+    ('edit_finance_logs', 'finance_logs', NULL, 'Edit Finance Log', 'Edit finance log records'),
+    ('delete_finance_logs', 'finance_logs', NULL, 'Delete Finance Log', 'Delete finance log records'),
+
     ('add_department', 'department', NULL, 'Add Department', 'Add new department records'),
     ('edit_department', 'department', NULL, 'Edit Department', 'Edit department records'),
     ('delete_department', 'department', NULL, 'Delete Department', 'Delete department records'),
@@ -888,7 +896,7 @@ pool.query(`
 
   -- Create custom performance indexes for sorting columns to speed up page/menu switching
   CREATE INDEX IF NOT EXISTS idx_payment_due_date ON payment (due_date DESC NULLS LAST);
-  CREATE INDEX IF NOT EXISTS idx_expense_created_date ON expense (created_date DESC NULLS LAST);
+  DROP INDEX IF EXISTS idx_expense_created_date;
   CREATE INDEX IF NOT EXISTS idx_service_end_date ON service (end_date DESC NULLS LAST);
   CREATE INDEX IF NOT EXISTS idx_asset_purchase_date ON asset (purchase_date DESC NULLS LAST);
   CREATE INDEX IF NOT EXISTS idx_mtr_transaction_date ON mtr (transaction_date DESC NULLS LAST);
@@ -1052,9 +1060,17 @@ pool.query(`
 
       IF user_val IS NULL OR user_val = '' THEN
           IF (TG_OP = 'DELETE') THEN
-              user_val := COALESCE(OLD.updated_by, OLD.created_by, 'system');
+              user_val := COALESCE(
+                  to_jsonb(OLD) ->> 'updated_by',
+                  to_jsonb(OLD) ->> 'created_by',
+                  'system'
+              );
           ELSE
-              user_val := COALESCE(NEW.updated_by, NEW.created_by, 'system');
+              user_val := COALESCE(
+                  to_jsonb(NEW) ->> 'updated_by',
+                  to_jsonb(NEW) ->> 'created_by',
+                  'system'
+              );
           END IF;
       END IF;
 
@@ -1070,13 +1086,6 @@ pool.query(`
 
       ELSIF (TG_OP = 'UPDATE') THEN
           v_action := 'updated record';
-          
-          -- Set updated_date automatically in NEW record if columns exist
-          BEGIN
-              NEW.updated_date := CURRENT_TIMESTAMP;
-          EXCEPTION WHEN OTHERS THEN
-              -- Ignore if column doesn't exist
-          END;
 
           SELECT jsonb_object_agg(key, jsonb_build_object('old', old_val, 'new', new_val)) INTO changed_fields
           FROM (
@@ -1106,19 +1115,41 @@ pool.query(`
   END;
   $$ LANGUAGE plpgsql;
 
+  -- Ensure all tables have log columns, drop deprecated columns, and register the trigger
   DO $$
   DECLARE
       r RECORD;
   BEGIN
       FOR r IN (
           SELECT table_name 
-          FROM information_schema.columns 
-          WHERE column_name = 'log' AND table_schema = current_schema()
-          INTERSECT
-          SELECT table_name 
-          FROM information_schema.columns 
-          WHERE column_name = 'updated_date' AND table_schema = current_schema()
+          FROM information_schema.tables 
+          WHERE table_schema = current_schema() 
+            AND table_type = 'BASE TABLE'
+            AND table_name NOT IN ('pg_stat_statements', 'push_subscriptions', 'audit_logs')
       ) LOOP
+          -- 1. Ensure log column exists as JSONB
+          IF NOT EXISTS (
+              SELECT 1 FROM information_schema.columns 
+              WHERE table_schema = current_schema() AND table_name = r.table_name AND column_name = 'log'
+          ) THEN
+              EXECUTE format('ALTER TABLE %I ADD COLUMN log jsonb DEFAULT ''[]''::jsonb', r.table_name);
+          END IF;
+
+          -- 2. Drop deprecated columns if they exist
+          IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = r.table_name AND column_name = 'created_by') THEN
+              EXECUTE format('ALTER TABLE %I DROP COLUMN created_by', r.table_name);
+          END IF;
+          IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = r.table_name AND column_name = 'created_date') THEN
+              EXECUTE format('ALTER TABLE %I DROP COLUMN created_date', r.table_name);
+          END IF;
+          IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = r.table_name AND column_name = 'updated_by') THEN
+              EXECUTE format('ALTER TABLE %I DROP COLUMN updated_by', r.table_name);
+          END IF;
+          IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = r.table_name AND column_name = 'updated_date') THEN
+              EXECUTE format('ALTER TABLE %I DROP COLUMN updated_date', r.table_name);
+          END IF;
+
+          -- 3. Register the trigger
           EXECUTE format('DROP TRIGGER IF EXISTS trg_audit_log ON %I', r.table_name);
           EXECUTE format('CREATE TRIGGER trg_audit_log BEFORE INSERT OR UPDATE OR DELETE ON %I FOR EACH ROW EXECUTE FUNCTION audit_log_trigger()', r.table_name);
       END LOOP;
@@ -1301,7 +1332,152 @@ pool.query(`
           EXECUTE format('DROP TRIGGER IF EXISTS trg_cascade_soft_delete ON %I', r.table_name);
           EXECUTE format('CREATE TRIGGER trg_cascade_soft_delete AFTER UPDATE ON %I FOR EACH ROW EXECUTE FUNCTION cascade_soft_delete_trigger()', r.table_name);
       END LOOP;
+    -- Rename columns on operation_program if they exist
+    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'operation_program' AND column_name = 'expense_code') THEN
+      ALTER TABLE "operation_program" RENAME COLUMN "expense_code" TO "payment_code";
+    END IF;
+    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'operation_program' AND column_name = 'expense_name') THEN
+      ALTER TABLE "operation_program" RENAME COLUMN "expense_name" TO "payment_name";
+    END IF;
+
+    -- Add columns to operation_program if not exist
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'operation_program' AND column_name = 'department_id') THEN
+      ALTER TABLE "operation_program" ADD COLUMN "department_id" varchar(50);
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'operation_program' AND column_name = 'company_id') THEN
+      ALTER TABLE "operation_program" ADD COLUMN "company_id" varchar(50);
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'operation_program' AND column_name = 'finance_mappings') THEN
+      ALTER TABLE "operation_program" ADD COLUMN "finance_mappings" jsonb DEFAULT '[]'::jsonb;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'operation_program' AND column_name = 'payment_type') THEN
+      ALTER TABLE "operation_program" ADD COLUMN "payment_type" varchar(50);
+    END IF;
+
+    -- Add operation_program_id column to contract table if not exists
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'contract' AND column_name = 'operation_program_id') THEN
+      ALTER TABLE "contract" ADD COLUMN "operation_program_id" varchar(50);
+    END IF;
+
+    -- Add finance_splits column to contract table if not exists
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'contract' AND column_name = 'finance_splits') THEN
+      ALTER TABLE "contract" ADD COLUMN "finance_splits" jsonb DEFAULT '[]'::jsonb;
+    END IF;
+
+    -- Add operation_program_id column to invoice table if not exists
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'invoice' AND column_name = 'operation_program_id') THEN
+      ALTER TABLE "invoice" ADD COLUMN "operation_program_id" varchar(50);
+    END IF;
+
+    -- Add finance_splits column to invoice table if not exists
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'invoice' AND column_name = 'finance_splits') THEN
+      ALTER TABLE "invoice" ADD COLUMN "finance_splits" jsonb DEFAULT '[]'::jsonb;
+    END IF;
+
+    -- Add operation_program_id column to payment table if not exists
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'payment' AND column_name = 'operation_program_id') THEN
+      ALTER TABLE "payment" ADD COLUMN "operation_program_id" varchar(50);
+    END IF;
+
+    -- Drop obsolete expense_type column on operation_program if it exists
+    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'operation_program' AND column_name = 'expense_type') THEN
+      ALTER TABLE "operation_program" DROP COLUMN "expense_type";
+    END IF;
+
+    -- Drop fk_finance_logs_payment constraint on finance_logs if it exists
+    IF EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_finance_logs_payment') THEN
+      ALTER TABLE "finance_logs" DROP CONSTRAINT "fk_finance_logs_payment";
+    END IF;
+
+    -- Rename columns on finance_logs if they exist
+    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'finance_logs' AND column_name = 'payment_id') THEN
+      ALTER TABLE "finance_logs" RENAME COLUMN "payment_id" TO "reference_id";
+    END IF;
+
+    -- Add source column to finance_logs if not exists
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'finance_logs' AND column_name = 'source') THEN
+      ALTER TABLE "finance_logs" ADD COLUMN "source" varchar(50);
+    END IF;
   END $$;
+
+  -- Drop temporary tables if they exist (Option 2 cleanup)
+  DROP TABLE IF EXISTS public.contract_payment CASCADE;
+  DROP TABLE IF EXISTS public.contract_invoice CASCADE;
+
+  -- Add contract_id columns to payment and invoice tables if not exists
+  ALTER TABLE public.payment ADD COLUMN IF NOT EXISTS contract_id character varying(50);
+  ALTER TABLE public.invoice ADD COLUMN IF NOT EXISTS contract_id character varying(50);
+  ALTER TABLE public.invoice ADD COLUMN IF NOT EXISTS payment_id character varying(50);
+
+  -- Add source columns to payment and invoice tables if not exists
+  ALTER TABLE public.payment ADD COLUMN IF NOT EXISTS source character varying(50) DEFAULT 'Request';
+  ALTER TABLE public.invoice ADD COLUMN IF NOT EXISTS source character varying(50) DEFAULT 'Request';
+
+  -- Add columns to invoice table for VAT and Total Value calculations
+  ALTER TABLE public.invoice ADD COLUMN IF NOT EXISTS total_value numeric;
+  ALTER TABLE public.invoice ADD COLUMN IF NOT EXISTS total_value_in_vnd numeric;
+  ALTER TABLE public.invoice ADD COLUMN IF NOT EXISTS value_in_vnd numeric;
+  ALTER TABLE public.invoice ADD COLUMN IF NOT EXISTS vat_value_in_vnd numeric;
+
+  -- Backfill contract_id in payment table
+  UPDATE public.payment p
+  SET contract_id = c.contract_id, source = 'Contract'
+  FROM public.contract c
+  WHERE p.contractspood = c.contractspood_no AND p.contract_id IS NULL;
+
+  -- Backfill source in invoice table
+  UPDATE public.invoice
+  SET source = 'Contract'
+  WHERE contract_id IS NOT NULL AND source IS DISTINCT FROM 'Contract';
+
+  -- Set default source for remaining payments & invoices
+  UPDATE public.payment SET source = 'Request' WHERE source IS NULL;
+  UPDATE public.invoice SET source = 'Request' WHERE source IS NULL;
+
+  -- Create or replace function to sync request from contract
+  CREATE OR REPLACE FUNCTION public.sync_request_and_source_from_contract()
+  RETURNS TRIGGER AS $sync_req$
+  BEGIN
+      IF NEW.contract_id IS NOT NULL THEN
+          SELECT request INTO NEW.request FROM public.contract WHERE contract_id = NEW.contract_id;
+          NEW.source := 'Contract';
+      ELSE
+          IF NEW.source IS NULL THEN
+              NEW.source := 'Request';
+          END IF;
+      END IF;
+      RETURN NEW;
+  END;
+  $sync_req$ LANGUAGE plpgsql;
+
+  -- Create triggers on payment and invoice to sync request BEFORE INSERT OR UPDATE
+  DROP TRIGGER IF EXISTS trg_sync_payment_request ON public.payment;
+  CREATE TRIGGER trg_sync_payment_request
+  BEFORE INSERT OR UPDATE OF contract_id ON public.payment
+  FOR EACH ROW EXECUTE FUNCTION public.sync_request_and_source_from_contract();
+
+  DROP TRIGGER IF EXISTS trg_sync_invoice_request ON public.invoice;
+  CREATE TRIGGER trg_sync_invoice_request
+  BEFORE INSERT OR UPDATE OF contract_id ON public.invoice
+  FOR EACH ROW EXECUTE FUNCTION public.sync_request_and_source_from_contract();
+
+  -- Create or replace function to propagate request changes from contract
+  CREATE OR REPLACE FUNCTION public.propagate_contract_request_change()
+  RETURNS TRIGGER AS $prop_req$
+  BEGIN
+      IF OLD.request IS DISTINCT FROM NEW.request THEN
+          UPDATE public.payment SET request = NEW.request WHERE contract_id = NEW.contract_id;
+          UPDATE public.invoice SET request = NEW.request WHERE contract_id = NEW.contract_id;
+      END IF;
+      RETURN NEW;
+  END;
+  $prop_req$ LANGUAGE plpgsql;
+
+  -- Create trigger on contract to propagate request changes AFTER UPDATE
+  DROP TRIGGER IF EXISTS trg_propagate_contract_request ON public.contract;
+  CREATE TRIGGER trg_propagate_contract_request
+  AFTER UPDATE OF request ON public.contract
+  FOR EACH ROW EXECUTE FUNCTION public.propagate_contract_request_change();
 `).then(async () => {
     console.log('Auto-migration finished.');
     try {
@@ -1380,6 +1556,14 @@ async function migrateCompanyData() {
       updatedCount++;
     }
     console.log(`✅ Successfully migrated ${updatedCount} account records to valid my_company IDs.`);
+
+    // Migrate operation_program records where company_id = '3' to '1'
+    const opRes = await pool.query('UPDATE "operation_program" SET company_id = \'1\' WHERE company_id = \'3\'');
+    console.log(`✅ Migrated ${opRes.rowCount} operation program records from company 3 to 1.`);
+
+    // Migrate finance_logs source field to 'Payment' if currently null
+    const flRes = await pool.query('UPDATE "finance_logs" SET source = \'Payment\' WHERE source IS NULL');
+    console.log(`✅ Set source='Payment' on ${flRes.rowCount} legacy finance logs.`);
   } catch (err) {
     console.error('Failed to run company data migration:', err);
   }
@@ -1394,7 +1578,7 @@ async function seedDefaultPermissions() {
     'permissions', 'request', 'comment', 'expense', 'payment',
     'invoice', 'mtr', 'operation_program', 'account', 'service',
     'asset', 'exception_rules', 'action_rules', 'my_location',
-    'request_activity_log', 'logs',
+    'request_activity_log', 'logs', 'finance', 'finance_logs',
     // Virtual dashboard views
     'my_request', 'my_approval', 'my_task', 'my_team',
     'cms_tenant_info', 'support',

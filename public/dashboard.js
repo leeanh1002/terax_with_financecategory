@@ -480,7 +480,7 @@ function dashUpdateBadges() {
     // Update stat card for tasks
     const taskStatVal = document.getElementById('stat-val-home');
     if (taskStatVal) {
-        taskStatVal.textContent = taskCount > 0 ? taskCount : '—';
+        taskStatVal.textContent = taskCount > 0 ? formatNumber(taskCount) : '—';
         taskStatVal.className = 'stat-card-value' + (taskCount === 0 ? ' placeholder' : '');
     }
 }
