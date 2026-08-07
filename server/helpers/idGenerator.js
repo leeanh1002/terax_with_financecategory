@@ -5,7 +5,7 @@ const tableConfigs = {
   account: { pk: 'account_id', prefix: '', regex: /^(?:ACC-)?(\d+)$/i },
   company: { pk: 'company_id', prefix: '', regex: /^(?:COMP-)?(\d+)$/i, padding: 3 },
   contact: { pk: 'contact_id', prefix: '', regex: /^(?:CONT-)?(\d+)$/i, padding: 3 },
-  contract: { pk: 'contract_id', prefix: '', regex: /^(?:CTR-|CON-)?(\d+)$/i, padding: 3 },
+  contract: { pk: 'contract_id', prefix: 'CON-', regex: /^(?:CTR-|CON-)?(\d+)$/i, padding: 3 },
   employee: { pk: 'employee_id', prefix: '', regex: /^(?:EMP-)?(\d+)$/i, padding: 4 },
   employee_active: { pk: 'employee_id', prefix: '', regex: /^(?:EMP-)?(\d+)$/i, padding: 4 },
   invoice: { pk: 'invoice_id', prefix: '', regex: /^(?:INV-)?(\d+)$/i },
@@ -14,6 +14,7 @@ const tableConfigs = {
   policy_and_program: { pk: 'policy_id', prefix: '', regex: /^(?:POL-)?(\d+)$/i },
   ticket: { pk: 'ticket_id', prefix: '', regex: /^(?:TKT-)?(\d+)$/i },
   ticket_type: { pk: 'ticket_type_id', prefix: '', regex: /^(?:TTY-)?(\d+)$/i },
+  finance_logs: { pk: 'finance_log_id', prefix: 'FL-', regex: /^(?:FL-)?(\d+)$/i },
   
   // Existing tables from dynamic_crud
   department: { pk: 'department_id', prefix: '', regex: /^(?:DEP-)?(\d+)$/i },
@@ -34,9 +35,6 @@ async function generateSequentialId(tableName, client) {
   }
 
   const pk = config.pk;
-  
-  // Lock the table to prevent concurrent duplicate ID generation
-  await client.query(`LOCK TABLE "${tableName}" IN SHARE ROW EXCLUSIVE MODE`);
   
   // Select all current IDs
   const result = await client.query(`SELECT "${pk}" FROM "${tableName}"`);

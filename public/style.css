@@ -3348,6 +3348,15 @@ body:not([data-theme="light"]) .form-multiselect-container {
   border-color: var(--accent-hover) !important;
 }
 
+.form-multiselect-pill.pill-disabled {
+  background: #F3F4F6 !important;
+  border-color: #E5E7EB !important;
+  color: #9CA3AF !important;
+  cursor: not-allowed !important;
+  pointer-events: none !important;
+  opacity: 0.6 !important;
+}
+
 /* Dark mode overrides */
 body:not([data-theme="light"]) .form-multiselect-pill {
   background: rgba(255, 255, 255, 0.05) !important;

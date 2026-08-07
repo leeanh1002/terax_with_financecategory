@@ -230,14 +230,13 @@ router.post('/sync-comment', verifyHmacSignature, async (req, res) => {
     await pool.query(`
       INSERT INTO ${targetTable} (
         comment_id, ${targetCol}, comment, file, link, comment_by, comment_date, 
-        reply_to, tag, created_by, created_date, updated_by, updated_date
+        reply_to, tag
       )
-      VALUES ($1, $2, $3, $4, $5, $6, COALESCE($7, CURRENT_TIMESTAMP), $8, $9, $10, COALESCE($11, CURRENT_TIMESTAMP), $12, COALESCE($13, CURRENT_TIMESTAMP))
+      VALUES ($1, $2, $3, $4, $5, $6, COALESCE($7, CURRENT_TIMESTAMP), $8, $9)
       ON CONFLICT (comment_id) DO UPDATE SET
         comment = EXCLUDED.comment,
         file = EXCLUDED.file,
-        link = EXCLUDED.link,
-        updated_date = CURRENT_TIMESTAMP
+        link = EXCLUDED.link
     `, [
       comment_id,
       targetParentId,
@@ -247,11 +246,7 @@ router.post('/sync-comment', verifyHmacSignature, async (req, res) => {
       finalCommentBy,
       comment_date,
       reply_to,
-      tag,
-      finalCreatedBy,
-      created_date,
-      updated_by || finalCreatedBy,
-      updated_date
+      tag
     ]);
 
     broadcastSSE({ type: 'update', table: targetTable, id: comment_id, request_id: targetParentId });

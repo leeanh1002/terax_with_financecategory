@@ -141,9 +141,6 @@ router.post('/revert', async (req, res) => {
       return res.json({ message: 'No fields needed to be changed for this revert.', row: currentRecord });
     }
 
-    // Explicitly set updated_by for the revert action
-    revertedData.updated_by = userEmail;
-
     const setClauses = [];
     const values = [];
     let paramIndex = 1;
@@ -153,11 +150,6 @@ router.post('/revert', async (req, res) => {
       values.push(revertedData[key]);
       paramIndex++;
     }
-
-    // Add updated_by
-    setClauses.push(`"updated_by" = $${paramIndex}`);
-    values.push(userEmail);
-    paramIndex++;
 
     // Add PK as final parameter
     values.push(recordId);
