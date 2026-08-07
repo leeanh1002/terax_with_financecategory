@@ -439,7 +439,7 @@ const MODULES = {
     endpoint: '/table/request',
     pk: 'request_id',
     icon: '🛠️',
-    children: ['comment', 'expense', 'payment', 'invoice', 'mtr', 'service', 'asset', 'logs'],
+    children: ['comment', 'expense', 'payment', 'invoice', 'mtr', 'service', 'asset', 'contract', 'logs'],
     columns: [
       { key: 'request_id', label: 'ID', hidden: true },
       { key: 'description', label: 'Description' },
@@ -510,6 +510,60 @@ const MODULES = {
       const procStatus = r.process_status || '';
       return [pName, desc, procStatus, reqId].filter(x => x !== null && x !== undefined && x !== '').join(' | ');
     },
+  },
+
+  contract: {
+    label: 'Contracts',
+    subtitle: 'Manage contracts',
+    endpoint: '/table/contract',
+    pk: 'contract_id',
+    icon: '📄',
+    columns: [
+      { key: 'contract_id', label: 'Contract ID', hidden: true },
+      { key: 'request', label: 'Request', optionsFrom: 'request', optionValue: 'request_id', optionLabel: 'description' },
+      { key: 'contract_name_or_description', label: 'Contract Name/Description' },
+      { key: 'type', label: 'Type' },
+      { key: 'operation_program_id', label: 'Accounting Rule', optionsFrom: 'operation_program', optionValue: 'oper_id', optionLabel: 'payment_name' },
+      { key: 'value_before_vat', label: 'Value Before VAT' },
+      { key: 'vat_value', label: 'VAT Value' },
+      { key: 'total_value', label: 'Total Value' },
+      { key: 'currency', label: 'Currency' },
+    ],
+    fields: [
+      { key: 'request', label: 'REQUEST', type: 'select', optionsFrom: 'request', optionValue: 'request_id', optionLabel: 'description', required: true },
+      { key: 'contract_name_or_description', label: 'CONTRACT NAME OR DESCRIPTION', type: 'textarea', full: true, required: true },
+      { key: 'type', label: 'CONTRACT TYPE', type: 'select', options: ['Selling', 'Buying'], required: true, onchange: 'handleContractTypeChange(this)' },
+      { key: 'operation_program_id', label: 'ACCOUNTING RULE', type: 'select', optionsFrom: 'operation_program', optionValue: 'oper_id', optionLabel: 'payment_name' },
+      { key: 'value_before_vat', label: 'VALUE BEFORE VAT', type: 'text', required: true },
+      { key: 'vat_value', label: 'VAT VALUE', type: 'text', required: true },
+      { key: 'currency', label: 'CURRENCY', type: 'select', options: ['VND', 'USD', 'EUR', 'MMK', 'SGD', 'THB'], required: true },
+      { key: 'exchance_rate', label: 'EXCHANGE RATE', type: 'text', required: true },
+      { key: 'contract_owner', label: 'CONTRACT OWNER', type: 'select', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name' },
+      { key: 'contractor', label: 'CONTRACTOR', type: 'select', optionsFrom: 'company', optionValue: 'company_id', optionLabel: 'company_fullname' },
+      { key: 'project', label: 'PROJECT', type: 'text' },
+      { key: 'contractspood_no', label: 'CONTRACT NO', type: 'text' },
+      { key: 'contract_signed_date', label: 'SIGNED DATE', type: 'date' },
+    ],
+    detailFields: [
+      { section: 'contract information' },
+      { key: 'contract_id', label: 'CONTRACT ID' },
+      { key: 'type', label: 'CONTRACT TYPE' },
+      { key: 'operation_program_id', label: 'ACCOUNTING RULE', optionsFrom: 'operation_program' },
+      { key: 'contractspood_no', label: 'CONTRACT NO' },
+      { key: 'contract_signed_date', label: 'SIGNED DATE' },
+      { section: 'financial details' },
+      { key: 'value_before_vat', label: 'VALUE BEFORE VAT' },
+      { key: 'vat_value', label: 'VAT VALUE' },
+      { key: 'currency', label: 'CURRENCY' },
+      { key: 'exchance_rate', label: 'EXCHANGE RATE' },
+      { section: 'parties & project' },
+      { key: 'contract_owner', label: 'CONTRACT OWNER', optionsFrom: 'employee' },
+      { key: 'contractor', label: 'CONTRACTOR', optionsFrom: 'company' },
+      { key: 'project', label: 'PROJECT' },
+      { key: 'request', label: 'REQUEST', optionsFrom: 'request', full: true },
+    ],
+    displayName: (r) => r.contract_name_or_description || r.contract_id,
+    children: ['invoice', 'payment', 'finance_splits']
   },
 
   support: {
@@ -671,7 +725,6 @@ const MODULES = {
       { key: 'request', label: 'REQUEST', optionsFrom: 'request', optionValue: 'request_id', optionLabel: 'description', full: true },
       { section: 'additional info' },
       { key: 'expense_id', label: 'EXPENSE ID' },
-      { key: 'created_date', label: 'CREATED DATE' },
       { key: 'fy', label: 'FY' }
     ],
     displayName: (r) => r.expense || r.expense_id,
@@ -685,6 +738,7 @@ const MODULES = {
     icon: '💳',
     columns: [
       { key: 'payment_description', label: 'Payment Description' },
+      { key: 'operation_program_id', label: 'Accounting Rule', optionsFrom: 'operation_program', optionValue: 'oper_id', optionLabel: 'payment_name' },
       { key: 'payment_type', label: 'Payment Type' },
       { key: 'payment_status', label: 'Payment Status', badge: true },
       { key: 'due_date', label: 'Due Date' },
@@ -725,29 +779,38 @@ const MODULES = {
       },
       { key: 'currency', label: 'CURRENCY', type: 'select', options: ['VND', 'USD', 'EUR', 'MMK', 'SGD', 'THB'], onchange: 'handlePaymentValueChange()', required: true },
       { key: 'value', label: 'VALUE', type: 'text', onchange: 'handlePaymentValueChange()', required: true },
+      { key: 'vat', label: 'VAT', type: 'text', onchange: 'handlePaymentValueChange()', defaultValue: '0' },
+      { key: 'total_value', label: 'TOTAL VALUE', type: 'text', createReadonly: true, editReadonly: true },
       { key: 'exchange_rate', label: 'EXCHANGE RATE', type: 'text', onchange: 'handlePaymentValueChange()', required: true },
       { key: 'value_in_vnd', label: 'VALUE IN VND', type: 'text', createReadonly: true, editReadonly: true },
       { key: 'payment_method', label: 'PAYMENT METHOD', type: 'segmented', options: ['Bank TT', 'Cash', 'Other'], defaultValue: 'Bank TT', required: true },
       { key: 'due_date', label: 'DUE DATE', type: 'date', minDate: 'today', required: true },
       { section: 'payment information' },
       { key: 'payment_type', label: 'PAYMENT TYPE', type: 'segmented', options: ['Outgoing', 'Incoming'], defaultValue: 'Outgoing', onchange: 'handlePaymentTypeChange()', required: true },
+      { key: 'operation_program_id', label: 'Accounting Rule', type: 'select', optionsFrom: 'operation_program', optionValue: 'oper_id', optionLabel: 'payment_name', full: true },
       { key: 'payment_description', label: 'PAYMENT DESCRIPTION', type: 'textarea', full: true, required: true },
-      { key: 'payment_period', label: 'PAYMENT PERIOD', type: 'text', required: true },
+      { key: 'payment_period', label: 'PAYMENT PERIOD', type: 'number', required: true },
       { section: 'parties' },
       { key: 'counter_party', label: 'COUNTER PARTY', type: 'counter_party', full: true },
       { key: 'bank_info', label: 'BANK INFO', type: 'textarea', full: true },
       { key: 'request', label: 'REQUEST', type: 'select', optionsFrom: 'request', optionValue: 'request_id', optionLabel: 'description', hidden: true },
+      { key: 'contract_id', label: 'CONTRACT ID', type: 'select', optionsFrom: 'contract', optionValue: 'contract_id', optionLabel: 'contract_name_or_description', hidden: true },
+      { key: 'source', label: 'SOURCE', type: 'select', options: ['Contract', 'Request'], defaultValue: 'Request', hidden: true },
       { key: 'payment_request', label: 'PAYMENT REQUEST', type: 'select', optionsFrom: 'request', optionValue: 'request_id', optionLabel: 'description', hidden: true },
-      { key: 'transaction_id', label: 'TRANSACTION ID', labelKey: 'col.transaction_id', type: 'select', optionsFrom: 'mtr', optionValue: 'transaction_id', optionLabel: 'description', hidden: true }
+      { key: 'transaction_id', label: 'TRANSACTION ID', labelKey: 'col.transaction_id', type: 'select', optionsFrom: 'mtr', optionValue: 'transaction_id', optionLabel: 'description', hidden: true },
+      { key: 'finance_splits', label: 'Allocations', type: 'finance_splits', full: true, hidden: true }
     ],
     detailFields: [
       { section: 'payment summary' },
       { key: 'due_date', label: 'DUE DATE' },
       { key: 'value', label: 'VALUE' },
+      { key: 'vat', label: 'VAT' },
+      { key: 'total_value', label: 'TOTAL VALUE' },
       { key: 'currency', label: 'CURRENCY' },
       { key: 'payment_method', label: 'PAYMENT METHOD' },
       { section: 'payment information' },
       { key: 'payment_id', label: 'PAYMENT ID' },
+      { key: 'operation_program_id', label: 'ACCOUNTING RULE', optionsFrom: 'operation_program' },
       { key: 'payment_period', label: 'PAYMENT PERIOD' },
       { section: 'parties' },
       { key: 'my_company', label: 'MY COMPANY', labelKey: 'col.my_company', full: true },
@@ -761,7 +824,7 @@ const MODULES = {
       { key: 'transaction_id', label: 'TRANSACTION ID', labelKey: 'col.transaction_id', optionsFrom: 'mtr', full: true }
     ],
     displayName: (r) => r.payment_description || r.payment_id,
-    children: ['mtr'],
+    children: ['mtr', 'finance_splits'],
   },
 
   invoice: {
@@ -775,20 +838,33 @@ const MODULES = {
       { key: 'invoice_id', label: 'ID', hidden: true },
       { key: 'request', label: 'Request', optionsFrom: 'request', optionValue: 'request_id', optionLabel: 'description' },
       { key: 'invoice_no', label: 'Invoice No.' },
+      { key: 'operation_program_id', label: 'Accounting Rule', optionsFrom: 'operation_program', optionValue: 'oper_id', optionLabel: 'payment_name' },
       { key: 'invoice_status', label: 'Status', badge: true },
-      { key: 'value_before_vat', label: 'Value' },
+      { key: 'value_before_vat', label: 'Value (Ex. VAT)' },
+      { key: 'vat_value', label: 'VAT Value' },
+      { key: 'total_value', label: 'Total Value' },
     ],
     fields: [
       { key: 'request', label: 'Request ID', type: 'select', optionsFrom: 'request', optionValue: 'request_id', optionLabel: 'description', required: true },
+      { key: 'contract_id', label: 'CONTRACT ID', type: 'select', optionsFrom: 'contract', optionValue: 'contract_id', optionLabel: 'contract_name_or_description', hidden: true },
+      { key: 'source', label: 'SOURCE', type: 'select', options: ['Contract', 'Request'], defaultValue: 'Request', hidden: true },
       { key: 'invoice_no', label: 'Invoice No.', type: 'text', required: true },
+      { key: 'operation_program_id', label: 'Accounting Rule', type: 'select', optionsFrom: 'operation_program', optionValue: 'oper_id', optionLabel: 'payment_name' },
       { key: 'description', label: 'Description', type: 'textarea', full: true },
       { key: 'invoice_type', label: 'Type', type: 'segmented', options: ['Standard', 'Commercial', 'Tax'] },
       { key: 'invoice_status', label: 'Status', type: 'segmented', options: ['Draft', 'Issued', 'Paid', 'Void'] },
-      { key: 'value_before_vat', label: 'Value (Ex. VAT)', type: 'text', required: true },
-      { key: 'currency', label: 'Currency', type: 'select', options: ['VND', 'USD', 'EUR', 'MMK', 'SGD', 'THB'], required: true },
+      { key: 'value_before_vat', label: 'Value (Ex. VAT)', type: 'text', required: true, onchange: 'handleInvoiceValueChange()' },
+      { key: 'vat_value', label: 'VAT Value', type: 'text', onchange: 'handleInvoiceValueChange()' },
+      { key: 'total_value', label: 'Total Value', type: 'text', createReadonly: true, editReadonly: true },
+      { key: 'currency', label: 'Currency', type: 'select', options: ['VND', 'USD', 'EUR', 'MMK', 'SGD', 'THB'], required: true, onchange: 'handleInvoiceValueChange()' },
+      { key: 'exchange_rate', label: 'Exchange Rate', type: 'text', onchange: 'handleInvoiceValueChange()' },
       { key: 'invoice_date', label: 'Invoice Date', type: 'date', required: true },
+      { key: 'value_in_vnd', label: 'Value In VND', type: 'text', createReadonly: true, editReadonly: true, hidden: true },
+      { key: 'vat_value_in_vnd', label: 'VAT Value In VND', type: 'text', createReadonly: true, editReadonly: true, hidden: true },
+      { key: 'total_value_in_vnd', label: 'Total Value In VND', type: 'text', createReadonly: true, editReadonly: true, hidden: true },
     ],
     displayName: (r) => r.invoice_no || r.description || r.invoice_id,
+    children: ['finance_splits']
   },
 
   mtr: {
@@ -824,40 +900,142 @@ const MODULES = {
 
   operation_program: {
     label: 'Operation Programs',
-    subtitle: 'Manage operation programs (expense names)',
+    subtitle: 'Manage operation programs (payment names)',
     endpoint: '/table/operation_program',
     pk: 'oper_id',
     icon: 'event',
     columns: [
       { key: 'oper_id', label: 'ID', hidden: true },
-      { key: 'expense_code', label: 'Expense Code' },
-      { key: 'expense_name', label: 'Expense Name' },
-      { key: 'expense_type', label: 'Type' },
+      { key: 'payment_code', label: 'Payment Code' },
+      { key: 'payment_name', label: 'Payment Name' },
+      { key: 'payment_type', label: 'Payment Type' },
+      { key: 'finance_mappings', label: 'Finance Mappings' },
+      { key: 'company_id', label: 'Company', optionsFrom: 'my_company', optionValue: 'my_company_id', optionLabel: 'company_shortname' },
+      { key: 'department_id', label: 'Department', optionsFrom: 'department', optionValue: 'department_id', optionLabel: 'department_name' },
       { key: 'description', label: 'Description' }
     ],
     fields: [
-      { key: 'expense_code', label: 'Expense Code', type: 'text' },
-      { key: 'expense_name', label: 'Expense Name', type: 'text', required: true },
-      { key: 'expense_type', label: 'Type', type: 'segmented', options: ['CAPEX', 'OPEX'] },
-      { key: 'description', label: 'Description', type: 'textarea', full: true }
+      { key: 'payment_code', label: 'Payment Code', type: 'text' },
+      { key: 'payment_name', label: 'Payment Name', type: 'text', required: true },
+      { key: 'payment_type', label: 'Payment Type', type: 'multiselect', options: ['Contract - Selling', 'Contract - Buying', 'Invoice', 'Payment'], required: true },
+      { key: 'company_id', label: 'Company', type: 'select', optionsFrom: 'my_company', optionValue: 'my_company_id', optionLabel: 'company_shortname', required: true },
+      { key: 'department_id', label: 'Department', type: 'select', optionsFrom: 'department', optionValue: 'department_id', optionLabel: 'department_name' },
+      { key: 'description', label: 'Description', type: 'textarea', full: true },
+      { key: 'finance_mappings', label: 'Finance Mappings', type: 'finance_mappings', full: true }
     ],
-    displayName: (r) => r.expense_name || r.oper_id,
+    displayName: (r) => {
+      const code = r.payment_code || '';
+      const name = r.payment_name || '';
+      let deptName = '';
+      if (r.department_id) {
+        deptName = r.department_id;
+        if (typeof selectCache !== 'undefined' && selectCache['department']) {
+          const dept = selectCache['department'].find(d => String(d.department_id) === String(r.department_id));
+          if (dept) deptName = dept.department_name;
+        }
+      }
+      const deptPart = deptName ? deptName + (code ? ' ' : '') : '';
+      const prefix = deptPart + code;
+      return prefix ? `${prefix} | ${name}` : name || r.oper_id;
+    },
     children: ['expense']
   },
 
   finance: {
-    label: 'Finance',
-    subtitle: 'Manage finance list',
+    label: 'Finance Category',
+    subtitle: 'Manage finance categories',
     endpoint: '/table/finance',
-    pk: 'id',
+    pk: 'fcid',
+    icon: '📊',
+    children: ['finance_logs'],
     columns: [
-      { key: 'id', label: 'ID', hidden: true },
-      { key: 'account_code', label: 'Account Code' },
-      { key: 'account_type', label: 'Account Type' },
-      { key: 'account_name', label: 'Account Name' },
-      { key: 'example', label: 'Example' }
+      { key: 'fcid', label: 'ID', hidden: true },
+      { key: 'finance_account_number', label: 'Account Number' },
+      { key: 'finance_account_name', label: 'Account Name' },
+      { key: 'finance_account_standard', label: 'Standard', hidden: true },
+      { key: 'operation_type', label: 'Operation Type', hidden: true },
+      { key: 'finance_type', label: 'Finance Type', hidden: true },
+      { key: 'opening_debit', label: 'Debit đầu kỳ' },
+      { key: 'opening_credit', label: 'Credit đầu kỳ' },
+      { key: 'in_period_debit', label: 'Debit trong kỳ' },
+      { key: 'in_period_credit', label: 'Credit trong kỳ' },
+      { key: 'closing_debit', label: 'Debit cuối kỳ' },
+      { key: 'closing_credit', label: 'Credit cuối kỳ' },
+      { key: 'closing_balance', label: 'Closing Balance' }
     ],
-    displayName: (r) => r.finance_label || r.id
+    fields: [
+      { key: 'fcid', label: 'FCID', type: 'text', required: true },
+      { key: 'finance_account_number', label: 'ACCOUNT NUMBER', type: 'text', required: true },
+      { key: 'finance_account_name', label: 'ACCOUNT NAME', type: 'text', required: true },
+      { key: 'finance_account_standard', label: 'STANDARD', type: 'text' },
+      { key: 'operation_type', label: 'OPERATION TYPE', type: 'text' },
+      { key: 'finance_type', label: 'FINANCE TYPE', type: 'text' },
+      { key: 'english_name', label: 'ENGLISH NAME', type: 'text' },
+      { key: 'description', label: 'DESCRIPTION', type: 'textarea' },
+      { key: 'example', label: 'EXAMPLE', type: 'textarea' },
+      { key: 'status', label: 'STATUS', type: 'segmented', options: ['Active', 'Inactive'], defaultValue: 'Active' },
+      { key: 'department', label: 'DEPARTMENT', type: 'text' }
+    ],
+    detailFields: [
+      { section: 'general information' },
+      { key: 'fcid', label: 'FCID' },
+      { key: 'finance_account_number', label: 'ACCOUNT NUMBER' },
+      { key: 'finance_account_name', label: 'ACCOUNT NAME' },
+      { key: 'finance_account_standard', label: 'STANDARD' },
+      { key: 'operation_type', label: 'OPERATION TYPE' },
+      { key: 'finance_type', label: 'FINANCE TYPE' },
+      { key: 'status', label: 'STATUS' },
+      { section: 'details' },
+      { key: 'english_name', label: 'ENGLISH NAME' },
+      { key: 'description', label: 'DESCRIPTION' },
+      { key: 'example', label: 'EXAMPLE' },
+      { key: 'department', label: 'DEPARTMENT' },
+      { section: 'balances' },
+      { key: 'opening_debit', label: 'Debit đầu kỳ' },
+      { key: 'opening_credit', label: 'Credit đầu kỳ' },
+      { key: 'in_period_debit', label: 'Debit trong kỳ' },
+      { key: 'in_period_credit', label: 'Credit trong kỳ' },
+      { key: 'closing_debit', label: 'Debit cuối kỳ' },
+      { key: 'closing_credit', label: 'Credit cuối kỳ' }
+    ],
+    displayName: (r) => (r.finance_account_number && r.finance_account_name) ? `${r.finance_account_number} - ${r.finance_account_name}` : r.fcid,
+  },
+
+  finance_logs: {
+    label: 'Finance Logs',
+    subtitle: 'Track financial transactions',
+    endpoint: '/table/finance_logs',
+    pk: 'finance_log_id',
+    icon: 'history',
+    columns: [
+      { key: 'finance_log_id', label: 'Log ID' },
+      { key: 'source', label: 'Source', badge: true },
+      { key: 'reference_id', label: 'Reference ID' },
+      { key: 'finance_id', label: 'Finance Account', optionsFrom: 'finance', optionValue: 'fcid', optionLabel: 'finance_account_name' },
+      { key: 'nature', label: 'Nature', badge: true },
+      { key: 'value', label: 'Value' },
+      { key: 'transaction_date', label: 'Transaction Date' }
+    ],
+    fields: [
+      { key: 'finance_log_id', label: 'LOG ID', type: 'text', required: true },
+      { key: 'source', label: 'SOURCE', type: 'select', options: ['Contract', 'Payment', 'Invoice'], required: true },
+      { key: 'reference_id', label: 'REFERENCE ID', type: 'text', required: true },
+      { key: 'finance_id', label: 'FINANCE ACCOUNT', type: 'select', optionsFrom: 'finance', optionValue: 'fcid', optionLabel: 'finance_account_name', required: true },
+      { key: 'nature', label: 'NATURE', type: 'segmented', options: ['Debit', 'Credit'], required: true },
+      { key: 'value', label: 'VALUE', type: 'text', required: true },
+      { key: 'transaction_date', label: 'TRANSACTION DATE', type: 'date', required: true }
+    ],
+    detailFields: [
+      { section: 'log details' },
+      { key: 'finance_log_id', label: 'LOG ID' },
+      { key: 'source', label: 'SOURCE' },
+      { key: 'reference_id', label: 'REFERENCE ID' },
+      { key: 'finance_id', label: 'FINANCE ACCOUNT', optionsFrom: 'finance' },
+      { key: 'nature', label: 'NATURE' },
+      { key: 'value', label: 'VALUE' },
+      { key: 'transaction_date', label: 'TRANSACTION DATE' }
+    ],
+    displayName: (r) => `${r.finance_log_id} | ${r.source || 'Payment'}: ${r.reference_id} | ${r.nature} | ${r.value}`,
   },
 
   account: {

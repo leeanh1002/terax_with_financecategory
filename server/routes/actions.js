@@ -22,7 +22,7 @@ const ALLOWED_TABLES = [
   'contact', 'permission_exceptions',
   'my_location', 'ticket',
   'ticket_type', 'ticket_comment',
-  'v_finance', 'finance'
+  'v_finance', 'finance', 'finance_logs'
 ];
 
 function isValidTable(tableName) {
@@ -278,8 +278,13 @@ router.get('/:tableName/:recordId', async (req, res) => {
     // Determine primary key column based on table name
     let pkColumn = `${tableName}_id`;
     if (tableName === 'employee') pkColumn = 'employee_id';
-    if (tableName === 'policy_and_program') pkColumn = 'policy_id';
-    if (['column_permissions', 'exception_rules', 'action_rules'].includes(tableName)) pkColumn = 'id';
+    if (tableName === 'policy_and_program' || tableName === 'policy' || tableName === 'my_product_and_service') pkColumn = 'policy_id';
+    if (tableName === 'finance' || tableName === 'v_finance') pkColumn = 'fcid';
+    if (tableName === 'finance_logs') pkColumn = 'finance_log_id';
+    if (tableName === 'asset') pkColumn = 'office_asset_id';
+    if (tableName === 'my_company') pkColumn = 'my_company_id';
+    if (tableName === 'operation_program') pkColumn = 'oper_id';
+    if (['column_permissions', 'exception_rules', 'action_rules', 'uploaded_files', 'permission_positions', 'permission_roles', 'permission_exceptions'].includes(tableName)) pkColumn = 'id';
 
     // Fetch the record
     const queryStr = tableName === 'employee'
@@ -288,12 +293,17 @@ router.get('/:tableName/:recordId', async (req, res) => {
     const recordResult = await getPoolForTable(tableName).query(queryStr, [recordId]);
     if (recordResult.rows.length === 0) return res.status(404).json({ error: 'Record not found' });
     const record = recordResult.rows[0];
+    let onlyAllowSplit = false;
+    if (tableName === 'payment' && record.contract_id) {
+      onlyAllowSplit = true;
+    }
 
     // Fetch action rules for this table or view
     const viewName = req.query.view || tableName;
     const rulesResult = await getPoolForTable(tableName).query(`SELECT * FROM action_rules`);
     const allowedTicketActions = ['ACT-TICKET-03', 'ACT-TICKET-03-RE', 'ACT-TICKET-05', 'withdraw_ticket'];
     const rules = rulesResult.rows.filter(rule => {
+      if (onlyAllowSplit && rule.action_id !== 'split_payment') return false;
       if (rule.display === false || String(rule.display).toLowerCase() === 'false') return false;
       // Exclude CRUD permission rules (add_*, edit_*, delete_*) — these control
       // the toolbar Add/Edit/Delete buttons, NOT custom workflow action buttons.
@@ -335,6 +345,27 @@ router.get('/:tableName/:recordId', async (req, res) => {
 
     for (const rule of rules) {
       const actionId = rule.action_id;
+      if (tableName === 'payment' && actionId === 'split_payment') {
+        if (record.finance_splits) {
+          let splits = [];
+          try {
+            splits = typeof record.finance_splits === 'string' ? JSON.parse(record.finance_splits) : record.finance_splits;
+          } catch(e) {}
+          if (Array.isArray(splits) && splits.length > 0) {
+            let sumDebit = 0;
+            let sumCredit = 0;
+            for (const s of splits) {
+              const valNum = Number(s.value || 0);
+              if (s.nature === 'Debit') sumDebit += valNum;
+              else if (s.nature === 'Credit') sumCredit += valNum;
+            }
+            const totalVal = parseFloat(record.total_value) || parseFloat(record.value) + parseFloat(record.vat || 0);
+            if (Math.abs(sumDebit - totalVal) < 0.01 && Math.abs(sumCredit - totalVal) < 0.01) {
+              continue;
+            }
+          }
+        }
+      }
       if (viewName === 'my_request' && actionId === 'ACT-REQUEST-02') continue;
       if (viewName === 'my_approval' && actionId === 'ACT-REQUEST-02') continue;
       if (viewName === 'my_task' && actionId === 'ACT-REQUEST-04') continue;
@@ -595,8 +626,13 @@ router.post('/execute', async (req, res) => {
     // Determine primary key column
     let pkColumn = `${table_name}_id`;
     if (table_name === 'employee') pkColumn = 'employee_id';
-    if (table_name === 'policy_and_program') pkColumn = 'policy_id';
-    if (['column_permissions', 'exception_rules', 'action_rules'].includes(table_name)) pkColumn = 'id';
+    if (table_name === 'policy_and_program' || table_name === 'policy' || table_name === 'my_product_and_service') pkColumn = 'policy_id';
+    if (table_name === 'finance' || table_name === 'v_finance') pkColumn = 'fcid';
+    if (table_name === 'finance_logs') pkColumn = 'finance_log_id';
+    if (table_name === 'asset') pkColumn = 'office_asset_id';
+    if (table_name === 'my_company') pkColumn = 'my_company_id';
+    if (table_name === 'operation_program') pkColumn = 'oper_id';
+    if (['column_permissions', 'exception_rules', 'action_rules', 'uploaded_files', 'permission_positions', 'permission_roles', 'permission_exceptions'].includes(table_name)) pkColumn = 'id';
 
     // Verify record exists
     const queryStr = table_name === 'employee'
@@ -969,9 +1005,9 @@ router.post('/execute', async (req, res) => {
 
         console.log(`[APPROVE] Executing final combined UPDATE for current_level=${flow.current_level}`);
 
-        let updateClauses = [`approval_flow = $2`, `updated_by = $3`];
-        let values = [record_id, JSON.stringify(flow), user.employee_id];
-        let valIdx = 4;
+        let updateClauses = [`approval_flow = $2`];
+        let values = [record_id, JSON.stringify(flow)];
+        let valIdx = 3;
 
 
         if (finalSrStatus) {
@@ -980,53 +1016,24 @@ router.post('/execute', async (req, res) => {
 
           // Automation: Update linked payment or invoice status when request is approved
           const requestType = record.request_type;
-          const approvalSyncAutomationId = 'app_request_approval_sync_payment_invoice';
-          if ((requestType === '5' || requestType === 'RPM') && await isAutomationActive(approvalSyncAutomationId)) {
+          if (requestType === '5' || requestType === 'RPM') {
             try {
-              const automationRes = await client.query(
-                `UPDATE "payment" SET payment_status = 'Ready for payment', updated_by = $2 WHERE payment_request = $1`,
-                [record.request_id, user.employee_id]
+              await client.query(
+                `UPDATE "payment" SET payment_status = 'Ready for payment' WHERE payment_request = $1`,
+                [record.request_id]
               );
-              await logAutomationRun(approvalSyncAutomationId, {
-                table_name: 'payment',
-                record_id: record.request_id,
-                changed_columns: ['payment_status', 'updated_by'],
-                condition_snapshot: { request_id: record.request_id, request_type: requestType, final_sr_status: finalSrStatus },
-                output_snapshot: { payment_status: 'Ready for payment', affected_rows: automationRes.rowCount }
-              });
               console.log(`[Automation] Updated payment for request ${record.request_id} to Ready for payment`);
             } catch (e) {
-              await logAutomationRun(approvalSyncAutomationId, {
-                table_name: 'payment',
-                record_id: record.request_id,
-                status: 'failed',
-                message: e.message,
-                condition_snapshot: { request_id: record.request_id, request_type: requestType, final_sr_status: finalSrStatus }
-              }).catch(() => {});
               console.error('[Automation Error] Payment update failed:', e);
             }
-          } else if (requestType === '12' && await isAutomationActive(approvalSyncAutomationId)) {
+          } else if (requestType === '12') {
             try {
-              const automationRes = await client.query(
-                `UPDATE "invoice" SET invoice_status = 'Ready to issue', updated_by = $2 WHERE invoice_request = $1`,
-                [record.request_id, user.employee_id]
+              await client.query(
+                `UPDATE "invoice" SET invoice_status = 'Ready to issue' WHERE invoice_request = $1`,
+                [record.request_id]
               );
-              await logAutomationRun(approvalSyncAutomationId, {
-                table_name: 'invoice',
-                record_id: record.request_id,
-                changed_columns: ['invoice_status', 'updated_by'],
-                condition_snapshot: { request_id: record.request_id, request_type: requestType, final_sr_status: finalSrStatus },
-                output_snapshot: { invoice_status: 'Ready to issue', affected_rows: automationRes.rowCount }
-              });
               console.log(`[Automation] Updated invoice for request ${record.request_id} to Ready to issue`);
             } catch (e) {
-              await logAutomationRun(approvalSyncAutomationId, {
-                table_name: 'invoice',
-                record_id: record.request_id,
-                status: 'failed',
-                message: e.message,
-                condition_snapshot: { request_id: record.request_id, request_type: requestType, final_sr_status: finalSrStatus }
-              }).catch(() => {});
               console.error('[Automation Error] Invoice update failed:', e);
             }
           }
@@ -1057,10 +1064,10 @@ router.post('/execute', async (req, res) => {
         flow.audit_log.push(JSON.parse(logMsg));
 
         let updateClauses = [
-          `approval_flow = $2`, `sr_status = 'Rejected'`, `updated_by = $3`,
-          `log = COALESCE(log, '[]'::jsonb) || $4::jsonb`
+          `approval_flow = $2`, `sr_status = 'Rejected'`,
+          `log = COALESCE(log, '[]'::jsonb) || $3::jsonb`
         ];
-        let rejectValues = [record_id, JSON.stringify(flow), user.employee_id, JSON.stringify([JSON.parse(logMsg)])];
+        let rejectValues = [record_id, JSON.stringify(flow), JSON.stringify([JSON.parse(logMsg)])];
 
         await client.query(
           `UPDATE request SET ${updateClauses.join(', ')} WHERE request_id = $1`,
@@ -1106,29 +1113,14 @@ router.post('/execute', async (req, res) => {
 
       // AUTOMATION: If this request is a Payment Request (type '5') and it is started,
       // update the corresponding payment's status to 'Ready for payment'
-      const startPaymentAutomationId = 'app_request_start_sync_payment';
-      if ((record.request_type === '5' || record.request_type === 'RPM') && await isAutomationActive(startPaymentAutomationId)) {
+      if (record.request_type === '5' || record.request_type === 'RPM') {
         try {
-          const automationRes = await client.query(
-            `UPDATE "payment" SET payment_status = 'Ready for payment', updated_by = $2 WHERE payment_request = $1`,
-            [record_id, user.employee_id]
+          await client.query(
+            `UPDATE "payment" SET payment_status = 'Ready for payment' WHERE payment_request = $1`,
+            [record_id]
           );
-          await logAutomationRun(startPaymentAutomationId, {
-            table_name: 'payment',
-            record_id,
-            changed_columns: ['payment_status', 'updated_by'],
-            condition_snapshot: { request_id: record_id, request_type: record.request_type, action_id },
-            output_snapshot: { payment_status: 'Ready for payment', affected_rows: automationRes.rowCount }
-          });
           console.log(`[Automation] Started request ${record_id}: updated linked payment to Ready for payment`);
         } catch (e) {
-          await logAutomationRun(startPaymentAutomationId, {
-            table_name: 'payment',
-            record_id,
-            status: 'failed',
-            message: e.message,
-            condition_snapshot: { request_id: record_id, request_type: record.request_type, action_id }
-          }).catch(() => {});
           console.error('[Automation Error] Payment ready update failed:', e);
         }
       }
@@ -1240,9 +1232,6 @@ router.post('/execute', async (req, res) => {
         requester: user.employee_id,
         description: desc,
         sr_status: 'Pending Approval',
-        process_status: 'Not started yet',
-        created_by: user.employee_id,
-        updated_by: user.employee_id
       };
 
       const tzTimeStr = new Date().toISOString();
@@ -1268,14 +1257,12 @@ router.post('/execute', async (req, res) => {
           request_id, request_type, sr_creater, requester, description, 
           sr_status, process_status, 
           sr_submitted_date, sr_created_date,  
-          policy_lead, sr_owner, approval_flow, approval_level, log, 
-          created_by, updated_by
+          policy_lead, sr_owner, approval_flow, approval_level, log
         ) VALUES (
           $1, $2, $3, $4, $5, 
           $6, $7, 
           CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 
-          $8, $9, $10, $11, $12, 
-          $13, $14
+          $8, $9, $10, $11, $12
         )
       `, [
         requestData.request_id,
@@ -1289,9 +1276,7 @@ router.post('/execute', async (req, res) => {
         requestData.sr_owner || null,
         requestData.approval_flow || null,
         requestData.approval_level || null,
-        requestData.log || null,
-        requestData.created_by,
-        requestData.updated_by
+        requestData.log || null
       ]);
 
     } else if (action_id === 'payment_paid') {
@@ -1353,6 +1338,75 @@ router.post('/execute', async (req, res) => {
         `UPDATE payment SET payment_status = 'Paid', transaction_id = $2, payment_date = $3 WHERE payment_id = $1`,
         [record_id, transaction_id, finalPaymentDate]
       );
+
+      // Automated invoice generation for Selling contracts
+      try {
+        const payRes = await client.query(
+          `SELECT p.*, c.type AS contract_type 
+           FROM payment p 
+           LEFT JOIN contract c ON p.contract_id = c.contract_id 
+           WHERE p.payment_id = $1`,
+          [record_id]
+        );
+        if (payRes.rows.length > 0) {
+          const payment = payRes.rows[0];
+          if (payment.contract_type && payment.contract_type.toLowerCase() === 'selling') {
+            // Check if invoice already exists for this payment (to avoid duplicates)
+            const invExists = await client.query(
+              `SELECT 1 FROM invoice WHERE payment_id = $1 AND deleted_at IS NULL`,
+              [record_id]
+            );
+            if (invExists.rows.length === 0) {
+              // Find Customer receipt operation program id based on currency
+              const isVnd = String(payment.currency || '').toUpperCase() === 'VND';
+              const opName = isVnd ? 'Customer Receipt (VND)' : 'Customer Receipt (Foreign)';
+              const opRes = await client.query(
+                `SELECT oper_id FROM operation_program WHERE payment_name = $1`,
+                [opName]
+              );
+              const operationProgramId = opRes.rows.length > 0 ? opRes.rows[0].oper_id : null;
+
+              // Generate invoice ID using generateSequentialId helper
+              const { generateSequentialId } = require('../helpers/idGenerator');
+              const invoiceId = await generateSequentialId('invoice', client);
+              const invoiceNo = `INV-${invoiceId}`;
+
+              const valBeforeVat = parseFloat(payment.value) || 0;
+              const vatVal = parseFloat(payment.vat) || 0;
+              const totalValue = valBeforeVat + vatVal;
+              const rate = parseFloat(payment.exchange_rate) || 1.0;
+              const totalValVnd = totalValue * rate;
+              const valVnd = valBeforeVat * rate;
+              const vatVnd = vatVal * rate;
+
+              // Insert new invoice record
+              await client.query(
+                `INSERT INTO invoice (
+                  invoice_id, request, contract_id, payment_id, my_company, invoice_type, 
+                  counter_party, invoice_no, description, invoice_date, invoice_status, 
+                  payment_method, value_before_vat, vat_value, currency, exchange_rate, 
+                  source, operation_program_id, total_value, value_in_vnd, vat_value_in_vnd, total_value_in_vnd,
+                  created_by
+                ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23)`,
+                [
+                  invoiceId, payment.request, payment.contract_id, payment.payment_id, payment.my_company, 'Standard',
+                  payment.counter_party, invoiceNo, `Generated from paid payment: ${payment.payment_description || payment.payment_id}`, finalPaymentDate || new Date(), 'Paid',
+                  payment.payment_method, valBeforeVat, String(vatVal), payment.currency, rate,
+                  'Contract', operationProgramId, totalValue, valVnd, vatVnd, totalValVnd,
+                  user.employee_id || 'system'
+                ]
+              );
+
+              // Import and trigger autoResolveFinanceLogsForSource for the new invoice
+              const dynamicCrud = require('./dynamic_crud');
+              const { autoResolveFinanceLogsForSource } = dynamicCrud;
+              await autoResolveFinanceLogsForSource('Invoice', invoiceId, client);
+            }
+          }
+        }
+      } catch (autoInvErr) {
+        console.error('[payment_paid] Error generating automatic invoice for selling contract payment:', autoInvErr);
+      }
     } else if (action_id === 'payment_ready') {
       await client.query(`UPDATE payment SET payment_status = 'Ready for payment' WHERE payment_id = $1`, [record_id]);
     } else if (action_id === 'ACT-TICKET-03' || action_id === 'ACT-TICKET-03-RE') {

@@ -248,7 +248,7 @@ router.get('/:viewType', async (req, res) => {
         LEFT JOIN policy_and_program p ON r.request_type = p.policy_id::text
         WHERE (LOWER(r.sr_creater) = LOWER($1) OR LOWER(r.requester) = LOWER($1))
           ${isSuperAdmin ? '' : 'AND r.deleted_at IS NULL'}
-        ORDER BY r.created_date DESC NULLS LAST
+        ORDER BY r.sr_created_date DESC NULLS LAST
         LIMIT 1000
       `;
       values = [empId];
@@ -268,7 +268,7 @@ router.get('/:viewType', async (req, res) => {
             WHERE LOWER(step->>'status') IN ('pending approval', 'approved', 'rejected')
               AND (LOWER(step->>'approver') = LOWER($1) OR LOWER(step->>'approver') = LOWER($2))
           )
-        ORDER BY r.created_date DESC NULLS LAST
+        ORDER BY r.sr_created_date DESC NULLS LAST
         LIMIT 1000
       `;
       values = [empId, user.email || ''];
@@ -283,7 +283,7 @@ router.get('/:viewType', async (req, res) => {
         WHERE LOWER($1) = ANY(SELECT LOWER(unnest) FROM unnest(r.sr_owner))
           AND LOWER(r.sr_status) IN ('approved', 'closed')
           ${isSuperAdmin ? '' : 'AND r.deleted_at IS NULL'}
-        ORDER BY r.created_date DESC NULLS LAST
+        ORDER BY r.sr_created_date DESC NULLS LAST
         LIMIT 1000
       `;
       values = [empId];
@@ -291,7 +291,7 @@ router.get('/:viewType', async (req, res) => {
       // Requests where user is policy_lead OR the manager of the sr_owner
       // AND sr_status = 'Approved'
       query = `
-        SELECT DISTINCT ON (r.created_date, r.request_id) r.*, mc.company_shortname as company_id, p.policy_name, emp.full_name as sr_owner_fullname, emp.direct_manager
+        SELECT DISTINCT ON (r.sr_created_date, r.request_id) r.*, mc.company_shortname as company_id, p.policy_name, emp.full_name as sr_owner_fullname, emp.direct_manager
         FROM request r
         LEFT JOIN employee e ON r.requester = e.employee_id
         LEFT JOIN my_company mc ON e.company_id = mc.my_company_id
@@ -301,7 +301,7 @@ router.get('/:viewType', async (req, res) => {
           AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(r.approval_flow->'steps') AS step WHERE step->>'status' NOT IN ('Approved', 'approved', 'Not started yet'))
           AND r.sr_status NOT IN ('Draft', 'Rejected', 'Cancelled')
           ${isSuperAdmin ? '' : 'AND r.deleted_at IS NULL'}
-        ORDER BY r.created_date DESC NULLS LAST, r.request_id
+        ORDER BY r.sr_created_date DESC NULLS LAST, r.request_id
         LIMIT 1000
       `;
       values = [empId];
@@ -311,19 +311,38 @@ router.get('/:viewType', async (req, res) => {
 
     const search = req.query.search;
     if (search) {
+      const searchIdx = values.length + 1;
       query = `
         SELECT * FROM (
           ${query}
         ) as search_wrapper
         WHERE (
-          request_id ILIKE $2 OR
-          description ILIKE $2 OR
-          policy_name ILIKE $2 OR
-          requester ILIKE $2 OR
-          EXISTS (SELECT 1 FROM UNNEST(COALESCE(sr_owner, ARRAY[]::text[])) x WHERE x ILIKE $2)
+          request_id ILIKE $${searchIdx} OR
+          description ILIKE $${searchIdx} OR
+          policy_name ILIKE $${searchIdx} OR
+          requester ILIKE $${searchIdx} OR
+          EXISTS (SELECT 1 FROM UNNEST(COALESCE(sr_owner, ARRAY[]::text[])) x WHERE x ILIKE $${searchIdx})
         )
       `;
       values.push(`%${search}%`);
+    }
+
+    const { sort_by, sort_dir } = req.query;
+    if (sort_by) {
+      const allowedRequestSortCols = [
+        'request_id', 'description', 'request_type', 'requester', 'sr_creater',
+        'sr_status', 'sr_submitted_date', 'sr_owner', 'policy_lead', 'process_status',
+        'company_id', 'policy_name', 'sr_created_date', 'sr_owner_fullname', 'direct_manager'
+      ];
+      if (allowedRequestSortCols.includes(sort_by)) {
+        const dir = (sort_dir && sort_dir.toUpperCase() === 'ASC') ? 'ASC' : 'DESC';
+        query = `
+          SELECT * FROM (
+            ${query}
+          ) as sort_wrapper
+          ORDER BY "${sort_by}" ${dir} NULLS LAST
+        `;
+      }
     }
 
     const result = await pool.query(query, values);
