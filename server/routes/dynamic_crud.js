@@ -10,6 +10,7 @@ const RequestModel = require('../models/requestModel');
 const { checkPermission, clearPermissionCache } = require('../helpers/permissionHelper');
 const { broadcastSSE } = require('../helpers/sseHelper');
 const { triggerNotifications } = require('../helpers/notificationHelper');
+const { isAutomationActive, logAutomationRun } = require('../helpers/automationHelper');
 const { validateTableData } = require('../helpers/validation');
 const { generateSequentialId, tableConfigs } = require('../helpers/idGenerator');
 
@@ -2491,22 +2492,55 @@ router.put('/:tableName/:id', async (req, res) => {
       const oldApproval = oldRecord ? RequestModel.enrichRequest(oldRecord).approval_status : null;
       const newApproval = updatedRecord.approval_status;
 
-      if (newApproval === 'Approved' && oldApproval !== 'Approved') {
+      const dynamicApprovalAutomationId = 'app_dynamic_request_approval_sync_payment_invoice';
+      if (newApproval === 'Approved' && oldApproval !== 'Approved' && await isAutomationActive(dynamicApprovalAutomationId)) {
         const requestType = updatedRecord.request_type;
         if (requestType === '5' || requestType === 'RPM') {
           try {
-            await pool.query(
+            const automationRes = await pool.query(
               `UPDATE "payment" SET payment_status = 'Ready for payment', updated_by = $2 WHERE payment_request = $1`,
               [updatedRecord.request_id, userEmployeeId]
             );
-          } catch (e) { console.error('[Automation Error] Payment update failed:', e); }
+            await logAutomationRun(dynamicApprovalAutomationId, {
+              table_name: 'payment',
+              record_id: updatedRecord.request_id,
+              changed_columns: ['payment_status', 'updated_by'],
+              condition_snapshot: { request_id: updatedRecord.request_id, request_type: requestType, old_approval: oldApproval, new_approval: newApproval },
+              output_snapshot: { payment_status: 'Ready for payment', affected_rows: automationRes.rowCount }
+            });
+          } catch (e) {
+            await logAutomationRun(dynamicApprovalAutomationId, {
+              table_name: 'payment',
+              record_id: updatedRecord.request_id,
+              status: 'failed',
+              message: e.message,
+              condition_snapshot: { request_id: updatedRecord.request_id, request_type: requestType, old_approval: oldApproval, new_approval: newApproval }
+            }).catch(() => {});
+            console.error('[Automation Error] Payment update failed:', e);
+          }
         } else if (requestType === '12') {
           try {
             await pool.query(
               `UPDATE "invoice" SET invoice_status = 'Ready to issue' WHERE invoice_request = $1`,
               [updatedRecord.request_id]
             );
-          } catch (e) { console.error('[Automation Error] Invoice update failed:', e); }
+            await logAutomationRun(dynamicApprovalAutomationId, {
+              table_name: 'invoice',
+              record_id: updatedRecord.request_id,
+              changed_columns: ['invoice_status', 'updated_by'],
+              condition_snapshot: { request_id: updatedRecord.request_id, request_type: requestType, old_approval: oldApproval, new_approval: newApproval },
+              output_snapshot: { invoice_status: 'Ready to issue', affected_rows: automationRes.rowCount }
+            });
+          } catch (e) {
+            await logAutomationRun(dynamicApprovalAutomationId, {
+              table_name: 'invoice',
+              record_id: updatedRecord.request_id,
+              status: 'failed',
+              message: e.message,
+              condition_snapshot: { request_id: updatedRecord.request_id, request_type: requestType, old_approval: oldApproval, new_approval: newApproval }
+            }).catch(() => {});
+            console.error('[Automation Error] Invoice update failed:', e);
+          }
         }
       }
     }
