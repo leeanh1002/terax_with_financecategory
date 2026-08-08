@@ -27,8 +27,8 @@ const MODULES = {
       { key: 'website', label: 'Website', type: 'text' },
       { key: 'address', label: 'Address', type: 'textarea', full: true },
       { key: 'country', label: 'Country', type: 'select', optionsFrom: 'cms_country', optionValue: 'name', optionLabel: 'name', onchange: 'handleCompanyCountryChange()' },
-      { key: 'province', label: 'Province', type: 'select', options: ['Hanoi', 'Ho Chi Minh City', 'Yangon', 'Phnom Penh', 'Singapore', 'Bangkok'] },
-      { key: 'city', label: 'City', type: 'select', optionsFrom: 'cms_city', optionValue: 'name', optionLabel: 'name', filterByCountryField: 'country' },
+      { key: 'province', label: 'Province', type: 'select', optionsFrom: 'cms_province', optionValue: 'name', optionLabel: 'name', filterByCountryField: 'country', onchange: 'handleCompanyProvinceChange()' },
+      { key: 'city', label: 'City', type: 'select', optionsFrom: 'cms_city', optionValue: 'name', optionLabel: 'name', filterByProvinceField: 'province' },
       { key: 'state', label: 'State', type: 'datalist' },
       { key: 'base_currency', label: 'Base Currency', type: 'select', optionsFrom: 'cms_currency', optionValue: 'code', optionLabel: 'label' },
       { key: 'currency_list', label: 'Currency List', type: 'multiselect', optionsFrom: 'cms_currency', optionValue: 'code', optionLabel: 'label' },
@@ -295,6 +295,14 @@ const MODULES = {
   cms_country: {
     label: 'CMS Countries',
     endpoint: '/cms-lookups/countries',
+    pk: 'id',
+    columns: [],
+    fields: []
+  },
+
+  cms_province: {
+    label: 'CMS Provinces',
+    endpoint: '/cms-lookups/provinces',
     pk: 'id',
     columns: [],
     fields: []

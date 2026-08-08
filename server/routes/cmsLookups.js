@@ -29,7 +29,45 @@ router.get('/countries', async (req, res) => {
   }
 });
 
+router.get('/provinces', async (req, res) => {
+  const countryId = req.query.country_id || null;
+  const countryName = req.query.country || null;
+
+  try {
+    const values = [];
+    let where = `WHERE p.name IS NOT NULL AND BTRIM(p.name) <> ''`;
+
+    if (countryId) {
+      values.push(String(countryId));
+      where += ` AND p.in__country::text = $${values.length}`;
+    } else if (countryName) {
+      values.push(String(countryName));
+      where += ` AND co.name = $${values.length}`;
+    }
+
+    const result = await cmsPool.query(`
+      SELECT
+        p.id::text AS id,
+        p.name,
+        p.code,
+        p.in__country::text AS country_id,
+        co.name AS country_name
+      FROM province p
+      LEFT JOIN country co ON co.id = p.in__country
+      ${where}
+      ORDER BY p.name ASC
+    `, values);
+
+    res.json({ data: result.rows });
+  } catch (err) {
+    console.error('[CMS Lookups] Failed to fetch provinces:', err.message);
+    res.status(500).json({ error: 'Failed to fetch provinces' });
+  }
+});
+
 router.get('/cities', async (req, res) => {
+  const provinceId = req.query.province_id || null;
+  const provinceName = req.query.province || null;
   const countryId = req.query.country_id || null;
   const countryName = req.query.country || null;
 
@@ -37,9 +75,17 @@ router.get('/cities', async (req, res) => {
     const values = [];
     let where = `WHERE ci.name IS NOT NULL AND BTRIM(ci.name) <> ''`;
 
+    if (provinceId) {
+      values.push(String(provinceId));
+      where += ` AND ci.id__province::text = $${values.length}`;
+    } else if (provinceName) {
+      values.push(String(provinceName));
+      where += ` AND p.name = $${values.length}`;
+    }
+
     if (countryId) {
       values.push(String(countryId));
-      where += ` AND ci.in__country::text = $${values.length}`;
+      where += ` AND p.in__country::text = $${values.length}`;
     } else if (countryName) {
       values.push(String(countryName));
       where += ` AND co.name = $${values.length}`;
@@ -49,10 +95,13 @@ router.get('/cities', async (req, res) => {
       SELECT
         ci.id::text AS id,
         ci.name,
-        ci.in__country::text AS country_id,
+        ci.id__province::text AS province_id,
+        p.name AS province_name,
+        p.in__country::text AS country_id,
         co.name AS country_name
       FROM city ci
-      LEFT JOIN country co ON co.id = ci.in__country
+      LEFT JOIN province p ON p.id = ci.id__province
+      LEFT JOIN country co ON co.id = p.in__country
       ${where}
       ORDER BY ci.name ASC
     `, values);
