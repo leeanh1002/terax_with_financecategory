@@ -7523,7 +7523,9 @@ async function loadTenantStatusStats() {
     const empWarn = document.getElementById('employee-warning');
 
     if (empBadge) {
-      empBadge.textContent = empLimit > 0 ? `${empCount} / ${empLimit} nhân sự` : `${empCount} / Không giới hạn`;
+      const empLabelText = typeof t === 'function' ? t('nav.employee', 'nhân sự') : 'nhân sự';
+      const unlimitedText = typeof t === 'function' ? t('seat.unlimited', 'Không giới hạn') : 'Không giới hạn';
+      empBadge.textContent = empLimit > 0 ? `${empCount} / ${empLimit} ${empLabelText}` : `${empCount} / ${unlimitedText}`;
     }
     if (empBar) {
       empBar.style.width = `${empLimit > 0 ? empPercent : 10}%`;
@@ -7533,11 +7535,14 @@ async function loadTenantStatusStats() {
     }
     if (empWarn) {
       if (empLimit > 0 && empCount >= empLimit) {
-        empWarn.innerHTML = `<span style="color:#EF4444; font-weight:600;">⚠️ Đã đạt giới hạn quy mô nhân sự của gói dịch vụ.</span>`;
+        const warnExceeded = typeof t === 'function' ? t('employee.error.scale_limit_exceeded', '⚠️ Đã đạt giới hạn quy mô nhân sự của gói dịch vụ.') : '⚠️ Đã đạt giới hạn quy mô nhân sự của gói dịch vụ.';
+        empWarn.innerHTML = `<span style="color:#EF4444; font-weight:600;">${warnExceeded}</span>`;
       } else if (empLimit > 0 && empPercent >= 90) {
-        empWarn.innerHTML = `<span style="color:#F59E0B; font-weight:600;">⚠️ Quy mô nhân sự đã đạt ${empPercent.toFixed(0)}% giới hạn gói.</span>`;
+        const warnNearLimit = typeof t === 'function' ? t('employee.scale_percent_warn', '⚠️ Quy mô nhân sự đã đạt {{percent}}% giới hạn gói.').replace('{{percent}}', empPercent.toFixed(0)) : `⚠️ Quy mô nhân sự đã đạt ${empPercent.toFixed(0)}% giới hạn gói.`;
+        empWarn.innerHTML = `<span style="color:#F59E0B; font-weight:600;">${warnNearLimit}</span>`;
       } else {
-        empWarn.textContent = `Tổng quy mô hồ sơ nhân sự (đang hoạt động) được tạo trong cơ sở dữ liệu.`;
+        const descText = typeof t === 'function' ? t('employee.scale_desc', 'Tổng quy mô hồ sơ nhân sự (đang hoạt động) được tạo trong cơ sở dữ liệu.') : 'Tổng quy mô hồ sơ nhân sự (đang hoạt động) được tạo trong cơ sở dữ liệu.';
+        empWarn.textContent = descText;
       }
     }
 
