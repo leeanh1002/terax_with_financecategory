@@ -6064,6 +6064,9 @@ async function openDetailInternal(moduleKey, pkVal, force = false, silent = fals
         }
 
         content.innerHTML = buildDetailViewHTML(moduleKey, record);
+        if (moduleKey === 'cms_tenant_info') {
+          loadTenantStatusStats();
+        }
 
         // Restore tab buttons innerHTML/badges and active state
         if (!force) {
@@ -6152,6 +6155,9 @@ async function openDetailInternal(moduleKey, pkVal, force = false, silent = fals
     const scrollEl = document.querySelector('.detail-scroll');
     const scrollTop = scrollEl ? scrollEl.scrollTop : 0;
     content.innerHTML = buildDetailViewHTML(moduleKey, record);
+    if (moduleKey === 'cms_tenant_info') {
+      loadTenantStatusStats();
+    }
     if (document.querySelector('.detail-scroll') && scrollTop) {
       document.querySelector('.detail-scroll').scrollTop = scrollTop;
     }
@@ -7321,7 +7327,409 @@ window.executeAction = async function (actionId, moduleKey, pkVal) {
   }
 }
 
+function buildCmsTenantInfoDetailHTML(record) {
+  const currentPlanLabel = typeof t === 'function' ? t('seat.current_plan', 'Gói dịch vụ hiện tại').toUpperCase() : 'GÓI DỊCH VỤ HIỆN TẠI';
+  const planDefaultName = typeof t === 'function' ? t('nav.cms_tenant_info', 'Gói dịch vụ') : 'Gói dịch vụ';
+  const nextPaymentLabel = typeof t === 'function' ? t('col.next_payment_date', 'Hạn thanh toán kế tiếp') : 'Hạn thanh toán kế tiếp';
+  const unknownLabel = typeof t === 'function' ? t('val.unknown', 'Không xác định') : 'Không xác định';
+  const billingCycleLabel = typeof t === 'function' ? t('col.billing_cycle', 'Chu kỳ thanh toán') : 'Chu kỳ thanh toán';
+  const loadingLabel = typeof t === 'function' ? t('detail.loading', 'Đang tính toán...') : 'Đang tính toán...';
+  
+  const userSeatsLabel = typeof t === 'function' ? t('seat.user_seats_title', 'Tài khoản đăng nhập (Seats)') : 'Tài khoản đăng nhập (Seats)';
+  const empScaleLabel = typeof t === 'function' ? t('module.employee.title', 'Quy mô nhân sự tối đa') : 'Quy mô nhân sự tối đa';
+  const storageLabel = typeof t === 'function' ? t('nav.request_activity_log', 'Dung lượng lưu trữ') : 'Dung lượng lưu trữ';
+  const featuresLabel = typeof t === 'function' ? t('module.cms_tenant_info.title', 'Thông số chi tiết gói dịch vụ') : 'Thông số chi tiết gói dịch vụ';
+
+  return `
+    <div class="view active cms_tenant_info-detail" id="view-cms_tenant_info-detail" style="display: flex; flex-direction: column; height: 100%; overflow: hidden; font-family: 'Inter', sans-serif; background: #F8FAFC;">
+      <div class="cms-tenant-info-container" style="display:flex; flex-direction:column; gap:24px; padding:24px; overflow-y:auto; height:100%; box-sizing:border-box;">
+        
+        <!-- Header Card -->
+        <div style="background: linear-gradient(135deg, #1E3A8A, #3B82F6); color: white; padding: 24px; border-radius: 12px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 16px; box-shadow: 0 4px 12px rgba(59, 130, 246, 0.15);">
+          <div>
+            <div style="font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 1px; color: #93C5FD; margin-bottom: 4px;">${currentPlanLabel}</div>
+            <h1 style="font-size: 26px; font-weight: 800; margin: 0; display: flex; align-items: center; gap: 12px;">
+              ${escapeHTML(record.plan_name || planDefaultName)}
+              <span style="font-size: 11px; font-weight: 700; padding: 4px 10px; border-radius: 9999px; background: rgba(255,255,255,0.2); color: #fff; text-transform: uppercase;">
+                ${escapeHTML(record.subscription_status || 'Active')}
+              </span>
+            </h1>
+            <div style="font-size: 13px; margin-top: 8px; color: #E0F2FE;">
+              ${nextPaymentLabel}: <strong>${record.next_payment_date ? new Date(record.next_payment_date).toLocaleDateString() : unknownLabel}</strong>
+            </div>
+          </div>
+          <div style="text-align: right;">
+            <div style="font-size: 28px; font-weight: 800;">${formatNumber(parseFloat(record.last_billing_amount || 0))} VND</div>
+            <div style="font-size: 11px; color: #93C5FD; font-weight: 600; text-transform: uppercase;">${billingCycleLabel}: ${escapeHTML(record.billing_status || 'Tháng')}</div>
+          </div>
+        </div>
+
+        <!-- Resource Usage Grid -->
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 20px;">
+          
+          <!-- User Seats -->
+          <div class="card" style="background:#fff; border:1px solid #E5E7EB; border-radius:12px; padding:20px; display:flex; flex-direction:column; gap:12px; box-shadow: 0 1px 3px rgba(0,0,0,0.02);">
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+              <span style="font-weight:700; color:#334155; font-size:14px; display:flex; align-items:center; gap:8px;">
+                <span class="material-symbols-rounded" style="color:#3B82F6; font-size:18px;">key</span>
+                ${userSeatsLabel}
+              </span>
+              <span id="seat-badge" style="font-weight:800; color:#0F172A; font-size:13px;">${loadingLabel}</span>
+            </div>
+            <div style="height:8px; background:#F1F5F9; border-radius:4px; overflow:hidden;">
+              <div id="seat-progress" style="height:100%; width:0%; background:#3B82F6; transition:width 0.4s ease, background-color 0.3s;"></div>
+            </div>
+            <div id="seat-warning" style="font-size:12px; color:#64748B;">
+              ${loadingLabel}
+            </div>
+          </div>
+
+          <!-- Employee Scale -->
+          <div class="card" style="background:#fff; border:1px solid #E5E7EB; border-radius:12px; padding:20px; display:flex; flex-direction:column; gap:12px; box-shadow: 0 1px 3px rgba(0,0,0,0.02);">
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+              <span style="font-weight:700; color:#334155; font-size:14px; display:flex; align-items:center; gap:8px;">
+                <span class="material-symbols-rounded" style="color:#10B981; font-size:18px;">groups</span>
+                ${empScaleLabel}
+              </span>
+              <span id="employee-badge" style="font-weight:800; color:#0F172A; font-size:13px;">${loadingLabel}</span>
+            </div>
+            <div style="height:8px; background:#F1F5F9; border-radius:4px; overflow:hidden;">
+              <div id="employee-progress" style="height:100%; width:0%; background:#10B981; transition:width 0.4s ease, background-color 0.3s;"></div>
+            </div>
+            <div id="employee-warning" style="font-size:12px; color:#64748B;">
+              ${loadingLabel}
+            </div>
+          </div>
+
+          <!-- Storage Size -->
+          <div class="card" style="background:#fff; border:1px solid #E5E7EB; border-radius:12px; padding:20px; display:flex; flex-direction:column; gap:12px; box-shadow: 0 1px 3px rgba(0,0,0,0.02);">
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+              <span style="font-weight:700; color:#334155; font-size:14px; display:flex; align-items:center; gap:8px;">
+                <span class="material-symbols-rounded" style="color:#F59E0B; font-size:18px;">database</span>
+                ${storageLabel}
+              </span>
+              <span id="storage-badge" style="font-weight:800; color:#0F172A; font-size:13px;">${loadingLabel}</span>
+            </div>
+            <div style="height:8px; background:#F1F5F9; border-radius:4px; overflow:hidden;">
+              <div id="storage-progress" style="height:100%; width:0%; background:#F59E0B; transition:width 0.4s ease, background-color 0.3s;"></div>
+            </div>
+            <div id="storage-warning" style="font-size:12px; color:#64748B;">
+              ${loadingLabel}
+            </div>
+          </div>
+
+        </div>
+
+        <!-- Detailed Plan Features -->
+        <div class="card" style="background:#fff; border:1px solid #E5E7EB; border-radius:12px; padding:24px; box-shadow: 0 1px 3px rgba(0,0,0,0.02);">
+          <h2 style="font-size:16px; font-weight:800; margin:0 0 16px; color:#1E293B; border-bottom:1px solid #F1F5F9; padding-bottom:12px; display:flex; align-items:center; gap:8px;">
+            <span class="material-symbols-rounded" style="color:#6366F1;">verified</span>
+            ${featuresLabel}
+          </h2>
+          
+          <div id="features-list-grid" style="display:grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap:16px;">
+            <div style="color:#64748B; font-style:italic;">${loadingLabel}</div>
+          </div>
+        </div>
+
+      </div>
+    </div>
+  `;
+}
+
+async function loadTenantStatusStats() {
+  try {
+    const status = await apiGet('/system-status');
+    
+    // 1. Update Seats
+    const seatsCount = status.activeUsers.count;
+    const seatsLimit = status.activeUsers.limit;
+    const seatsPercent = Math.min(status.activeUsers.percentage, 100);
+    const seatsBadge = document.getElementById('seat-badge');
+    const seatsBar = document.getElementById('seat-progress');
+    const seatsWarn = document.getElementById('seat-warning');
+
+    if (seatsBadge) {
+      const accountsText = typeof t === 'function' ? t('nav.account', 'tài khoản') : 'tài khoản';
+      const unlimitedText = typeof t === 'function' ? t('seat.unlimited', 'Không giới hạn') : 'Không giới hạn';
+      seatsBadge.textContent = seatsLimit > 0 ? `${seatsCount} / ${seatsLimit} ${accountsText}` : `${seatsCount} / ${unlimitedText}`;
+    }
+    if (seatsBar) {
+      seatsBar.style.width = `${seatsLimit > 0 ? seatsPercent : 10}%`;
+      if (seatsLimit > 0 && seatsPercent >= 100) seatsBar.style.backgroundColor = '#EF4444';
+      else if (seatsLimit > 0 && seatsPercent >= 90) seatsBar.style.backgroundColor = '#F59E0B';
+      else seatsBar.style.backgroundColor = '#3B82F6';
+    }
+    if (seatsWarn) {
+      const userList = status.activeUsers.list || [];
+      const viewListText = typeof t === 'function' ? t('seat.user_seats_title', 'Xem danh sách tài khoản') : 'Xem danh sách tài khoản';
+      const deactivateBtnText = typeof t === 'function' ? t('seat.deactivate_action', 'Tắt App') : 'Tắt App';
+      const statusActiveText = typeof t === 'function' ? t('seat.status_active', 'Active') : 'Active';
+
+      const userListHTML = userList.length > 0 ? `
+        <details style="margin-top: 8px; background: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 6px; padding: 8px;">
+          <summary style="font-size: 11px; font-weight: 600; color: #475569; cursor: pointer; display: flex; align-items: center; gap: 4px; user-select: none;">
+            <span class="material-symbols-rounded" style="font-size: 15px;">list</span>
+            ${viewListText} (${userList.length})
+          </summary>
+          <div style="margin-top: 8px; display: flex; flex-direction: column; gap: 6px; max-height: 120px; overflow-y: auto; font-size: 11px;">
+            ${userList.map(u => `
+              <div style="display: flex; justify-content: space-between; align-items: center; padding: 6px 8px; background: #fff; border: 1px solid #F1F5F9; border-radius: 6px; gap: 8px;">
+                <div style="text-align: left; flex: 1; min-width: 0;">
+                  <strong style="color: #1E293B; font-size: 12px; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${escapeHTML(u.full_name || u.username)}</strong>
+                  <div style="color: #64748B; font-size: 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${escapeHTML(u.email || '')} | ${escapeHTML(u.role || '')}</div>
+                </div>
+                <div style="display: flex; align-items: center; gap: 6px;">
+                  <button class="btn btn-sm" onclick="deactivateSeatUser('${u.employee_id}', '${escapeHTML(u.full_name || u.username).replace(/'/g, "\\'")}')" style="font-size: 10px; padding: 3px 6px; border-radius: 4px; border: 1px solid #EF4444; color: #EF4444; background: transparent; cursor: pointer; font-weight: 600; display: inline-flex; align-items: center; gap: 2px;">
+                    <span class="material-symbols-rounded" style="font-size: 12px;">person_off</span> ${deactivateBtnText}
+                  </button>
+                  <span style="font-size: 9px; font-weight: 700; padding: 2px 6px; border-radius: 9999px; background: #E0F2FE; color: #0369A1; text-transform: uppercase; white-space: nowrap;">
+                    ${statusActiveText}
+                  </span>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        </details>
+      ` : '';
+
+      if (seatsLimit > 0 && seatsCount >= seatsLimit) {
+        const warnLimitExceeded = typeof t === 'function' ? t('employee.error.seat_limit_exceeded', '⚠️ Đã đạt giới hạn tài khoản đăng nhập của gói.') : '⚠️ Đã đạt giới hạn tài khoản đăng nhập của gói.';
+        seatsWarn.innerHTML = `
+          <span style="color:#EF4444; font-weight:600;">${warnLimitExceeded}</span>
+          ${userListHTML}
+        `;
+      } else if (seatsLimit > 0 && seatsPercent >= 90) {
+        const warnNearLimit = typeof t === 'function' ? t('seat.usage_percent_warn', '⚠️ Đã dùng hết {{percent}}% số lượng tài khoản cho phép.').replace('{{percent}}', seatsPercent.toFixed(0)) : `⚠️ Đã dùng hết ${seatsPercent.toFixed(0)}% số lượng tài khoản cho phép.`;
+        seatsWarn.innerHTML = `
+          <span style="color:#F59E0B; font-weight:600;">${warnNearLimit}</span>
+          ${userListHTML}
+        `;
+      } else {
+        const descText = typeof t === 'function' ? t('seat.used_desc', 'Chỉ các tài khoản được bật "Đăng nhập app" mới được tính là 1 seat sử dụng.') : 'Chỉ các tài khoản được bật "Đăng nhập app" mới được tính là 1 seat sử dụng.';
+        seatsWarn.innerHTML = `
+          <span>${descText}</span>
+          ${userListHTML}
+        `;
+      }
+    }
+
+    // 2. Update Employee Scale
+    const empCount = status.employees.count;
+    const empLimit = status.employees.limit;
+    const empPercent = Math.min(status.employees.percentage, 100);
+    const empBadge = document.getElementById('employee-badge');
+    const empBar = document.getElementById('employee-progress');
+    const empWarn = document.getElementById('employee-warning');
+
+    if (empBadge) {
+      empBadge.textContent = empLimit > 0 ? `${empCount} / ${empLimit} nhân sự` : `${empCount} / Không giới hạn`;
+    }
+    if (empBar) {
+      empBar.style.width = `${empLimit > 0 ? empPercent : 10}%`;
+      if (empLimit > 0 && empPercent >= 100) empBar.style.backgroundColor = '#EF4444';
+      else if (empLimit > 0 && empPercent >= 90) empBar.style.backgroundColor = '#F59E0B';
+      else empBar.style.backgroundColor = '#10B981';
+    }
+    if (empWarn) {
+      if (empLimit > 0 && empCount >= empLimit) {
+        empWarn.innerHTML = `<span style="color:#EF4444; font-weight:600;">⚠️ Đã đạt giới hạn quy mô nhân sự của gói dịch vụ.</span>`;
+      } else if (empLimit > 0 && empPercent >= 90) {
+        empWarn.innerHTML = `<span style="color:#F59E0B; font-weight:600;">⚠️ Quy mô nhân sự đã đạt ${empPercent.toFixed(0)}% giới hạn gói.</span>`;
+      } else {
+        empWarn.textContent = `Tổng quy mô hồ sơ nhân sự (đang hoạt động) được tạo trong cơ sở dữ liệu.`;
+      }
+    }
+
+    // 3. Update Storage
+    const storageUsed = status.storage.usedBytes;
+    const storageLimit = status.storage.limitBytes;
+    const storageLimitGb = status.storage.limitGb;
+    const storagePercent = Math.min(status.storage.percentage, 100);
+    const storageBadge = document.getElementById('storage-badge');
+    const storageBar = document.getElementById('storage-progress');
+    const storageWarn = document.getElementById('storage-warning');
+
+    const formatBytes = (bytes) => {
+      if (bytes === 0) return '0 Bytes';
+      const k = 1024;
+      const sizes = ['Bytes', 'KB', 'MB', 'GB'];
+      const i = Math.floor(Math.log(bytes) / Math.log(k));
+      return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
+    };
+
+    if (storageBadge) {
+      storageBadge.textContent = storageLimitGb > 0 ? `${formatBytes(storageUsed)} / ${storageLimitGb} GB` : `${formatBytes(storageUsed)} / Theo yêu cầu`;
+    }
+    if (storageBar) {
+      storageBar.style.width = `${storageLimitGb > 0 ? storagePercent : 10}%`;
+      if (storageLimitGb > 0 && storagePercent >= 100) storageBar.style.backgroundColor = '#EF4444';
+      else if (storageLimitGb > 0 && storagePercent >= 90) storageBar.style.backgroundColor = '#F59E0B';
+      else storageBar.style.backgroundColor = '#F59E0B';
+    }
+    if (storageWarn) {
+      const dbStr = formatBytes(status.storage.dbBytes);
+      const uploadStr = formatBytes(status.storage.uploadsBytes);
+      const codeStr = formatBytes(status.storage.codeBytes || 0);
+
+      const cleanupTitle = typeof t === 'function' ? t('seat.cleanup_title', 'Dọn dẹp lịch sử hoạt động (Audit Logs)') : 'Dọn dẹp lịch sử hoạt động (Audit Logs)';
+      const cleanupFrom = typeof t === 'function' ? t('seat.cleanup_from', 'Từ ngày:') : 'Từ ngày:';
+      const cleanupTo = typeof t === 'function' ? t('seat.cleanup_to', 'Đến ngày:') : 'Đến ngày:';
+      const cleanupExecute = typeof t === 'function' ? t('seat.cleanup_execute', 'Thực hiện xóa') : 'Thực hiện xóa';
+      const cleanupNote = typeof t === 'function' ? t('seat.cleanup_note', '* Để trống cả hai ô ngày nếu muốn xóa sạch toàn bộ lịch sử hệ thống (Truncate).') : '* Để trống cả hai ô ngày nếu muốn xóa sạch toàn bộ lịch sử hệ thống (Truncate).';
+
+      const cleanupButtonHTML = `
+        <div style="margin-top: 12px; background: #FFF5F5; border: 1px solid #FCA5A5; border-radius: 8px; padding: 12px; display: flex; flex-direction: column; gap: 8px; text-align: left;">
+          <div style="font-weight: 700; color: #DC2626; font-size: 12px; display: flex; align-items: center; gap: 4px;">
+            <span class="material-symbols-rounded" style="font-size: 16px; color: #DC2626;">delete_sweep</span>
+            ${cleanupTitle}
+          </div>
+          <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
+            <div style="display: flex; align-items: center; gap: 4px; font-size: 11px; color: #475569;">
+              <span>${cleanupFrom}</span>
+              <input type="date" id="cleanup-start-date" style="padding: 4px 8px; border: 1px solid #D1D5DB; border-radius: 4px; font-size: 11px; font-family: inherit;" />
+            </div>
+            <div style="display: flex; align-items: center; gap: 4px; font-size: 11px; color: #475569;">
+              <span>${cleanupTo}</span>
+              <input type="date" id="cleanup-end-date" style="padding: 4px 8px; border: 1px solid #D1D5DB; border-radius: 4px; font-size: 11px; font-family: inherit;" />
+            </div>
+            <button class="btn btn-sm" onclick="executeCleanupLogs()" style="font-size: 11px; padding: 5px 12px; border-radius: 4px; border: none; background: #DC2626; color: #FFF; font-weight: 600; cursor: pointer; transition: all 0.2s; display: inline-flex; align-items: center; gap: 4px;">
+              ${cleanupExecute}
+            </button>
+          </div>
+          <div style="font-size: 10px; color: #991B1B; font-style: italic;">${cleanupNote}</div>
+        </div>
+      `;
+      
+      if (storageLimitGb > 0 && storageUsed >= storageLimit) {
+        const warnFull = typeof t === 'function' ? t('storage.full_warning', '⚠️ Bộ nhớ đã đầy ({{percent}}%). Vui lòng dọn dẹp hoặc nâng cấp gói.').replace('{{percent}}', storagePercent.toFixed(0)) : `⚠️ Bộ nhớ đã đầy (${storagePercent.toFixed(0)}%). Vui lòng dọn dẹp hoặc nâng cấp gói.`;
+        storageWarn.innerHTML = `
+          <span style="color:#EF4444; font-weight:600;">${warnFull}</span><br/>
+          <span style="font-size:11px; color:#475569;">CSDL: ${dbStr} | File: ${uploadStr} | Mã nguồn: ${codeStr}</span>
+          ${cleanupButtonHTML}
+        `;
+      } else if (storageLimitGb > 0 && storagePercent >= 80) {
+        const warnNearFull = typeof t === 'function' ? t('storage.near_full_warning', '⚠️ Bộ nhớ sắp đầy ({{percent}}%).').replace('{{percent}}', storagePercent.toFixed(0)) : `⚠️ Bộ nhớ sắp đầy (${storagePercent.toFixed(0)}%).`;
+        storageWarn.innerHTML = `
+          <span style="color:#F59E0B; font-weight:600;">${warnNearFull}</span><br/>
+          <span style="font-size:11px; color:#475569;">CSDL: ${dbStr} | File: ${uploadStr} | Mã nguồn: ${codeStr}</span>
+          ${cleanupButtonHTML}
+        `;
+      } else {
+        const descText = typeof t === 'function' ? t('storage.used_breakdown', 'Dung lượng đã dùng: CSDL: <strong>{{dbStr}}</strong> | File: <strong>{{uploadStr}}</strong> | Code: <strong>{{codeStr}}</strong>').replace('{{dbStr}}', dbStr).replace('{{uploadStr}}', uploadStr).replace('{{codeStr}}', codeStr) : `Dung lượng đã dùng: CSDL: <strong>${dbStr}</strong> | File: <strong>${uploadStr}</strong> | Code: <strong>${codeStr}</strong>`;
+        storageWarn.innerHTML = `
+          ${descText}
+          ${cleanupButtonHTML}
+        `;
+      }
+    }
+
+    // 4. Render Plan Features list
+    const features = status.features || {};
+    const featuresListGrid = document.getElementById('features-list-grid');
+    if (featuresListGrid) {
+      const renderFeatureItem = (icon, titleKey, defaultTitle, value) => {
+        const title = typeof t === 'function' ? t(titleKey, defaultTitle) : defaultTitle;
+        return `
+          <div style="display:flex; align-items:center; gap:12px; background:#F8FAFC; border:1px solid #F1F5F9; border-radius:8px; padding:12px;">
+            <span class="material-symbols-rounded" style="color:#6366F1; font-size:20px;">${icon}</span>
+            <div>
+              <div style="font-size:11px; font-weight:600; color:#64748B; text-transform:uppercase;">${title}</div>
+              <div style="font-size:13px; font-weight:700; color:#1E293B; margin-top:2px;">${value}</div>
+            </div>
+          </div>
+        `;
+      };
+
+      const yesVal = typeof t === 'function' ? t('seat.feature.supported', '✅ Hỗ trợ') : '✅ Hỗ trợ';
+      const noVal = typeof t === 'function' ? t('seat.feature.not_supported', '❌ Không hỗ trợ') : '❌ Không hỗ trợ';
+      const noneText = typeof t === 'function' ? t('seat.feature.none', 'Không') : 'Không';
+
+      const items = [];
+      items.push(renderFeatureItem('security', 'seat.feature.sso', 'Đăng nhập một lần (SSO)', features.sso ? yesVal : noVal));
+      items.push(renderFeatureItem('phone_iphone', 'seat.feature.mobile_app', 'Mobile App', features.mobile_app ? yesVal : noVal));
+      items.push(renderFeatureItem('psychology', 'seat.feature.ai', 'Tích hợp Trí tuệ nhân tạo (AI)', features.ai_integration ? yesVal : noVal));
+      items.push(renderFeatureItem('cloud_download', 'seat.feature.backup', 'Sao lưu dữ liệu tự động', features.backup || noneText));
+      items.push(renderFeatureItem('support_agent', 'seat.feature.support', 'Hỗ trợ kỹ thuật', features.tech_support || 'Support Portal'));
+      items.push(renderFeatureItem('speed', 'seat.feature.sla', 'Mức độ sẵn sàng hệ thống (SLA)', features.sla || 'Best Effort'));
+      items.push(renderFeatureItem('palette', 'seat.feature.branding', 'Thương hiệu riêng (Custom Branding)', features.custom_branding ? yesVal : noVal));
+      items.push(renderFeatureItem('history', 'seat.feature.audit_log', 'Xem lịch sử hoạt động (Audit log)', features.audit_log || noneText));
+      items.push(renderFeatureItem('export_notes', 'seat.feature.export', 'Xuất file báo cáo (Data Export)', features.data_export || 'CSV'));
+      items.push(renderFeatureItem('school', 'seat.feature.training', 'Đào tạo & Hướng dẫn sử dụng', features.training || 'Self-learning'));
+
+      const configDaysVal = features.free_custom_config_mandays
+        ? (typeof t === 'function' ? t('seat.feature.days_per_year', '{{days}} ngày/năm').replace('{{days}}', features.free_custom_config_mandays) : `${features.free_custom_config_mandays} ngày/năm`)
+        : noneText;
+      items.push(renderFeatureItem('build', 'seat.feature.config_days', 'Hạn mức cấu hình miễn phí', configDaysVal));
+
+      featuresListGrid.innerHTML = items.join('');
+    }
+  } catch (e) {
+    console.error('Failed to load tenant status stats:', e);
+  }
+}
+
+async function executeCleanupLogs() {
+  const startDate = document.getElementById('cleanup-start-date').value;
+  const endDate = document.getElementById('cleanup-end-date').value;
+
+  let confirmMsg = '';
+  if (startDate && endDate) {
+    const tpl = typeof t === 'function' ? t('seat.cleanup_confirm_range', 'Bạn có chắc chắn muốn xóa lịch sử hoạt động (Audit Logs) từ ngày {{start}} đến ngày {{end}}?') : 'Bạn có chắc chắn muốn xóa lịch sử hoạt động (Audit Logs) từ ngày {{start}} đến ngày {{end}}?';
+    confirmMsg = tpl.replace('{{start}}', startDate).replace('{{end}}', endDate);
+  } else if (startDate) {
+    const tpl = typeof t === 'function' ? t('seat.cleanup_confirm_start', 'Bạn có chắc chắn muốn xóa lịch sử hoạt động (Audit Logs) từ ngày {{start}} trở đi?') : 'Bạn có chắc chắn muốn xóa lịch sử hoạt động (Audit Logs) từ ngày {{start}} trở đi?';
+    confirmMsg = tpl.replace('{{start}}', startDate);
+  } else if (endDate) {
+    const tpl = typeof t === 'function' ? t('seat.cleanup_confirm_end', 'Bạn có chắc chắn muốn xóa lịch sử hoạt động (Audit Logs) đến ngày {{end}}?') : 'Bạn có chắc chắn muốn xóa lịch sử hoạt động (Audit Logs) đến ngày {{end}}?';
+    confirmMsg = tpl.replace('{{end}}', endDate);
+  } else {
+    confirmMsg = typeof t === 'function' ? t('seat.cleanup_confirm_all', 'Bạn có chắc chắn muốn xóa lịch sử hoạt động (Audit Logs) TOÀN BỘ hệ thống (Hành động này sẽ làm sạch hoàn toàn bảng)?') : 'Bạn có chắc chắn muốn xóa lịch sử hoạt động (Audit Logs) TOÀN BỘ hệ thống (Hành động này sẽ làm sạch hoàn toàn bảng)?';
+  }
+
+  const warningSuffix = typeof t === 'function' ? t('seat.cleanup_confirm_warning', '\nHành động này không thể hoàn tác.') : '\nHành động này không thể hoàn tác.';
+  if (confirm(confirmMsg + warningSuffix)) {
+    try {
+      const res = await apiPost('/system-status/cleanup-logs', { startDate, endDate });
+      if (res && res.success) {
+        const successMsg = typeof t === 'function' ? t('seat.cleanup_success', 'Đã dọn dẹp lịch sử hoạt động thành công.') : 'Đã dọn dẹp lịch sử hoạt động thành công.';
+        showToast(successMsg, 'success');
+        loadTenantStatusStats(); // Reload statistics
+      } else {
+        const failedMsg = typeof t === 'function' ? t('seat.cleanup_failed', 'Dọn dẹp thất bại') : 'Dọn dẹp thất bại';
+        showToast(res.error || failedMsg, 'error');
+      }
+    } catch (e) {
+      showToast(e.message || 'Lỗi kết nối hệ thống', 'error');
+    }
+  }
+}
+window.executeCleanupLogs = executeCleanupLogs;
+
+async function deactivateSeatUser(empId, name) {
+  const confirmTpl = typeof t === 'function' ? t('seat.deactivate_confirm', 'Bạn có chắc chắn muốn hủy kích hoạt (Tắt App) cho nhân viên "{{name}}" không?') : 'Bạn có chắc chắn muốn hủy kích hoạt (Tắt App) cho nhân viên "{{name}}" không?';
+  const confirmMsg = confirmTpl.replace('{{name}}', name);
+  if (confirm(confirmMsg)) {
+    try {
+      const res = await apiPost(`/employees/${empId}/deactivate`);
+      if (res && res.success) {
+        const successMsg = typeof t === 'function' ? t('seat.deactivate_success', 'Đã hủy kích hoạt tài khoản thành công.') : 'Đã hủy kích hoạt tài khoản thành công.';
+        showToast(successMsg, 'success');
+        loadTenantStatusStats(); // Reload statistics
+      } else {
+        showToast(res.error || 'Thực hiện thất bại', 'error');
+      }
+    } catch (e) {
+      showToast(e.message || 'Lỗi kết nối hệ thống', 'error');
+    }
+  }
+}
+window.deactivateSeatUser = deactivateSeatUser;
+
 function buildDetailViewHTML(moduleKey, record) {
+  if (moduleKey === 'cms_tenant_info') {
+    return buildCmsTenantInfoDetailHTML(record);
+  }
   let activeViewName = moduleKey;
   const hashParts = window.location.hash.replace('#', '').split('/');
   const prefix = hashParts[0];
@@ -9256,9 +9664,6 @@ async function loadChildTable(childKey, parentKey, parentPkVal, customData) {
     } else if (childKey === 'policy') {
       fkCol = 'company_id';
       fkVal = parentPkVal;
-    } else if (childKey === 'operation_program') {
-      fkCol = null;
-      fkVal = null;
     } else {
       fkCol = 'company_id';
     }
@@ -12859,11 +13264,50 @@ window.isChildTableActionAllowed = function (childKey, actionId, parentKey = cur
   return isActionAllowedWithContext(childKey, actionId, normalizedParentKey);
 };
 
+async function applyCustomBranding() {
+  const toggleEl = document.getElementById('sidebar-toggle');
+  if (!toggleEl) return;
+
+  const tenantInfo = window.cmsTenantInfo || {};
+  const features = typeof tenantInfo.features === 'string' ? JSON.parse(tenantInfo.features) : tenantInfo.features || {};
+  const customBranding = features.custom_branding || '❌';
+  const isBrandingAllowed = customBranding !== '❌' && customBranding !== 'none' && customBranding !== 'Không';
+
+  if (isBrandingAllowed) {
+    try {
+      const compRes = await apiGet('/my-company');
+      const companies = compRes.data && Array.isArray(compRes.data) ? compRes.data : (Array.isArray(compRes) ? compRes : []);
+      if (companies.length > 0 && companies[0].logo) {
+        toggleEl.innerHTML = `<img src="${companies[0].logo}" style="max-height: 28px; width: auto; object-fit: contain; border-radius: 4px; background: #fff; padding: 2px;" />`;
+        return;
+      }
+    } catch (e) {
+      console.warn('Failed to load company logo for custom branding:', e);
+    }
+  }
+
+  // Fallback to default TeraX logo
+  toggleEl.innerHTML = `<span class="sidebar-logo-text-prefix" style="font-size: 20px; font-weight: 700; color: var(--text-light); letter-spacing: -0.5px; transition: opacity 0.3s ease, width 0.3s ease;">Tera</span><span class="sidebar-logo-text-suffix" style="font-size: 20px; font-weight: 700; color: #f97316;">X</span>`;
+}
+
 async function applyMenuPermissions() {
   if (!localStorage.getItem('crc_token')) return;
   try {
     const permissionsMap = await apiGet('/permissions/my-slices');
     window.userPermissionsMap = permissionsMap;
+
+    // Fetch and store subscription info locally
+    try {
+      const tenantInfoRes = await apiGet('/table/cms_tenant_info');
+      const tenantData = tenantInfoRes.data && Array.isArray(tenantInfoRes.data) ? tenantInfoRes.data : (Array.isArray(tenantInfoRes) ? tenantInfoRes : []);
+      if (tenantData.length > 0) {
+        window.cmsTenantInfo = tenantData[0];
+        // Apply custom company logo if branding is supported
+        await applyCustomBranding();
+      }
+    } catch (e) {
+      console.warn('Failed to load cms_tenant_info on startup:', e);
+    }
 
     try {
       const deniedColumns = await apiGet('/permissions/my-columns');
