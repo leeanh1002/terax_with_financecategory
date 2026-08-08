@@ -26,12 +26,12 @@ const MODULES = {
       { key: 'tax_code', label: 'Tax Code', type: 'text' },
       { key: 'website', label: 'Website', type: 'text' },
       { key: 'address', label: 'Address', type: 'textarea', full: true },
-      { key: 'country', label: 'Country', type: 'select', options: ['Vietnam', 'Myanmar', 'Cambodia', 'Singapore', 'Thailand'] },
+      { key: 'country', label: 'Country', type: 'select', optionsFrom: 'cms_country', optionValue: 'name', optionLabel: 'name', onchange: 'handleCompanyCountryChange()' },
       { key: 'province', label: 'Province', type: 'select', options: ['Hanoi', 'Ho Chi Minh City', 'Yangon', 'Phnom Penh', 'Singapore', 'Bangkok'] },
-      { key: 'city', label: 'City', type: 'select', options: ['Hanoi', 'Ho Chi Minh City', 'Yangon', 'Phnom Penh', 'Singapore', 'Bangkok'] },
+      { key: 'city', label: 'City', type: 'select', optionsFrom: 'cms_city', optionValue: 'name', optionLabel: 'name', filterByCountryField: 'country' },
       { key: 'state', label: 'State', type: 'datalist' },
-      { key: 'base_currency', label: 'Base Currency', type: 'select', options: ['VND', 'USD', 'EUR', 'MMK', 'SGD', 'THB'] },
-      { key: 'currency_list', label: 'Currency List', type: 'multiselect', options: ['VND', 'USD', 'EUR', 'MMK', 'SGD', 'THB'] },
+      { key: 'base_currency', label: 'Base Currency', type: 'select', optionsFrom: 'cms_currency', optionValue: 'code', optionLabel: 'label' },
+      { key: 'currency_list', label: 'Currency List', type: 'multiselect', optionsFrom: 'cms_currency', optionValue: 'code', optionLabel: 'label' },
       { key: 'logo', label: 'Logo', type: 'file', accept: 'image/*', full: true },
     ],
     detailSubtitle: (r) => {
@@ -96,10 +96,10 @@ const MODULES = {
     pk: 'employee_id',
     icon: '💼',
     columns: [
-      { key: 'employee_id', label: 'Employee ID' },
+      { key: 'employee_id', label: 'Employee ID', hidden: true },
+      { key: 'full_name', label: 'Full Name' },
       { key: 'username', label: 'Username' },
       { key: 'app_user_enabled', label: 'App User Access' },
-      { key: 'full_name', label: 'Full Name' },
       { key: 'email', label: 'Email' },
       { key: 'gen', label: 'Gender' },
       { key: 'phone', label: 'Phone' },
@@ -254,8 +254,8 @@ const MODULES = {
     ],
     fields: [
       { section: 'location information' },
-      { key: 'country', label: 'COUNTRY', type: 'datalist', options: ['Vietnam', 'Myanmar', 'Cambodia', 'Singapore', 'Thailand'] },
-      { key: 'city', label: 'CITY', type: 'datalist', options: ['Hanoi', 'Ho Chi Minh City', 'Yangon', 'Phnom Penh', 'Singapore', 'Bangkok'] },
+      { key: 'country', label: 'COUNTRY', type: 'select', optionsFrom: 'cms_country', optionValue: 'name', optionLabel: 'name', onchange: 'handleCompanyCountryChange()' },
+      { key: 'city', label: 'CITY', type: 'select', optionsFrom: 'cms_city', optionValue: 'name', optionLabel: 'name', filterByCountryField: 'country' },
       { key: 'address', label: 'ADDRESS', type: 'textarea', full: true },
       { section: 'counter party' },
       { key: 'type', label: 'TYPE', type: 'segmented', options: ['Partner', 'Customer', 'Supplier'] },
@@ -290,6 +290,30 @@ const MODULES = {
     },
     groupBy: ['type', 'country', 'city'],
     children: ['contact']
+  },
+
+  cms_country: {
+    label: 'CMS Countries',
+    endpoint: '/cms-lookups/countries',
+    pk: 'id',
+    columns: [],
+    fields: []
+  },
+
+  cms_city: {
+    label: 'CMS Cities',
+    endpoint: '/cms-lookups/cities',
+    pk: 'id',
+    columns: [],
+    fields: []
+  },
+
+  cms_currency: {
+    label: 'CMS Currencies',
+    endpoint: '/cms-lookups/currencies',
+    pk: 'code',
+    columns: [],
+    fields: []
   },
 
   contact: {
@@ -330,8 +354,8 @@ const MODULES = {
     pk: 'policy_id',
     icon: '📑',
     columns: [
-      { key: 'policy_name', label: 'Policy Name' },
-      { key: 'policy_type', label: 'Policy Type' },
+      { key: 'policy_name', label: 'Process Name' },
+      { key: 'policy_type', label: 'Process Type' },
       { key: 'description', label: 'Description' },
       { key: 'request_count', label: 'NO OF REQUEST', type: 'child_count', display: 'number' },
       { key: 'policy_lead', label: 'Policy Lead', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name' },
@@ -347,8 +371,8 @@ const MODULES = {
       { key: 'elements', label: 'Elements' }
     ],
     fields: [
-      { key: 'policy_name', label: 'Policy Name', type: 'text', required: true },
-      { key: 'policy_type', label: 'Policy Type', type: 'datalist', required: true },
+      { key: 'policy_name', label: 'Process Name', type: 'text', required: true },
+      { key: 'policy_type', label: 'Process Type', type: 'datalist', required: true },
       { key: 'policy_lead', label: 'Policy Lead', type: 'select', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name', required: true },
       { key: 'sr_owner', label: 'SR Owner', type: 'select', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name', required: true },
       { key: 'tier1_approval', label: 'Tier 1 Approval', type: 'select', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name', staticOptions: [{ value: 'Direct Manager', label: '👥 Direct Manager' }], required: true },
@@ -1110,8 +1134,8 @@ const MODULES = {
     icon: '⚙️',
     groupBy: ['my_company', 'status', 'service_type'],
     columns: [
-      { key: 'service_id', label: 'Service Code' },
       { key: 'service_name', label: 'Service Name' },
+      { key: 'service_id', label: 'Service Code' },
       { key: 'service_type', label: 'Type' },
       { key: 'status', label: 'Status', badge: true },
       { key: 'note', label: 'Note' },
@@ -1157,8 +1181,8 @@ const MODULES = {
     pk: 'office_asset_id',
     icon: '📦',
     columns: [
-      { key: 'office_asset_id', label: 'Asset Code' },
       { key: 'asset_name', label: 'Asset Name' },
+      { key: 'office_asset_id', label: 'Asset Code' },
       { key: 'request', label: 'Request', optionsFrom: 'request', optionValue: 'request_id', optionLabel: 'description' },
       { key: 'identity_number', label: 'Identity Number' },
       { key: 'type', label: 'Type' },

@@ -3,6 +3,42 @@ const router = express.Router();
 const pool = require('../db');
 const webpush = require('web-push');
 
+const DEBUG_SQL = process.env.DEBUG_SQL === 'true';
+
+let notificationSchemaReady = null;
+
+async function ensureNotificationSchema() {
+    if (!notificationSchemaReady) {
+        notificationSchemaReady = pool.query(`
+            CREATE TABLE IF NOT EXISTS "notification" (
+                id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                user_employee_id VARCHAR(255) NOT NULL,
+                title VARCHAR(255),
+                body TEXT,
+                link VARCHAR(512),
+                is_read BOOLEAN DEFAULT FALSE,
+                created_date TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+
+            ALTER TABLE "notification"
+              ADD COLUMN IF NOT EXISTS user_employee_id VARCHAR(255),
+              ADD COLUMN IF NOT EXISTS title VARCHAR(255),
+              ADD COLUMN IF NOT EXISTS body TEXT,
+              ADD COLUMN IF NOT EXISTS link VARCHAR(512),
+              ADD COLUMN IF NOT EXISTS is_read BOOLEAN DEFAULT FALSE,
+              ADD COLUMN IF NOT EXISTS created_date TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+              ADD COLUMN IF NOT EXISTS is_pinned BOOLEAN DEFAULT FALSE,
+              ADD COLUMN IF NOT EXISTS is_flagged BOOLEAN DEFAULT FALSE,
+              ADD COLUMN IF NOT EXISTS flagged_note TEXT,
+              ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMP;
+        `).catch(err => {
+            notificationSchemaReady = null;
+            throw err;
+        });
+    }
+    return notificationSchemaReady;
+}
+
 const PUBLIC_VAPID_KEY = process.env.PUBLIC_VAPID_KEY || 'BB9c2sN9HL17iyM6UtISHRN-NEDR9v490BoaOkzWdOq8GOs08c-hDgMQvc0xORsps2mS9GoHIbyqzgdh7898_PI';
 const PRIVATE_VAPID_KEY = process.env.PRIVATE_VAPID_KEY || 'K6kBBA6lRLAF0OD2ItuQtKwh-UIM_U3RPrzThM4fgfU';
 
@@ -51,6 +87,7 @@ router.get('/', async (req, res) => {
     const offset = (page - 1) * limit;
 
     try {
+        await ensureNotificationSchema();
         // Fetch total count of notifications
         const countRes = await pool.query(
             `SELECT COUNT(*) FROM "notification" WHERE user_employee_id = $1`,
@@ -75,7 +112,7 @@ router.get('/', async (req, res) => {
             totalPages: Math.ceil(total / limit)
         });
     } catch (err) {
-        console.error('[Notification] Error fetching notifications', err);
+        console.error('[Notification] Error fetching notifications:', err.message);
         res.status(500).json({ error: err.message });
     }
 });
@@ -84,6 +121,7 @@ router.get('/', async (req, res) => {
 router.get('/unread-count', async (req, res) => {
     const userEmail = req.user.employee_id;
     try {
+        await ensureNotificationSchema();
         const result = await pool.query(
             `SELECT COUNT(*) FROM "notification" WHERE user_employee_id = $1 AND is_read = false`,
             [userEmail]
@@ -101,6 +139,7 @@ router.put('/:id/read', async (req, res) => {
     const { id } = req.params;
     const userEmail = req.user.employee_id;
     try {
+        await ensureNotificationSchema();
         const result = await pool.query(
             `UPDATE "notification" SET is_read = true WHERE id = $1 AND user_employee_id = $2 RETURNING *`,
             [id, userEmail]
@@ -117,6 +156,7 @@ router.put('/:id/read', async (req, res) => {
 router.put('/read-all', async (req, res) => {
     const userEmail = req.user.employee_id;
     try {
+        await ensureNotificationSchema();
         await pool.query(
             `UPDATE "notification" SET is_read = true WHERE user_employee_id = $1 AND is_read = false`,
             [userEmail]
@@ -133,6 +173,7 @@ router.put('/:id/pin', async (req, res) => {
     const userEmail = req.user.employee_id;
     console.log(`[Notification API] Pin request received - ID: ${id}, User: ${userEmail}`);
     try {
+        await ensureNotificationSchema();
         const result = await pool.query(
             `UPDATE "notification"
              SET is_pinned = NOT COALESCE(is_pinned, false)
@@ -140,7 +181,7 @@ router.put('/:id/pin', async (req, res) => {
              RETURNING *`,
             [id, userEmail]
         );
-        console.log(`[Notification API] Pin SQL executed - rows returned: ${result.rows.length}`);
+        if (DEBUG_SQL) console.log(`[Notification API] Pin SQL executed - rows returned: ${result.rows.length}`);
         if (result.rows.length === 0) {
             console.log(`[Notification API] Pin failed - notification not found or not owned by user`);
             return res.status(404).json({ error: 'Notification not found' });
@@ -159,6 +200,7 @@ router.put('/:id/flag', async (req, res) => {
     const { note } = req.body || {};
     console.log(`[Notification API] Flag request received - ID: ${id}, User: ${userEmail}, Note: ${note}`);
     try {
+        await ensureNotificationSchema();
         const result = await pool.query(
             `UPDATE "notification"
              SET is_flagged = NOT COALESCE(is_flagged, false),
@@ -167,7 +209,7 @@ router.put('/:id/flag', async (req, res) => {
              RETURNING *`,
             [id, userEmail, note || null]
         );
-        console.log(`[Notification API] Flag SQL executed - rows returned: ${result.rows.length}`);
+        if (DEBUG_SQL) console.log(`[Notification API] Flag SQL executed - rows returned: ${result.rows.length}`);
         if (result.rows.length === 0) {
             console.log(`[Notification API] Flag failed - notification not found or not owned by user`);
             return res.status(404).json({ error: 'Notification not found' });
@@ -183,6 +225,7 @@ router.put('/:id/flag', async (req, res) => {
 router.get('/tasks', async (req, res) => {
     const userEmail = req.user.employee_id;
     try {
+        await ensureNotificationSchema();
         const result = await pool.query(
             `SELECT * FROM "notification"
              WHERE user_employee_id = $1 AND is_flagged = true AND deleted_at IS NULL
@@ -191,7 +234,7 @@ router.get('/tasks', async (req, res) => {
         );
         res.json(result.rows);
     } catch (err) {
-        console.error('[Notification] Error fetching tasks', err);
+        console.error('[Notification] Error fetching tasks:', err.message);
         res.status(500).json({ error: err.message });
     }
 });
@@ -201,6 +244,7 @@ router.put('/:id/complete-task', async (req, res) => {
     const { id } = req.params;
     const userEmail = req.user.employee_id;
     try {
+        await ensureNotificationSchema();
         const result = await pool.query(
             `UPDATE "notification"
              SET is_flagged = false, flagged_note = NULL

@@ -29,6 +29,80 @@ function debounce(func, wait) {
   };
 }
 
+const SERVER_SEARCH_MODULES = new Set(['employee', 'employee_active', 'payment', 'expense', 'invoice', 'request', 'service', 'asset', 'mtr', 'account', 'request_activity_log', 'finance', 'contract']);
+
+function isServerSearchModule(moduleKey) {
+  return SERVER_SEARCH_MODULES.has(moduleKey);
+}
+
+function sortFilterEntries(filterModuleKey, filterKey, entries) {
+  if (filterModuleKey === 'payment' && filterKey === 'fy') {
+    return entries.sort(([a], [b]) => {
+      const yearA = parseInt(String(a).match(/\d{4}/)?.[0] || '0', 10);
+      const yearB = parseInt(String(b).match(/\d{4}/)?.[0] || '0', 10);
+      if (yearA !== yearB) return yearB - yearA;
+      return String(b).localeCompare(String(a));
+    });
+  }
+
+  if (filterModuleKey === 'payment' && filterKey === 'overdue') {
+    const overdueOrder = {
+      '0 - 30 days': 0,
+      '30 - 60 days': 1,
+      '60 - 90 days': 2,
+      'Over 90 days': 3
+    };
+    return entries.sort(([a], [b]) => {
+      const orderA = overdueOrder[a] ?? Number.MAX_SAFE_INTEGER;
+      const orderB = overdueOrder[b] ?? Number.MAX_SAFE_INTEGER;
+      if (orderA !== orderB) return orderA - orderB;
+      return String(a).localeCompare(String(b));
+    });
+  }
+
+  return entries.sort((a, b) => b[1] - a[1]);
+}
+
+function getStickyTableColumnStyle(moduleKey, columnKey, isHeader, mod = null) {
+  const background = isHeader ? '#f8fafc' : '#ffffff';
+  const zIndex = isHeader ? 12 : 8;
+
+  if ((moduleKey === 'employee' || moduleKey === 'employee_active') && columnKey === 'full_name') {
+    return `position: sticky; left: 0; background: ${background}; z-index: ${zIndex}; border-right: 1px solid #E2E8F0; width: 240px; min-width: 240px; max-width: 240px;`;
+  }
+
+  if (moduleKey === 'payment' && columnKey === 'payment_description') {
+    return `position: sticky; left: 60px; background: ${background}; z-index: ${isHeader ? 11 : 7}; border-right: 1px solid #E2E8F0; width: 395px; min-width: 395px; max-width: 395px;${isHeader ? '' : ' white-space: nowrap; overflow: hidden; text-overflow: ellipsis;'}`;
+  }
+
+  if (moduleKey === 'contract' && columnKey === 'contract_name_or_description') {
+    return `position: sticky; left: 60px; background: ${background}; z-index: ${zIndex}; border-right: 1px solid #E2E8F0;`;
+  }
+
+  const leftPinnedColumns = {
+    account: 'account_name',
+    service: 'service_name',
+    asset: 'asset_name',
+    policy: 'policy_name'
+  };
+  if (leftPinnedColumns[moduleKey] === columnKey) {
+    return `position: sticky; left: 0; background: ${background}; z-index: ${zIndex}; border-right: 1px solid #E2E8F0;`;
+  }
+
+  if (moduleKey === 'finance') {
+    if (columnKey === 'finance_account_number') {
+      const offsetLeft = mod && mod.hasRowActions ? 70 : 0;
+      return `position: sticky; left: ${offsetLeft}px; background: ${background}; z-index: ${zIndex}; border-right: 1px solid #E2E8F0; width: 110px; min-width: 110px; max-width: 110px;`;
+    }
+    if (columnKey === 'finance_account_name') {
+      const offsetLeft = mod && mod.hasRowActions ? 180 : 110;
+      return `position: sticky; left: ${offsetLeft}px; background: ${background}; z-index: ${zIndex}; border-right: 1px solid #E2E8F0; width: 280px; min-width: 280px; max-width: 280px;${isHeader ? '' : ' white-space: nowrap; overflow: hidden; text-overflow: ellipsis;'}`;
+    }
+  }
+
+  return '';
+}
+
 // --- Authentication Check ---
 if (window.location.hash.includes('token=')) {
   const hashParams = new URLSearchParams(window.location.hash.substring(1));
@@ -1319,7 +1393,7 @@ async function getSelectOptions(moduleKey) {
   if (!mod) return [];
 
   let endpointUrl = mod.endpoint;
-  if (['employee', 'my_company', 'department', 'policy', 'company', 'operation_program', 'account', 'v_finance', 'finance'].includes(moduleKey)) {
+  if (['employee', 'my_company', 'department', 'policy', 'company', 'operation_program', 'account', 'v_finance', 'finance', 'cms_country', 'cms_city', 'cms_currency'].includes(moduleKey)) {
     endpointUrl += (endpointUrl.includes('?') ? '&' : '?') + 'limit=1000000';
   }
 
@@ -2238,7 +2312,13 @@ async function handleHashChange() {
 
   const DASHBOARD_VIEWS = ['my_request', 'my_approval', 'my_task', 'my_team'];
 
-  if (moduleKey === 'setup') {
+  if (moduleKey === 'automation') {
+    if (pkVal) {
+      loadAutomationDetail(pkVal);
+    } else {
+      loadAutomationView();
+    }
+  } else if (moduleKey === 'setup') {
     loadSetupView();
   } else if (moduleKey === 'home') {
     // Dashboard Home View
@@ -2313,6 +2393,262 @@ async function handleHashChange() {
     }
   } else {
     window.location.hash = 'home';
+  }
+}
+
+function formatAutomationDate(value) {
+  if (!value) return '-';
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return '-';
+  return d.toLocaleString('en-GB', { hour12: false });
+}
+
+function automationBadge(text, tone = 'neutral') {
+  const styles = {
+    active: 'background:#ECFDF5;color:#047857;border-color:#A7F3D0;',
+    inactive: 'background:#FEF2F2;color:#B91C1C;border-color:#FECACA;',
+    app: 'background:#EFF6FF;color:#1D4ED8;border-color:#BFDBFE;',
+    database: 'background:#F5F3FF;color:#6D28D9;border-color:#DDD6FE;',
+    neutral: 'background:#F8FAFC;color:#475569;border-color:#E2E8F0;'
+  };
+  return `<span style="display:inline-flex;align-items:center;height:24px;padding:0 8px;border:1px solid;border-radius:6px;font-size:11px;font-weight:600;font-family:'Inter',sans-serif;${styles[tone] || styles.neutral}">${escapeHTML(text)}</span>`;
+}
+
+async function loadAutomationView() {
+  currentModule = 'automation';
+  currentView = 'table';
+  document.querySelectorAll('.nav-item').forEach(el => {
+    el.classList.toggle('active', el.id === 'nav-automation');
+  });
+
+  const content = document.getElementById('content');
+  const topbarTitle = document.getElementById('topbar-title');
+  const topbarSubtitle = document.getElementById('topbar-subtitle');
+  const topbarActions = document.getElementById('topbar-actions-custom');
+  if (topbarTitle) topbarTitle.innerHTML = 'Automation';
+  if (topbarSubtitle) topbarSubtitle.textContent = 'Manage hard-code and database automations';
+  if (topbarActions) topbarActions.innerHTML = '';
+  updatePaneMeta('Automation');
+
+  content.innerHTML = `<div class="loading"><div class="spinner"></div> Loading automations...</div>`;
+  try {
+    const automations = await apiGet('/automations');
+    const appCount = automations.filter(a => a.source === 'app').length;
+    const dbCount = automations.filter(a => a.source === 'database').length;
+    const activeCount = automations.filter(a => a.active).length;
+    const totalRuns = automations.reduce((sum, a) => sum + Number(a.run_count || 0), 0);
+
+    content.innerHTML = `
+      <div class="view active" id="view-automation" style="display:flex;flex-direction:column;height:100%;overflow:hidden;background:#FFFFFF;font-family:'Inter',sans-serif;">
+        <div style="display:grid;grid-template-columns:repeat(4,minmax(160px,1fr));gap:12px;padding:16px 24px;border-bottom:1px solid #E5E7EB;background:#F8FAFC;">
+          ${renderAutomationStat('Total', automations.length, 'rule_settings')}
+          ${renderAutomationStat('App', appCount, 'code')}
+          ${renderAutomationStat('Database', dbCount, 'storage')}
+          ${renderAutomationStat('Runs', totalRuns, 'history')}
+        </div>
+        <div class="dv-search-header" style="padding:12px 24px;display:flex;gap:12px;align-items:center;border-bottom:1px solid #E5E7EB;background:#FFFFFF;height:72px;flex-shrink:0;">
+          <div style="position:relative;flex:1;min-width:220px;height:48px;">
+            <span class="material-symbols-rounded" style="position:absolute;left:16px;top:50%;transform:translateY(-50%);font-size:18px;color:#6B7280;">search</span>
+            <input id="automation-search" type="text" class="search-input form-input" placeholder="Search automation..." oninput="filterAutomationRows()" style="padding:12px 16px 12px 44px;width:100%;border-radius:8px;border:1px solid #E5E7EB;height:48px;font-size:13px;font-family:'Inter',sans-serif;color:#111827;background:#FFFFFF;">
+          </div>
+          <select id="automation-source-filter" onchange="filterAutomationRows()" style="height:40px;border:1px solid #E5E7EB;border-radius:6px;padding:0 10px;font-size:12px;font-family:'Inter',sans-serif;color:#374151;background:#FFFFFF;">
+            <option value="">All sources</option>
+            <option value="app">App</option>
+            <option value="database">Database</option>
+          </select>
+          <select id="automation-active-filter" onchange="filterAutomationRows()" style="height:40px;border:1px solid #E5E7EB;border-radius:6px;padding:0 10px;font-size:12px;font-family:'Inter',sans-serif;color:#374151;background:#FFFFFF;">
+            <option value="">All status</option>
+            <option value="active">Active</option>
+            <option value="inactive">Inactive</option>
+          </select>
+        </div>
+        <div class="table-wrapper" style="flex:1;overflow:auto;">
+          <table class="data-table">
+            <thead>
+              <tr class="header-row">
+                <th>Automation</th>
+                <th>Source</th>
+                <th>Tables</th>
+                <th>Trigger</th>
+                <th>Status</th>
+                <th>Runs</th>
+                <th>Last Run</th>
+              </tr>
+            </thead>
+            <tbody id="automation-tbody">
+              ${automations.map(renderAutomationRow).join('')}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+    window.automationRows = automations;
+  } catch (err) {
+    content.innerHTML = `<div style="padding:24px;color:#B91C1C;font-size:13px;">Failed to load automations: ${escapeHTML(err.message)}</div>`;
+  }
+}
+
+function renderAutomationStat(label, value, icon) {
+  return `
+    <div style="background:#FFFFFF;border:1px solid #E5E7EB;border-radius:8px;padding:14px 16px;display:flex;align-items:center;gap:12px;">
+      <span class="material-symbols-rounded" style="font-size:22px;color:#EA580C;">${icon}</span>
+      <div>
+        <div style="font-size:11px;color:#64748B;font-weight:600;text-transform:uppercase;">${label}</div>
+        <div style="font-size:22px;color:#111827;font-weight:700;line-height:1.2;">${value}</div>
+      </div>
+    </div>
+  `;
+}
+
+function renderAutomationRow(item) {
+  const tableText = (item.tables || []).slice(0, 4).join(', ') + ((item.tables || []).length > 4 ? ` +${item.tables.length - 4}` : '');
+  return `
+    <tr class="automation-row" data-source="${escapeHTML(item.source)}" data-active="${item.active ? 'active' : 'inactive'}" data-search="${escapeHTML(`${item.name} ${item.description} ${item.trigger} ${(item.tables || []).join(' ')}`.toLowerCase())}" onclick="window.location.hash='automation/${encodeURIComponent(item.id)}'" style="cursor:pointer;">
+      <td>
+        <div style="font-size:13px;font-weight:700;color:#111827;">${escapeHTML(item.name)}</div>
+        <div style="font-size:11px;color:#64748B;margin-top:3px;">${escapeHTML(item.id)}</div>
+      </td>
+      <td>${automationBadge(item.source === 'database' ? 'Database' : 'App', item.source)}</td>
+      <td style="font-size:12px;color:#374151;">${escapeHTML(tableText || '-')}</td>
+      <td style="font-size:12px;color:#374151;max-width:360px;">${escapeHTML(item.trigger || '-')}</td>
+      <td>${automationBadge(item.active ? 'Active' : 'Inactive', item.active ? 'active' : 'inactive')}</td>
+      <td style="font-size:12px;font-weight:700;color:#111827;">${Number(item.run_count || 0)}</td>
+      <td style="font-size:12px;color:#64748B;">${formatAutomationDate(item.last_run_at)}</td>
+    </tr>
+  `;
+}
+
+function filterAutomationRows() {
+  const q = (document.getElementById('automation-search')?.value || '').toLowerCase();
+  const source = document.getElementById('automation-source-filter')?.value || '';
+  const active = document.getElementById('automation-active-filter')?.value || '';
+  document.querySelectorAll('.automation-row').forEach(row => {
+    const matchText = !q || row.dataset.search.includes(q);
+    const matchSource = !source || row.dataset.source === source;
+    const matchActive = !active || row.dataset.active === active;
+    row.style.display = (matchText && matchSource && matchActive) ? '' : 'none';
+  });
+}
+
+async function loadAutomationDetail(automationId) {
+  currentModule = 'automation';
+  currentView = 'detail';
+  document.querySelectorAll('.nav-item').forEach(el => {
+    el.classList.toggle('active', el.id === 'nav-automation');
+  });
+  const content = document.getElementById('content');
+  const topbarTitle = document.getElementById('topbar-title');
+  const topbarSubtitle = document.getElementById('topbar-subtitle');
+  const topbarActions = document.getElementById('topbar-actions-custom');
+  if (topbarTitle) topbarTitle.innerHTML = 'Automation Detail';
+  if (topbarSubtitle) topbarSubtitle.textContent = automationId;
+  if (topbarActions) topbarActions.innerHTML = '';
+  updatePaneMeta('Automation Detail');
+
+  content.innerHTML = `<div class="loading"><div class="spinner"></div> Loading automation detail...</div>`;
+  try {
+    const item = await apiGet(`/automations/${encodeURIComponent(automationId)}`);
+    if (topbarTitle) topbarTitle.innerHTML = escapeHTML(item.name);
+    if (topbarSubtitle) topbarSubtitle.textContent = item.description || '';
+    content.innerHTML = renderAutomationDetail(item);
+  } catch (err) {
+    content.innerHTML = `<div style="padding:24px;color:#B91C1C;font-size:13px;">Failed to load automation: ${escapeHTML(err.message)}</div>`;
+  }
+}
+
+function renderAutomationDetail(item) {
+  const logs = item.logs || [];
+  return `
+    <div class="view active automation-detail detail-view-2" style="display:flex;flex-direction:column;height:100%;overflow:hidden;background:#F8FAFC;font-family:'Inter',sans-serif;">
+      <div class="detail-layout" style="display:flex;gap:24px;padding:24px;flex:1;min-height:0;overflow:hidden;background:#F8FAFC;">
+        <div class="detail-left" style="flex:0 0 42%;max-width:42%;background:#FFFFFF;border:1px solid #E5E7EB;border-radius:8px;padding:24px;display:flex;flex-direction:column;gap:18px;box-shadow:0 1px 3px rgba(0,0,0,0.04);overflow:auto;">
+          <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:16px;">
+            <div>
+              <button class="btn btn-outline btn-sm" onclick="window.location.hash='automation'" style="margin-bottom:14px;"><span class="material-symbols-rounded" style="font-size:16px;">arrow_back</span> Back</button>
+              <div style="font-size:20px;font-weight:800;color:#111827;line-height:1.25;">${escapeHTML(item.name)}</div>
+              <div style="font-size:12px;color:#64748B;margin-top:6px;">${escapeHTML(item.id)}</div>
+            </div>
+            <button class="btn btn-sm" onclick="toggleAutomationActive('${escapeHTML(item.id)}', ${item.active ? 'false' : 'true'})" style="background:${item.active ? '#FEF2F2' : '#ECFDF5'};color:${item.active ? '#B91C1C' : '#047857'};border:1px solid ${item.active ? '#FECACA' : '#A7F3D0'};">
+              <span class="material-symbols-rounded" style="font-size:16px;">${item.active ? 'pause_circle' : 'play_circle'}</span>
+              ${item.active ? 'Set Inactive' : 'Set Active'}
+            </button>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            ${automationBadge(item.source === 'database' ? 'Database' : 'App', item.source)}
+            ${automationBadge(item.active ? 'Active' : 'Inactive', item.active ? 'active' : 'inactive')}
+            ${automationBadge(item.type || 'automation')}
+          </div>
+          ${automationInfoBlock('Tables', (item.tables || []).join(', ') || '-')}
+          ${automationInfoBlock('Trigger', item.trigger || '-')}
+          ${automationInfoBlock('Condition', item.condition || '-')}
+          ${automationInfoBlock('Schedule', item.schedule || '-')}
+          ${automationInfoBlock('Output', item.output || '-')}
+          ${automationInfoBlock('Description', item.description || '-')}
+          ${automationInfoBlock('Code Location', item.code_location || '-')}
+        </div>
+        <div class="detail-right" style="flex:1;display:flex;flex-direction:column;min-width:0;overflow:hidden;">
+          <div class="detail-right-card" style="background:#FFFFFF;border:1px solid #E5E7EB;border-radius:8px;padding:20px;display:flex;flex-direction:column;box-shadow:0 1px 3px rgba(0,0,0,0.04);flex:1;min-height:0;">
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;">
+              <div>
+                <div style="font-size:14px;font-weight:800;color:#111827;">Automation Run Logs</div>
+                <div style="font-size:11px;color:#64748B;margin-top:3px;">${Number(item.run_count || 0)} total runs, showing latest ${logs.length}</div>
+              </div>
+              <button class="btn btn-outline btn-sm" onclick="loadAutomationDetail('${escapeHTML(item.id)}')"><span class="material-symbols-rounded" style="font-size:16px;">refresh</span> Refresh</button>
+            </div>
+            <div class="table-wrapper" style="flex:1;overflow:auto;border:1px solid #E5E7EB;border-radius:8px;">
+              <table class="data-table">
+                <thead>
+                  <tr class="header-row">
+                    <th>Run At</th>
+                    <th>Status</th>
+                    <th>Table</th>
+                    <th>Record</th>
+                    <th>Changed Columns</th>
+                    <th>Output</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${logs.length ? logs.map(renderAutomationLogRow).join('') : `<tr><td colspan="6" style="text-align:center;color:#64748B;font-size:12px;padding:24px;">No run logs yet.</td></tr>`}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function automationInfoBlock(label, value) {
+  return `
+    <div>
+      <div style="font-size:11px;font-weight:700;color:#64748B;text-transform:uppercase;margin-bottom:6px;">${escapeHTML(label)}</div>
+      <div style="font-size:13px;color:#111827;line-height:1.5;background:#F8FAFC;border:1px solid #E5E7EB;border-radius:8px;padding:10px 12px;">${escapeHTML(value)}</div>
+    </div>
+  `;
+}
+
+function renderAutomationLogRow(log) {
+  const output = log.output_snapshot ? JSON.stringify(log.output_snapshot) : '-';
+  const columns = Array.isArray(log.changed_columns) ? log.changed_columns.join(', ') : '-';
+  return `
+    <tr>
+      <td style="font-size:12px;color:#374151;">${formatAutomationDate(log.run_at)}</td>
+      <td>${automationBadge(log.status || 'success', log.status === 'failed' ? 'inactive' : 'active')}</td>
+      <td style="font-size:12px;color:#374151;">${escapeHTML(log.table_name || '-')}</td>
+      <td style="font-size:12px;color:#374151;">${escapeHTML(log.record_id || '-')}</td>
+      <td style="font-size:12px;color:#374151;">${escapeHTML(columns)}</td>
+      <td style="font-size:11px;color:#64748B;max-width:280px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" title="${escapeHTML(output)}">${escapeHTML(output)}</td>
+    </tr>
+  `;
+}
+
+async function toggleAutomationActive(automationId, active) {
+  try {
+    await apiPut(`/automations/${encodeURIComponent(automationId)}/active`, { active });
+    await loadAutomationDetail(automationId);
+  } catch (err) {
+    alert(`Failed to update automation status: ${err.message}`);
   }
 }
 
@@ -3538,7 +3874,7 @@ function buildDropdownFiltersHTML(moduleKey) {
       for (const k of Object.keys(policyCounts)) policyCounts[k] = 0;
       data.forEach(r => { const val = r.policy_name || resolveLookupValue(moduleKey, 'request_type', r.request_type) || 'N/A'; policyCounts[val] = (policyCounts[val] || 0) + 1; });
     }
-    filterGroups.push({ key: 'policy_name', label: 'Policy / Type', values: policyCounts });
+    filterGroups.push({ key: 'policy_name', label: 'Process Name / Process Type', values: policyCounts });
   } else if (moduleKey === 'service' || moduleKey === 'asset' || moduleKey === 'mtr' || moduleKey === 'account' || moduleKey === 'my_company' || moduleKey === 'request_activity_log' || moduleKey === 'finance') {
     if (moduleKey === 'service') {
       // 1. Fiscal Year
@@ -4031,7 +4367,7 @@ function buildDropdownFiltersHTML(moduleKey) {
       });
     }
 
-    const sortedEntries = Object.entries(group.values).sort((a, b) => b[1] - a[1]);
+    const sortedEntries = sortFilterEntries(moduleKey, group.key, Object.entries(group.values));
     const groupUniqueKey = `${moduleKey}_${group.key}`;
 
     const hasCheckedInRemaining = sortedEntries.slice(5).some(([val]) => isFilterValueChecked(filters[group.key], val));
@@ -4607,7 +4943,7 @@ async function renderTableView(moduleKey, page = 1, skipFetch = false) {
     <div class="dv-search-header" style="padding:12px 24px; display:flex; gap:12px; align-items:center; border-bottom:1px solid #E5E7EB; background:#ffffff; flex-shrink:0; height:72px;">
       <div style="position:relative; flex:1; min-width:200px; height:48px;">
         <span class="material-symbols-rounded" style="position:absolute; left:16px; top:50%; transform:translateY(-50%); font-size:18px; color:#6B7280;">search</span>
-        <input type="text" class="search-input form-input" placeholder="${t('table.search_placeholder', 'Search')} ${meta.title}..." value="${escapeHTML(currentSearch)}" oninput="filterTable('${moduleKey}', this.value)" onkeydown="if(event.key === 'Enter') triggerGlobalSearch('${moduleKey}', this.value)" style="padding:12px 16px 12px 44px; width:100%; border-radius:8px; border:1px solid #E5E7EB; height:48px; font-size:13px; font-family:'Inter',sans-serif; color:#111827; background:#FFFFFF;" />
+        <input type="text" class="search-input form-input" placeholder="${t('table.search_placeholder', 'Search')} ${meta.title}..." value="${escapeHTML(currentSearch)}" oninput="filterTable('${moduleKey}', this.value)" style="padding:12px 16px 12px 44px; width:100%; border-radius:8px; border:1px solid #E5E7EB; height:48px; font-size:13px; font-family:'Inter',sans-serif; color:#111827; background:#FFFFFF;" />
       </div>
       <div class="table-actions-wrapper" id="table-actions-${moduleKey}" style="display:flex; gap:8px; align-items:center;"></div>
     </div>
@@ -4632,16 +4968,7 @@ async function renderTableView(moduleKey, page = 1, skipFetch = false) {
                 ${['my_request', 'my_approval', 'my_task', 'my_team', 'contract', 'invoice', 'payment'].includes(moduleKey) ? `<th style="width:36px; text-align:center;"></th>` : ''}
                 ${mod.hasRowActions ? `<th style="width:70px; min-width:70px; max-width:70px; text-align:center; ${moduleKey === 'finance' ? 'position: sticky; left: 0; background: #f8fafc; z-index: 12; border-right: 1px solid #E2E8F0;' : ''}"></th>` : ''}
                 ${mod.columns.filter(c => !c.hidden && isColumnAllowed(moduleKey, c.key)).map(c => {
-        let extraStyle = '';
-        if (moduleKey === 'finance') {
-          if (c.key === 'finance_account_number') {
-            const offsetLeft = mod.hasRowActions ? 70 : 0;
-            extraStyle = `position: sticky; left: ${offsetLeft}px; background: #f8fafc; z-index: 12; border-right: 1px solid #E2E8F0; width: 110px; min-width: 110px; max-width: 110px;`;
-          } else if (c.key === 'finance_account_name') {
-            const offsetLeft = mod.hasRowActions ? 180 : 110;
-            extraStyle = `position: sticky; left: ${offsetLeft}px; background: #f8fafc; z-index: 12; border-right: 1px solid #E2E8F0; width: 280px; min-width: 280px; max-width: 280px;`;
-          }
-        }
+        const extraStyle = getStickyTableColumnStyle(moduleKey, c.key, true, mod);
         return `<th onclick="toggleTableSort('${moduleKey}', '${c.key}')" style="cursor:pointer; user-select:none; ${extraStyle}">${t(c.labelKey || ('col.' + c.key), c.label)}${getSortIcon(moduleKey, c.key)}</th>`;
       }).join('')}
               </tr>
@@ -4674,7 +5001,7 @@ async function renderTableView(moduleKey, page = 1, skipFetch = false) {
            <div style="display:flex; align-items:center; gap:12px; flex:1; max-width:550px; min-width:200px;">
              <div class="search-input-group" style="flex:1; max-width:400px; min-width:200px;">
                <span class="search-icon material-symbols-rounded" style="font-size:16px;">search</span>
-               <input type="text" class="search-input" placeholder="${t('table.search_placeholder', 'Search')} ${meta.title} (Enter to search all)..." value="${escapeHTML(currentSearch)}" oninput="filterTable('${moduleKey}', this.value)" onkeydown="if(event.key === 'Enter') triggerGlobalSearch('${moduleKey}', this.value)">
+               <input type="text" class="search-input" placeholder="${t('table.search_placeholder', 'Search')} ${meta.title}..." value="${escapeHTML(currentSearch)}" oninput="filterTable('${moduleKey}', this.value)">
              </div>
              <span id="count-${moduleKey}" class="search-count" style="font-size:10px; color:var(--text-muted); padding:4px 8px; background:rgba(0,0,0,0.1); border-radius:4px; white-space:nowrap;">${formatNumber(data.length)} ${t('table.records', 'records')}</span>
            </div>
@@ -4695,16 +5022,7 @@ async function renderTableView(moduleKey, page = 1, skipFetch = false) {
               ${['my_request', 'my_approval', 'my_task', 'my_team'].includes(moduleKey) ? `<th style="width:36px; text-align:center;"></th>` : ''}
               ${mod.hasRowActions ? `<th style="width:70px; min-width:70px; max-width:70px; text-align:center; ${moduleKey === 'finance' ? 'position: sticky; left: 0; background: #f8fafc; z-index: 12; border-right: 1px solid #E2E8F0;' : ''}"></th>` : ''}
               ${mod.columns.filter(c => !c.hidden && isColumnAllowed(moduleKey, c.key)).map(c => {
-        let extraStyle = '';
-        if (moduleKey === 'finance') {
-          if (c.key === 'finance_account_number') {
-            const offsetLeft = mod.hasRowActions ? 70 : 0;
-            extraStyle = `position: sticky; left: ${offsetLeft}px; background: #f8fafc; z-index: 12; border-right: 1px solid #E2E8F0; width: 110px; min-width: 110px; max-width: 110px;`;
-          } else if (c.key === 'finance_account_name') {
-            const offsetLeft = mod.hasRowActions ? 180 : 110;
-            extraStyle = `position: sticky; left: ${offsetLeft}px; background: #f8fafc; z-index: 12; border-right: 1px solid #E2E8F0; width: 280px; min-width: 280px; max-width: 280px;`;
-          }
-        }
+        const extraStyle = getStickyTableColumnStyle(moduleKey, c.key, true, mod);
         return `<th onclick="toggleTableSort('${moduleKey}', '${c.key}')" style="cursor:pointer; user-select:none; ${extraStyle}">${t(c.labelKey || ('col.' + c.key), c.label)}${getSortIcon(moduleKey, c.key)}</th>`;
       }).join('')}
             </tr>
@@ -4986,7 +5304,7 @@ function buildSingleRowHTML(moduleKey, row, parentGroupId = '', visibleCols = nu
 
 
     // Special Merging for Avatar / Logo in specific modules
-    const isEmployeeName = moduleKey === 'employee' && k === 'full_name';
+    const isEmployeeName = (moduleKey === 'employee' || moduleKey === 'employee_active') && k === 'full_name';
     const isPartnerName = moduleKey === 'company' && (k === 'company_fullname' || k === 'company_shortname');
 
     if (isEmployeeName || isPartnerName) {
@@ -4995,7 +5313,8 @@ function buildSingleRowHTML(moduleKey, row, parentGroupId = '', visibleCols = nu
       const imgHTML = (imgVal && String(imgVal).includes('base64'))
         ? `<img src="${imgVal}" style="width:24px;height:24px;${isEmployeeName ? 'border-radius:50%;' : 'border-radius:4px;'}object-fit:cover;margin-right:8px;vertical-align:middle;" />`
         : '';
-      return `<td class="col-${col.key}" data-label="${escapeHTML(col.label)}" title="${String(val).replace(/"/g, '&quot;')}">${imgHTML}${val}</td>`;
+      const stickyStyle = isEmployeeName ? `${getStickyTableColumnStyle(moduleKey, col.key, false, mod)} white-space: nowrap; overflow: hidden; text-overflow: ellipsis;` : '';
+      return `<td class="col-${col.key}" data-label="${escapeHTML(col.label)}" title="${String(val).replace(/"/g, '&quot;')}" style="${stickyStyle}">${imgHTML}${val}</td>`;
     }
 
     if (typeof val === 'string' && val.trim().toLowerCase().includes('data:image') && val.trim().toLowerCase().includes('base64')) {
@@ -5007,16 +5326,7 @@ function buildSingleRowHTML(moduleKey, row, parentGroupId = '', visibleCols = nu
       return `<td class="col-${col.key}" data-label="${escapeHTML(col.label)}"><img src="${val.trim()}" alt="Img" style="${style}vertical-align:middle;" /></td>`;
     }
     const display = String(val).length > 50 ? String(val).substring(0, 48) + '…' : String(val);
-    let tdStyle = '';
-    if (moduleKey === 'finance') {
-      if (col.key === 'finance_account_number') {
-        const offsetLeft = mod.hasRowActions ? 70 : 0;
-        tdStyle = `position: sticky; left: ${offsetLeft}px; background: #ffffff; z-index: 8; border-right: 1px solid #E2E8F0; width: 110px; min-width: 110px; max-width: 110px;`;
-      } else if (col.key === 'finance_account_name') {
-        const offsetLeft = mod.hasRowActions ? 180 : 110;
-        tdStyle = `position: sticky; left: ${offsetLeft}px; background: #ffffff; z-index: 8; border-right: 1px solid #E2E8F0; width: 280px; min-width: 280px; max-width: 280px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;`;
-      }
-    }
+    let tdStyle = getStickyTableColumnStyle(moduleKey, col.key, false, mod);
     return `<td class="col-${col.key}" data-label="${escapeHTML(col.label)}" title="${escapeHTML(String(val))}" style="${tdStyle}">${escapeHTML(display)}</td>`;
   });
 
@@ -5088,12 +5398,23 @@ function buildSingleRowHTML(moduleKey, row, parentGroupId = '', visibleCols = nu
 }
 
 const debouncedFilterTable = debounce((moduleKey, query) => {
-  currentSearch = query.toLowerCase();
+  const normalizedQuery = query.toLowerCase();
+  currentSearch = normalizedQuery;
   if (!moduleStates[moduleKey]) moduleStates[moduleKey] = {};
-  moduleStates[moduleKey].search = currentSearch;
+  moduleStates[moduleKey].search = normalizedQuery;
+  moduleStates[moduleKey].page = 1;
+  moduleStates[moduleKey].scrollTop = 0;
+
+  if (isServerSearchModule(moduleKey)) {
+    moduleStates[moduleKey].serverSearch = query.trim();
+    savePersistedFilters(moduleKey);
+    loadModule(moduleKey, false);
+    return;
+  }
+
   savePersistedFilters(moduleKey);
   applyAllFilters(moduleKey);
-}, 250);
+}, 400);
 
 /* ============================================================
    Row Quick-Action Menu — toggle & populate dropdown
@@ -10703,6 +11024,13 @@ async function renderFieldHTML(moduleKey, fieldOrig, record) {
         } else if (moduleKey === 'payment') {
           displayOpts = opts.filter(o => !o.payment_type || o.payment_type.includes('Payment') || String(o[field.optionValue]) === String(val));
         }
+      } else if (field.filterByCountryField) {
+        const countryEl = document.getElementById(`f-${field.filterByCountryField}`);
+        const selectedCountry = countryEl ? countryEl.value : (record ? record[field.filterByCountryField] : '');
+        displayOpts = getFilteredCmsCities(selectedCountry);
+        if (val && !displayOpts.some(o => String(o[field.optionValue]) === String(val))) {
+          displayOpts = displayOpts.concat(opts.filter(o => String(o[field.optionValue]) === String(val)));
+        }
       }
       let hasCurrentVal = false;
       const optHTML = displayOpts.map(o => {
@@ -11488,6 +11816,35 @@ function getCompanyAbbreviation(shortName) {
   // If single word, take up to 4 characters
   return cleanName.slice(0, 4);
 }
+
+function getCmsCountryByName(countryName) {
+  if (!countryName || !selectCache['cms_country']) return null;
+  return selectCache['cms_country'].find(country => String(country.name || '').trim() === String(countryName).trim()) || null;
+}
+
+function getFilteredCmsCities(countryName) {
+  const cities = selectCache['cms_city'] || [];
+  const country = getCmsCountryByName(countryName);
+  if (!country) return [];
+  return cities.filter(city => String(city.country_id || '') === String(country.id || ''));
+}
+
+window.handleCompanyCountryChange = function () {
+  const countryEl = document.getElementById('f-country');
+  const cityEl = document.getElementById('f-city');
+  if (!countryEl || !cityEl) return;
+
+  const cities = getFilteredCmsCities(countryEl.value);
+  const currentCity = cityEl.value;
+  cityEl.innerHTML = `<option value="">— Select —</option>` + cities.map(city => {
+    const cityName = city.name || '';
+    return `<option value="${escapeHTML(cityName)}" ${String(currentCity) === String(cityName) ? 'selected' : ''}>${escapeHTML(cityName)}</option>`;
+  }).join('');
+
+  if (currentCity && !cities.some(city => String(city.name) === String(currentCity))) {
+    cityEl.value = '';
+  }
+};
 
 async function submitAdd(moduleKey, extraData = {}) {
   const mod = MODULES[moduleKey];
@@ -14189,10 +14546,11 @@ window.changeDashboardPage = function (viewKey, page) {
 const debouncedFilterDashboardTable = debounce((viewKey, query) => {
   if (!moduleStates[viewKey]) moduleStates[viewKey] = {};
   moduleStates[viewKey].search = query;
+  moduleStates[viewKey].serverSearch = query.trim();
   currentDashboardPage = 1;
   savePersistedFilters(viewKey);
-  applyDashboardFilters(viewKey);
-}, 250);
+  loadDashboardView(viewKey);
+}, 400);
 
 window.filterDashboardTable = function (viewKey, query) {
   debouncedFilterDashboardTable(viewKey, query);
