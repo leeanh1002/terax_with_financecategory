@@ -81,8 +81,25 @@ app.use('/api/auth/login', authLimiter);
 
 app.use('/api/auth', require('./routes/auth'));
 
+async function checkStorageQuota(incomingBytes = 0) {
+  try {
+    const { getSystemStatus } = require('./helpers/systemStatus');
+    const status = await getSystemStatus();
+    if (status.storage.limitBytes > 0) {
+      if (status.storage.usedBytes + incomingBytes > status.storage.limitBytes) {
+        const limitGb = status.storage.limitGb;
+        const usedGb = (status.storage.usedBytes / (1024 * 1024 * 1024)).toFixed(2);
+        throw new Error(`Vượt quá giới hạn dung lượng lưu trữ của gói dịch vụ (${usedGb} GB / ${limitGb} GB). Vui lòng giải phóng dung lượng hoặc nâng cấp gói dịch vụ.`);
+      }
+    }
+  } catch (e) {
+    if (e.message.includes('giới hạn dung lượng')) throw e;
+    console.error('[StorageCheckError]', e.message);
+  }
+}
+
 // Pre-upload endpoint for large attachments to avoid Base64 payload limits
-app.post('/api/upload-file', (req, res) => {
+app.post('/api/upload-file', async (req, res) => {
   try {
     const { name, base64 } = req.body || {};
     if (!base64 || !name) {
@@ -111,6 +128,9 @@ app.post('/api/upload-file', (req, res) => {
       ext = path.extname(name).replace('.', '') || 'bin';
     }
 
+    // Enforce storage quota check
+    await checkStorageQuota(buffer.length);
+
     const cleanName = path.basename(name, path.extname(name)).replace(/[^a-zA-Z0-9_-]/g, '_');
     const filename = `upload_${Date.now()}_${cleanName}.${ext}`;
     const UPLOADS_DIR = path.join(__dirname, '../public/uploads');
@@ -128,8 +148,11 @@ app.post('/api/upload-file', (req, res) => {
 });
 
 // Stream raw file binary upload: POST /api/upload-binary?name=test.pdf
-app.post('/api/upload-binary', (req, res) => {
+app.post('/api/upload-binary', async (req, res) => {
   try {
+    // Check storage limit before streaming
+    await checkStorageQuota(0);
+
     const rawName = req.query.name || 'file.bin';
     const cleanName = path.basename(rawName, path.extname(rawName)).replace(/[^a-zA-Z0-9_-]/g, '_');
     const ext = path.extname(rawName).replace('.', '') || 'bin';
@@ -160,8 +183,11 @@ app.post('/api/upload-binary', (req, res) => {
 });
 
 // Chunked file upload endpoint to bypass 1MB proxy body limits
-app.post('/api/upload-chunk', (req, res) => {
+app.post('/api/upload-chunk', async (req, res) => {
   try {
+    // Check storage limit before writing chunk
+    await checkStorageQuota(0);
+
     const rawName = req.query.name || 'file.bin';
     const uploadId = req.query.uploadId || Date.now();
     const chunkIndex = parseInt(req.query.chunkIndex || '0', 10);
@@ -258,6 +284,27 @@ const authenticate = async (req, res, next) => {
 // Protect all subsequent API Routes
 app.use('/api', authenticate);
 
+app.get('/api/system-status', async (req, res) => {
+  try {
+    const { getSystemStatus } = require('./helpers/systemStatus');
+    const status = await getSystemStatus();
+    res.json(status);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/system-status/cleanup-logs', async (req, res) => {
+  try {
+    await pool.query('TRUNCATE TABLE audit_logs CASCADE');
+    console.log('[SystemStatus] Successfully truncated audit_logs table.');
+    res.json({ success: true, message: 'Đã dọn dẹp lịch sử hoạt động (Audit logs) thành công.' });
+  } catch (err) {
+    console.error('[SystemStatus] Failed to truncate audit_logs:', err.message);
+    res.status(500).json({ error: 'Không thể dọn dẹp lịch sử hoạt động: ' + err.message });
+  }
+});
+
 // API Routes
 app.get('/api/files/download/:id/:filename', require('./helpers/fileStorageHelper').handleFileDownload);
 app.use('/api/system-setup', require('./routes/systemSetup'));
@@ -284,6 +331,7 @@ app.get('*', (req, res) => {
 
 // Initialize scheduled background jobs
 require('./cron');
+require('./helpers/backupCron');
 
 pool.query(`
   INSERT INTO action_rules (action_id, view_name, roles, description, display_name, display)
