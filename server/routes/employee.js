@@ -8,9 +8,9 @@ const { generateSequentialId } = require('../helpers/idGenerator');
 const { pushAppAccessToCMS } = require('../helpers/cmsSeats');
 const crypto = require('crypto');
 
-const CMS_BASE_URL = process.env.CMS_BASE_URL || 'https://cms.terax.ai';
+const CMS_BASE_URL = process.env.CMS_BASE_URL || 'http://cms.terax.ai';
 const HMAC_SECRET = process.env.CMS_HMAC_SECRET;
-const TENANT_SUBDOMAIN = process.env.TENANT_SUBDOMAIN || '';
+const TENANT_SUBDOMAIN = process.env.TENANT_SUBDOMAIN || process.env.SUBDOMAIN || '';
 
 function buildSignedHeaders(body) {
   const timestamp = String(Math.floor(Date.now() / 1000));
@@ -327,6 +327,35 @@ router.post('/', async (req, res) => {
     }
   }
 
+  // Enforce employee_scale limit (total active employees)
+  try {
+    const scaleRes = await pool.query('SELECT features FROM cms_tenant_info LIMIT 1');
+    if (scaleRes.rows.length && scaleRes.rows[0].features) {
+      const features = typeof scaleRes.rows[0].features === 'string' ? JSON.parse(scaleRes.rows[0].features) : scaleRes.rows[0].features;
+      let employeeScaleLimit = -1;
+      if (features.employee_scale !== undefined && features.employee_scale !== null) {
+        const scaleVal = features.employee_scale;
+        if (typeof scaleVal === 'number') {
+          employeeScaleLimit = scaleVal;
+        } else {
+          const parsedScale = parseInt(String(scaleVal).replace(/[^0-9]/g, ''), 10);
+          employeeScaleLimit = isNaN(parsedScale) ? -1 : parsedScale;
+        }
+      }
+      if (employeeScaleLimit > 0) {
+        const totalEmpRes = await pool.query('SELECT COUNT(*)::int AS cnt FROM employee WHERE deleted_at IS NULL');
+        if (totalEmpRes.rows[0].cnt >= employeeScaleLimit) {
+          return res.status(400).json({
+            error: `Vượt quá giới hạn quy mô nhân viên của gói dịch vụ (${totalEmpRes.rows[0].cnt}/${employeeScaleLimit} nhân viên). Vui lòng nâng cấp gói trên CMS.`,
+            error_code: 'employee.error.scale_limit_exceeded'
+          });
+        }
+      }
+    }
+  } catch (err) {
+    console.error('Failed to enforce employee scale limit:', err.message);
+  }
+
   const enabledVal = (app_user_enabled === undefined || app_user_enabled === null || app_user_enabled === '' || app_user_enabled === true || app_user_enabled === 'true');
 
   if (enabledVal) {
@@ -598,6 +627,32 @@ router.patch('/:id/app-access', async (req, res) => {
       employee: emp,
       message: `Quyền sử dụng app đã được ${app_user_enabled ? 'bật' : 'tắt'} cho ${emp.full_name}`
     });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// POST deactivate quick action
+router.post('/:id/deactivate', async (req, res) => {
+  const userEmail = req.user && req.user.employee_id ? req.user.employee_id : 'system';
+  try {
+    const checkRes = await pool.query(
+      `SELECT employee_id FROM EMPLOYEE WHERE (employee_id=$1 OR email=$1 OR username=$1) AND deleted_at IS NULL`,
+      [req.params.id]
+    );
+    if (checkRes.rows.length === 0) return res.status(404).json({ error: 'Employee not found' });
+    const empId = checkRes.rows[0].employee_id;
+
+    const tzTimeStr = new Date().toISOString();
+    const logEntry = { timestamp: tzTimeStr, user: userEmail, action: 'deactivated app user via quick action' };
+
+    const updateRes = await pool.query(
+      `UPDATE EMPLOYEE SET app_user_enabled = false, log = log::jsonb || $2::jsonb, updated_at = CURRENT_TIMESTAMP WHERE employee_id = $1 RETURNING *`,
+      [empId, JSON.stringify(logEntry)]
+    );
+
+    broadcastSSE('db_change', { action: 'update', table: 'employee', record: updateRes.rows[0] });
+    res.json({ success: true, message: 'Đã hủy kích hoạt đăng nhập cho nhân viên.' });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
