@@ -6,6 +6,7 @@ pg.types.setTypeParser(pg.types.builtins.TIMESTAMP, (val) => {
 });
 
 const { Pool } = require('pg');
+const DEBUG_SQL = process.env.DEBUG_SQL === 'true';
 // Chỉ bật SSL khi URL chứa 'sslmode=require' (VPS public thật sự).
 // LAN, VPN (100.x.x.x), và localhost đều không dùng SSL.
 const needsSSL = process.env.DATABASE_URL && process.env.DATABASE_URL.includes('sslmode=require');
@@ -1497,7 +1498,7 @@ pool.query(`
     console.error('detail:', err.detail);
     console.error('hint:', err.hint);
     console.error('where:', err.where);
-    console.error('query:', err.query);
+    if (DEBUG_SQL) console.error('query:', err.query);
     console.error('stack:', err.stack);
   });
 }

@@ -4,6 +4,8 @@ const pool = require('../db');
 const RequestModel = require('../models/requestModel');
 const { checkPermission } = require('../helpers/permissionHelper');
 
+const DEBUG_MYVIEWS = process.env.DEBUG_MYVIEWS === 'true' || process.env.DEBUG_SQL === 'true';
+
 router.get('/request-activity-log', async (req, res) => {
   const user = req.user;
   if (!user || !user.email) return res.status(401).json({ error: 'Unauthorized' });
@@ -227,10 +229,10 @@ router.get('/:viewType', async (req, res) => {
       }
     }
     
-    console.log(`[myViews] viewType=${viewType}, user=${JSON.stringify(user)}, resolved empId=${empId}`);
+    if (DEBUG_MYVIEWS) console.log(`[myViews] viewType=${viewType}, user=${JSON.stringify(user)}, resolved empId=${empId}`);
 
     if (!empId) {
-      console.log(`[myViews] No empId found. Returning empty array.`);
+      if (DEBUG_MYVIEWS) console.log(`[myViews] No empId found. Returning empty array.`);
       return res.json({ data: [] });
     }
 
