@@ -3,6 +3,7 @@ const router = express.Router();
 const pool = require('../db');
 const { broadcastSSE } = require('../helpers/sseHelper');
 const { triggerNotifications } = require('../helpers/notificationHelper');
+const { isAutomationActive, logAutomationRun } = require('../helpers/automationHelper');
 const RequestModel = require('../models/requestModel');
 const ALLOWED_TABLES = [
   'account', 'action_rules',

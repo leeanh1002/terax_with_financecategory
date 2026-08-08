@@ -269,11 +269,13 @@ app.use('/api/contacts', require('./routes/contact'));
 app.use('/api/policies', require('./routes/policy'));
 app.use('/api/permissions', require('./routes/permissions'));
 app.use('/api/schema', require('./routes/schema'));
+app.use('/api/cms-lookups', require('./routes/cmsLookups'));
 app.use('/api/table', require('./routes/dynamic_crud')); // Dynamic Router for 15+ Tables
 app.use('/api/actions', require('./routes/actions'));
 app.use('/api/my-views', require('./routes/myViews'));
 app.use('/api/notifications', require('./routes/notifications').router);
 app.use('/api/backup', require('./routes/backup'));
+app.use('/api/automations', require('./routes/automations'));
 
 // Fallback: serve index.html for all non-API routes
 app.get('*', (req, res) => {
