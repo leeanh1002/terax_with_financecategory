@@ -737,15 +737,28 @@ function formatDateTime(val) {
   const m = pad(date.getMinutes());
   const s = pad(date.getSeconds());
   const D = pad(date.getDate());
-  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const months = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
   const monthStr = months[date.getMonth()];
   const Y = date.getFullYear();
 
-  // If time is 00:00:00, return only the date
-  if (h === '00' && m === '00' && s === '00') {
-    return `${D}-${monthStr}-${Y}`;
-  }
   return `${D}-${monthStr}-${Y} ${h}:${m}:${s}`;
+}
+
+function formatDateMON(val) {
+  if (!val) return '';
+  // If the date string does not have time or timezone, e.g. "2026-12-30", append T00:00:00Z to ensure it is parsed as UTC
+  let d;
+  if (typeof val === 'string' && val.match(/^\d{4}-\d{2}-\d{2}$/)) {
+    d = new Date(val + 'T00:00:00Z');
+  } else {
+    d = new Date(val);
+  }
+  if (isNaN(d.getTime())) return val;
+  const day = String(d.getUTCDate()).padStart(2, '0');
+  const months = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+  const monthStr = months[d.getUTCMonth()];
+  const year = d.getUTCFullYear();
+  return `${day}-${monthStr}-${year}`;
 }
 
 /**
@@ -1393,7 +1406,7 @@ async function getSelectOptions(moduleKey) {
   if (!mod) return [];
 
   let endpointUrl = mod.endpoint;
-  if (['employee', 'my_company', 'department', 'policy', 'company', 'operation_program', 'account', 'v_finance', 'finance', 'cms_country', 'cms_city', 'cms_currency'].includes(moduleKey)) {
+  if (['employee', 'my_company', 'department', 'policy', 'company', 'operation_program', 'account', 'v_finance', 'finance', 'cms_country', 'cms_province', 'cms_city', 'cms_currency'].includes(moduleKey)) {
     endpointUrl += (endpointUrl.includes('?') ? '&' : '?') + 'limit=1000000';
   }
 
@@ -1555,7 +1568,7 @@ async function prefetchLookups(moduleKey, dataArr = typeof currentData !== 'unde
   const mod = MODULES[moduleKey];
   if (!mod) return;
   const promises = [];
-  const smallTables = ['employee', 'department', 'my_company', 'policy', 'company', 'operation_program', 'account', 'v_finance', 'finance'];
+  const smallTables = ['employee', 'department', 'my_company', 'policy', 'company', 'operation_program', 'account', 'v_finance', 'finance', 'cms_country', 'cms_province', 'cms_city', 'cms_currency'];
 
   const allFields = [...(mod.fields || []), ...(mod.columns || [])];
   const uniqueFields = [];
@@ -5276,7 +5289,9 @@ function buildSingleRowHTML(moduleKey, row, parentGroupId = '', visibleCols = nu
       return `<td class="col-${col.key}" data-label="${escapeHTML(col.label)}" style="font-size:10px; line-height:1.5; max-width:250px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; vertical-align:middle;" title="${escapeHTML(formattedLog)}">${formattedLog}</td>`;
     }
 
-    if (k.endsWith('_date') || l.includes('date') || (typeof val === 'string' && val.match(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/))) {
+    if (col.key === 'due_date' || col.key === 'payment_date') {
+      val = formatDateMON(val);
+    } else if (k.endsWith('_date') || l.includes('date') || (typeof val === 'string' && val.match(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/))) {
       val = formatDateTime(val);
     } else if (isNumericFieldKey(col.key, col.type)) {
       if (k.includes('rate')) {
@@ -8237,6 +8252,8 @@ function buildDetailViewHTML(moduleKey, record) {
 
         if (fieldCfg && fieldCfg.type === 'password') {
           displayVal = '••••••••';
+        } else if (row.key === 'due_date' || row.key === 'payment_date') {
+          displayVal = formatDateMON(val);
         } else if (k.endsWith('_date') || l.includes('date') || (typeof val === 'string' && val.match(/^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}/))) {
           displayVal = formatDateTime(val);
         } else if (isNumericFieldKey(row.key, fieldCfg ? fieldCfg.type : (colCfg ? colCfg.type : null))) {
@@ -8912,7 +8929,9 @@ function renderChildCardHTML(childKey, row, displayName, pkVal, visibleCols, mod
     if (val === null || val === undefined) return '';
     const l = String(col.label).toLowerCase();
     const k = String(col.key).toLowerCase();
-    if (l.includes('date') || k.endsWith('_date')) {
+    if (col.key === 'due_date' || col.key === 'payment_date') {
+      return formatDateMON(val);
+    } else if (l.includes('date') || k.endsWith('_date')) {
       return formatDateTime(val);
     } else if ((k.includes('amount') || k.includes('price') || k.includes('cost') || k.includes('total') || k.includes('budget') || k.includes('tax') || k.includes('value') || k.includes('balance')) && !k.includes('type')) {
       return formatNumber(val);
@@ -10202,7 +10221,9 @@ async function loadChildTable(childKey, parentKey, parentPkVal, customData) {
               const l = String(c.label).toLowerCase();
               let displayVal = String(val);
 
-              if (c.key === 'log_time' || c.key === 'created_date' || c.key === 'updated_date') {
+              if (c.key === 'due_date' || c.key === 'payment_date') {
+                displayVal = formatDateMON(val);
+              } else if (c.key === 'log_time' || c.key === 'created_date' || c.key === 'updated_date') {
                 displayVal = formatDateTime(val);
               } else if (k.endsWith('_date') || l.includes('date') || (typeof val === 'string' && val.match(/^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}/))) {
                 displayVal = formatDateTime(val);
@@ -11042,9 +11063,16 @@ async function renderFieldHTML(moduleKey, fieldOrig, record) {
     val = parseBufferVal(record[field.key]);
     if (field.type === 'date' && val) {
       try {
-        const d = new Date(val);
-        if (!isNaN(d.getTime())) {
-          val = d.toISOString().slice(0, 10);
+        if (typeof val === 'string' && val.match(/^\d{4}-\d{2}-\d{2}$/)) {
+          val = val;
+        } else {
+          const d = new Date(val);
+          if (!isNaN(d.getTime())) {
+            const year = d.getUTCFullYear();
+            const month = String(d.getUTCMonth() + 1).padStart(2, '0');
+            const day = String(d.getUTCDate()).padStart(2, '0');
+            val = `${year}-${month}-${day}`;
+          }
         }
       } catch (e) { }
     }
@@ -11437,7 +11465,18 @@ async function renderFieldHTML(moduleKey, fieldOrig, record) {
       } else if (field.filterByCountryField) {
         const countryEl = document.getElementById(`f-${field.filterByCountryField}`);
         const selectedCountry = countryEl ? countryEl.value : (record ? record[field.filterByCountryField] : '');
-        displayOpts = getFilteredCmsCities(selectedCountry);
+        if (field.key === 'province') {
+          displayOpts = getFilteredCmsProvinces(selectedCountry);
+        } else {
+          displayOpts = getFilteredCmsCitiesByCountry(selectedCountry);
+        }
+        if (val && !displayOpts.some(o => String(o[field.optionValue]) === String(val))) {
+          displayOpts = displayOpts.concat(opts.filter(o => String(o[field.optionValue]) === String(val)));
+        }
+      } else if (field.filterByProvinceField) {
+        const provinceEl = document.getElementById(`f-${field.filterByProvinceField}`);
+        const selectedProvince = provinceEl ? provinceEl.value : (record ? record[field.filterByProvinceField] : '');
+        displayOpts = getFilteredCmsCitiesByProvince(selectedProvince);
         if (val && !displayOpts.some(o => String(o[field.optionValue]) === String(val))) {
           displayOpts = displayOpts.concat(opts.filter(o => String(o[field.optionValue]) === String(val)));
         }
@@ -12232,19 +12271,77 @@ function getCmsCountryByName(countryName) {
   return selectCache['cms_country'].find(country => String(country.name || '').trim() === String(countryName).trim()) || null;
 }
 
-function getFilteredCmsCities(countryName) {
+function getCmsProvinceByName(provinceName) {
+  if (!provinceName || !selectCache['cms_province']) return null;
+  return selectCache['cms_province'].find(prov => String(prov.name || '').trim() === String(provinceName).trim()) || null;
+}
+
+function getFilteredCmsProvinces(countryName) {
+  const provinces = selectCache['cms_province'] || [];
+  const country = getCmsCountryByName(countryName);
+  if (!country) return [];
+  return provinces.filter(prov => String(prov.country_id || '') === String(country.id || ''));
+}
+
+function getFilteredCmsCitiesByProvince(provinceName) {
+  const cities = selectCache['cms_city'] || [];
+  const province = getCmsProvinceByName(provinceName);
+  if (!province) return [];
+  return cities.filter(city => String(city.province_id || '') === String(province.id || ''));
+}
+
+function getFilteredCmsCitiesByCountry(countryName) {
   const cities = selectCache['cms_city'] || [];
   const country = getCmsCountryByName(countryName);
   if (!country) return [];
   return cities.filter(city => String(city.country_id || '') === String(country.id || ''));
 }
 
+// Keep getFilteredCmsCities for potential backward compatibility
+function getFilteredCmsCities(countryName) {
+  return getFilteredCmsCitiesByCountry(countryName);
+}
+
 window.handleCompanyCountryChange = function () {
   const countryEl = document.getElementById('f-country');
+  const provinceEl = document.getElementById('f-province');
   const cityEl = document.getElementById('f-city');
-  if (!countryEl || !cityEl) return;
+  if (!countryEl) return;
 
-  const cities = getFilteredCmsCities(countryEl.value);
+  if (provinceEl) {
+    const provinces = getFilteredCmsProvinces(countryEl.value);
+    const currentProvince = provinceEl.value;
+    provinceEl.innerHTML = `<option value="">— Select —</option>` + provinces.map(prov => {
+      const provName = prov.name || '';
+      return `<option value="${escapeHTML(provName)}" ${String(currentProvince) === String(provName) ? 'selected' : ''}>${escapeHTML(provName)}</option>`;
+    }).join('');
+
+    if (currentProvince && !provinces.some(prov => String(prov.name) === String(currentProvince))) {
+      provinceEl.value = '';
+    }
+    if (window.handleCompanyProvinceChange) {
+      window.handleCompanyProvinceChange();
+    }
+  } else if (cityEl) {
+    const cities = getFilteredCmsCitiesByCountry(countryEl.value);
+    const currentCity = cityEl.value;
+    cityEl.innerHTML = `<option value="">— Select —</option>` + cities.map(city => {
+      const cityName = city.name || '';
+      return `<option value="${escapeHTML(cityName)}" ${String(currentCity) === String(cityName) ? 'selected' : ''}>${escapeHTML(cityName)}</option>`;
+    }).join('');
+
+    if (currentCity && !cities.some(city => String(city.name) === String(currentCity))) {
+      cityEl.value = '';
+    }
+  }
+};
+
+window.handleCompanyProvinceChange = function () {
+  const provinceEl = document.getElementById('f-province');
+  const cityEl = document.getElementById('f-city');
+  if (!provinceEl || !cityEl) return;
+
+  const cities = getFilteredCmsCitiesByProvince(provinceEl.value);
   const currentCity = cityEl.value;
   cityEl.innerHTML = `<option value="">— Select —</option>` + cities.map(city => {
     const cityName = city.name || '';
@@ -14738,7 +14835,7 @@ function buildRequestCards(viewKey, data) {
       policyName = 'Opportunity';
     }
     const desc = r.description || 'No description';
-    const createdDate = (viewKey === 'my_team')
+    const createdDate = (viewKey === 'my_team' || viewKey === 'my_request')
       ? (r.created_date ? formatDateTime(r.created_date) : (r.sr_created_date ? formatDateTime(r.sr_created_date) : 'N/A'))
       : (r.sr_submitted_date ? formatDateTime(r.sr_submitted_date) : (r.created_date ? formatDateTime(r.created_date) : 'N/A'));
     const requesterName = r._cache?.requesterName ? (r._cache.requesterName.length > 0 ? resolveEmployeeName(r.requester) : '') : resolveEmployeeName(r.requester);
@@ -14751,9 +14848,9 @@ function buildRequestCards(viewKey, data) {
     const userApprovalStatus = r._cache?.approvalStatus || getApprovalStatusForUser(r);
 
     if (isDashboard) {
-      const createdDateOnly = (viewKey === 'my_team')
-        ? (r.created_date ? formatDateOnly(r.created_date) : (r.sr_created_date ? formatDateOnly(r.sr_created_date) : 'N/A'))
-        : (r.sr_submitted_date ? formatDateOnly(r.sr_submitted_date) : (r.created_date ? formatDateOnly(r.created_date) : 'N/A'));
+      const createdDateOnly = (viewKey === 'my_team' || viewKey === 'my_request')
+        ? (r.created_date ? formatDateTime(r.created_date) : (r.sr_created_date ? formatDateTime(r.sr_created_date) : 'N/A'))
+        : (r.sr_submitted_date ? formatDateTime(r.sr_submitted_date) : (r.created_date ? formatDateTime(r.created_date) : 'N/A'));
 
       const getBadgeStyles = (status) => {
         const s = String(status || '').toLowerCase().trim();

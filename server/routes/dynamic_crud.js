@@ -1140,7 +1140,7 @@ router.get('/:tableName', async (req, res) => {
     let orderBy = dbCols.includes('created_date') ? 'created_date DESC NULLS LAST' : '1 DESC';
 
     if (tableName === 'payment') {
-      orderBy = 'due_date DESC NULLS LAST';
+      orderBy = 'due_date DESC NULLS LAST, payment_id DESC';
     } else if (tableName === 'expense') {
       orderBy = 'expense_id DESC NULLS LAST';
     } else if (tableName === 'invoice') {
@@ -1177,7 +1177,11 @@ router.get('/:tableName', async (req, res) => {
       const allowedSortColumns = [...dbCols, ...customCols];
       if (allowedSortColumns.includes(sort_by)) {
         const dir = (sort_dir && sort_dir.toUpperCase() === 'ASC') ? 'ASC' : 'DESC';
-        orderBy = `"${sort_by}" ${dir} NULLS LAST`;
+        if (tableName === 'payment') {
+          orderBy = `"${sort_by}" ${dir} NULLS LAST, payment_id DESC`;
+        } else {
+          orderBy = `"${sort_by}" ${dir} NULLS LAST`;
+        }
       }
     }
     const dataQuery = `SELECT * FROM ${baseTableOrCTE} ${whereStr} ORDER BY ${orderBy} LIMIT $${valIdx} OFFSET $${valIdx + 1}`;
