@@ -11,9 +11,9 @@
 
 const crypto = require('crypto');
 
-const CMS_BASE_URL   = process.env.CMS_BASE_URL   || 'https://cms.terax.ai';
+const CMS_BASE_URL   = process.env.CMS_BASE_URL   || 'http://cms.terax.ai';
 const HMAC_SECRET    = process.env.CMS_HMAC_SECRET;
-const TENANT_SUBDOMAIN = process.env.TENANT_SUBDOMAIN || '';
+const TENANT_SUBDOMAIN = process.env.TENANT_SUBDOMAIN || process.env.SUBDOMAIN || '';
 
 if (!HMAC_SECRET) {
   console.warn('[CmsSeats] ⚠️  CMS_HMAC_SECRET not set — seat events will fail silently');

@@ -100,6 +100,25 @@ router.get('/:id', async (req, res) => {
 // POST create
 router.post('/', async (req, res) => {
   const { company_shortname, company_fullname, logo, tax_code, website, address, country, city, state, province, base_currency, currency_list } = req.body;
+  
+  // Verify custom branding support
+  try {
+    const scaleRes = await pool.query('SELECT features FROM cms_tenant_info LIMIT 1');
+    if (scaleRes.rows.length && scaleRes.rows[0].features) {
+      const features = typeof scaleRes.rows[0].features === 'string' ? JSON.parse(scaleRes.rows[0].features) : scaleRes.rows[0].features;
+      const branding = features.custom_branding || '❌';
+      const isBrandingAllowed = branding !== '❌' && branding !== 'none' && branding !== 'Không';
+      if (!isBrandingAllowed && logo) {
+        return res.status(403).json({
+          error: 'Gói dịch vụ hiện tại không hỗ trợ tải lên logo riêng. Vui lòng nâng cấp gói trên CMS.',
+          error_code: 'my_company.error.branding_not_supported'
+        });
+      }
+    }
+  } catch (err) {
+    console.error('Failed to verify custom branding support:', err.message);
+  }
+
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
@@ -124,6 +143,24 @@ router.post('/', async (req, res) => {
 router.put('/:id', async (req, res) => {
   const { company_shortname, company_fullname, logo, tax_code, website, address, country, city, state, province, base_currency, currency_list } = req.body;
   const isSuperAdmin = req.user && req.user.role && req.user.role.toUpperCase() === 'SUPER ADMIN';
+
+  // Verify custom branding support
+  try {
+    const scaleRes = await pool.query('SELECT features FROM cms_tenant_info LIMIT 1');
+    if (scaleRes.rows.length && scaleRes.rows[0].features) {
+      const features = typeof scaleRes.rows[0].features === 'string' ? JSON.parse(scaleRes.rows[0].features) : scaleRes.rows[0].features;
+      const branding = features.custom_branding || '❌';
+      const isBrandingAllowed = branding !== '❌' && branding !== 'none' && branding !== 'Không';
+      if (!isBrandingAllowed && logo) {
+        return res.status(403).json({
+          error: 'Gói dịch vụ hiện tại không hỗ trợ tải lên logo riêng. Vui lòng nâng cấp gói trên CMS.',
+          error_code: 'my_company.error.branding_not_supported'
+        });
+      }
+    }
+  } catch (err) {
+    console.error('Failed to verify custom branding support:', err.message);
+  }
   try {
     let query = `UPDATE MY_COMPANY SET company_shortname=$1, company_fullname=$2, logo=$3, tax_code=$4, website=$5, address=$6, country=$7, city=$8, state=$9, province=$10, base_currency=$11, currency_list=$12
        WHERE my_company_id=$13`;
