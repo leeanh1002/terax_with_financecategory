@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="vi">
 
 <head>
   <meta charset="UTF-8" />
@@ -11,118 +11,138 @@
   <link rel="icon" type="image/png" sizes="192x192" href="/icon-v2.png?v=3">
   <link rel="manifest" href="manifest.json" />
 
-  <title>Login - TeraX</title>
-  <!-- Material Symbols -->
+  <title>Đăng nhập - TeraX System</title>
+  <!-- Material Symbols & Google Fonts -->
   <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
 
-  <!-- PWA & iOS Support -->
-  <link rel="manifest" href="manifest.json" />
-  <meta name="apple-mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <meta name="apple-mobile-web-app-title" content="CRC App" />
-
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
   <style>
     :root {
-      --bg-primary: #0f172a;
-      --bg-secondary: #0a0f1d;
-      --accent: #3CA7FF;
-      --accent-hover: #2989D8;
-      --accent-purple: #7c3aed;
-      --text-primary: #ffffff;
-      --text-secondary: rgba(255, 255, 255, 0.7);
+      --primary-orange: #ff6b00;
+      --primary-orange-hover: #e55c00;
+      --orange-gradient: linear-gradient(135deg, #ff7a00 0%, #ff5200 100%);
+      --orange-gradient-hover: linear-gradient(135deg, #ff881a 0%, #e64a00 100%);
+      --text-dark: #0f172a;
+      --text-muted: #64748b;
+      --border-color: #e2e8f0;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      height: 100vh;
+      overflow: hidden;
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: none;
+    }
+
+    input {
+      user-select: text;
+      -webkit-user-select: text;
     }
 
     body {
-      margin: 0;
-      padding: 0;
-      font-family: 'Inter', sans-serif;
-      background: #64748b;
+      font-family: 'Plus Jakarta Sans', 'Inter', sans-serif;
+      background: #f1f5f9;
       background-image: 
-        url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.75' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)' opacity='0.08'/%3E%3C/svg%3E"),
-        radial-gradient(circle at 0% 0%, #0a3a6b 0%, transparent 60%),
-        radial-gradient(circle at 100% 0%, #735955 0%, transparent 60%),
-        radial-gradient(circle at 100% 100%, #342747 0%, transparent 60%),
-        radial-gradient(circle at 0% 100%, #0b3459 0%, transparent 60%);
-      background-size: cover;
-      color: var(--text-primary);
+        radial-gradient(at 0% 0%, rgba(255, 107, 0, 0.1) 0px, transparent 40%),
+        radial-gradient(at 100% 100%, rgba(255, 122, 0, 0.1) 0px, transparent 40%);
+      color: var(--text-dark);
       display: flex;
       align-items: center;
       justify-content: center;
-      min-height: 100vh;
-      overflow-y: auto;
-      padding: 20px 0;
+      padding: 20px;
     }
 
-    .background-shapes {
+    /* Subtle background top-right & bottom-left orange glow accents */
+    body::before {
+      content: '';
       position: absolute;
-      top: 0;
-      left: 0;
-      width: 100%;
-      height: 100%;
-      z-index: 0;
-      overflow: hidden;
+      width: 450px;
+      height: 450px;
+      border-radius: 50%;
+      background: radial-gradient(circle, rgba(255, 107, 0, 0.08) 0%, rgba(241, 245, 249, 0) 70%);
+      top: -100px;
+      right: -100px;
       pointer-events: none;
     }
 
-    .shape {
+    body::after {
+      content: '';
       position: absolute;
-      filter: blur(100px);
-      opacity: 0.4;
-      border-radius: 50%;
-    }
-
-    .shape-1 {
-      background: #3CA7FF;
       width: 400px;
       height: 400px;
-      top: -100px;
+      border-radius: 50%;
+      background: radial-gradient(circle, rgba(255, 122, 0, 0.06) 0%, rgba(241, 245, 249, 0) 70%);
+      bottom: -100px;
       left: -100px;
-    }
-
-    .shape-2 {
-      background: #7c3aed;
-      width: 300px;
-      height: 300px;
-      bottom: -50px;
-      right: -50px;
+      pointer-events: none;
     }
 
     .login-container {
+      width: 100%;
+      max-width: 380px;
+      background: #ffffff;
+      border-radius: 20px;
+      padding: 32px 28px;
+      box-shadow: 0 20px 40px -10px rgba(15, 23, 42, 0.1), 0 8px 20px -5px rgba(255, 107, 0, 0.08);
+      border: 1px solid #e2e8f0;
       position: relative;
       z-index: 10;
-      background: rgba(15, 23, 42, 0.65);
-      backdrop-filter: blur(25px);
-      -webkit-backdrop-filter: blur(25px);
-      border: 1px solid rgba(255, 255, 255, 0.12);
-      border-radius: 20px;
-      padding: 40px 35px;
-      width: 100%;
-      max-width: 420px;
-      box-shadow: 0 25px 50px rgba(0, 0, 0, 0.5);
+    }
+
+    .brand-header {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
       text-align: center;
-      box-sizing: border-box;
+      margin-bottom: 24px;
     }
 
-    .logo-container {
-      margin-bottom: 25px;
+    .brand-logo {
+      width: 48px;
+      height: 48px;
+      background: var(--orange-gradient);
+      border-radius: 14px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #ffffff;
+      box-shadow: 0 8px 18px rgba(255, 107, 0, 0.35);
+      margin-bottom: 12px;
     }
 
-    .logo-container h1 {
-      margin: 0;
-      font-size: 30px;
-      font-weight: 700;
-      background: linear-gradient(90deg, #3CA7FF, #7c3aed);
-      -webkit-background-clip: text;
-      background-clip: text;
-      -webkit-text-fill-color: transparent;
+    .brand-logo .material-symbols-rounded {
+      font-size: 24px;
+    }
+
+    .brand-title {
+      font-size: 22px;
+      font-weight: 800;
+      color: #0f172a;
       letter-spacing: -0.5px;
+      margin-bottom: 4px;
     }
 
-    .logo-container p {
-      color: var(--text-secondary);
+    .brand-title span {
+      color: var(--primary-orange);
+    }
+
+    .brand-subtitle {
       font-size: 13px;
-      margin-top: 5px;
+      color: var(--text-muted);
     }
 
     .form-group {
@@ -132,96 +152,176 @@
 
     .form-label {
       display: block;
-      font-size: 12px;
-      color: var(--text-secondary);
-      margin-bottom: 6px;
+      font-size: 13px;
+      color: #334155;
+      margin-bottom: 8px;
       font-weight: 600;
-      text-transform: uppercase;
-      letter-spacing: 0.5px;
+    }
+
+    .input-wrapper {
+      position: relative;
+      display: flex;
+      align-items: center;
+    }
+
+    .input-icon {
+      position: absolute;
+      left: 14px;
+      color: #94a3b8;
+      font-size: 20px;
+      pointer-events: none;
+      transition: color 0.2s ease;
     }
 
     .form-input {
       width: 100%;
-      padding: 12px 14px;
-      background: rgba(0, 0, 0, 0.3);
-      border: 1px solid rgba(255, 255, 255, 0.15);
-      border-radius: 8px;
-      color: var(--text-primary);
+      padding: 12px 14px 12px 42px;
+      background: #f8fafc;
+      border: 1.5px solid #e2e8f0;
+      border-radius: 10px;
+      color: #0f172a;
       font-size: 14px;
-      box-sizing: border-box;
-      transition: all 0.3s ease;
-      font-family: 'Inter', sans-serif;
+      font-family: inherit;
+      transition: all 0.25s ease;
     }
 
     .form-input:focus {
       outline: none;
-      border-color: var(--accent);
-      background: rgba(0, 0, 0, 0.5);
-      box-shadow: 0 0 0 3px rgba(60, 167, 255, 0.25);
+      border-color: var(--primary-orange);
+      background: #ffffff;
+      box-shadow: 0 0 0 3px rgba(255, 107, 0, 0.14);
+    }
+
+    .form-input:focus + .input-icon,
+    .input-wrapper:focus-within .input-icon {
+      color: var(--primary-orange);
+    }
+
+    .password-toggle {
+      position: absolute;
+      right: 12px;
+      background: none;
+      border: none;
+      color: #94a3b8;
+      cursor: pointer;
+      font-size: 20px;
+      display: flex;
+      align-items: center;
+      padding: 4px;
+      border-radius: 6px;
+      transition: color 0.2s ease;
+    }
+
+    .password-toggle:hover {
+      color: var(--primary-orange);
     }
 
     .btn-login {
       width: 100%;
-      padding: 13px 20px;
-      background: linear-gradient(90deg, #3CA7FF, #7c3aed);
+      padding: 12px 18px;
+      background: var(--orange-gradient);
       color: #ffffff;
       border: none;
-      border-radius: 8px;
-      font-weight: 600;
-      font-size: 15px;
+      border-radius: 10px;
+      font-weight: 700;
+      font-size: 14px;
       cursor: pointer;
-      transition: all 0.3s ease;
-      font-family: 'Inter', sans-serif;
-      margin-top: 10px;
+      transition: all 0.25s ease;
+      font-family: inherit;
+      box-shadow: 0 8px 18px -4px rgba(255, 107, 0, 0.4);
+      margin-top: 4px;
     }
 
     .btn-login:hover {
-      box-shadow: 0 5px 15px rgba(60, 167, 255, 0.4);
-      transform: translateY(-1px);
+      background: var(--orange-gradient-hover);
+      box-shadow: 0 10px 22px -2px rgba(255, 107, 0, 0.5);
+    }
+
+    .btn-login:active {
+      opacity: 0.9;
+    }
+
+    .btn-login:disabled {
+      opacity: 0.7;
+      cursor: not-allowed;
     }
 
     .divider {
       display: flex;
       align-items: center;
-      margin: 20px 0;
-      color: var(--text-secondary);
+      margin: 18px 0;
+      color: #94a3b8;
       font-size: 12px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
     }
 
     .divider::before, .divider::after {
       content: '';
       flex: 1;
-      border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+      border-bottom: 1px solid #e2e8f0;
     }
 
     .divider span {
-      padding: 0 10px;
+      padding: 0 14px;
+    }
+
+    .btn-google {
+      width: 100%;
+      padding: 11px 18px;
+      background: #ffffff;
+      color: #334155;
+      border: 1.5px solid #e2e8f0;
+      border-radius: 10px;
+      font-weight: 600;
+      font-size: 13.5px;
+      cursor: pointer;
+      transition: all 0.25s ease;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      font-family: inherit;
+    }
+
+    .btn-google:hover {
+      background: #f8fafc;
+      border-color: #cbd5e1;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.05);
     }
 
     .error-box {
-      background: rgba(239, 68, 68, 0.15);
-      border: 1px solid rgba(239, 68, 68, 0.3);
-      color: #ff8b8b;
-      padding: 10px;
+      background: #fef2f2;
+      border: 1px solid #fecaca;
+      color: #dc2626;
+      padding: 10px 12px;
       border-radius: 8px;
       font-size: 13px;
       margin-bottom: 16px;
       display: none;
       text-align: left;
+      font-weight: 500;
+    }
+
+    .lang-container {
+      margin-top: 18px;
+      display: flex;
+      justify-content: center;
     }
   </style>
 </head>
 
 <body>
-  <div class="background-shapes">
-    <div class="shape shape-1"></div>
-    <div class="shape shape-2"></div>
-  </div>
 
   <div class="login-container">
-    <div class="logo-container">
-      <h1 data-i18n="login.title">TeraX System</h1>
-      <p data-i18n="login.subtitle">Sign in with Username or Google SSO</p>
+    <!-- Header with Logo -->
+    <div class="brand-header">
+      <div class="brand-logo">
+        <span class="material-symbols-rounded">rocket_launch</span>
+      </div>
+      <h1 class="brand-title" data-i18n="login.title">Tera<span>X</span> System</h1>
+      <p class="brand-subtitle" data-i18n="login.subtitle">Nhập tài khoản của bạn để truy cập hệ thống</p>
     </div>
 
     <div class="error-box" id="error-box"></div>
@@ -229,24 +329,33 @@
     <!-- Username / Password Login Form -->
     <form id="password-login-form" onsubmit="handlePasswordLogin(event)">
       <div class="form-group">
-        <label class="form-label" data-i18n="login.email_label">Username / Email / Employee ID</label>
-        <input type="text" id="login-id-input" class="form-input" placeholder="e.g. admin or user@company.com" required autocomplete="username">
+        <label class="form-label" data-i18n="login.email_label">Tài khoản / Email / Mã nhân viên</label>
+        <div class="input-wrapper">
+          <span class="material-symbols-rounded input-icon">person</span>
+          <input type="text" id="login-id-input" class="form-input" placeholder="admin hoặc email@company.com" required autocomplete="username">
+        </div>
       </div>
 
       <div class="form-group">
-        <label class="form-label" data-i18n="login.password_label">Password</label>
-        <input type="password" id="login-password-input" class="form-input" placeholder="••••••••" required autocomplete="current-password">
+        <label class="form-label" data-i18n="login.password_label">Mật khẩu</label>
+        <div class="input-wrapper">
+          <span class="material-symbols-rounded input-icon">lock</span>
+          <input type="password" id="login-password-input" class="form-input" placeholder="••••••••" required autocomplete="current-password">
+          <button type="button" class="password-toggle" onclick="togglePasswordVisibility()" aria-label="Toggle Password Visibility">
+            <span class="material-symbols-rounded" id="pwd-toggle-icon">visibility</span>
+          </button>
+        </div>
       </div>
 
-      <button type="submit" class="btn-login" id="btn-submit-login">Sign In</button>
+      <button type="submit" class="btn-login" id="btn-submit-login">Đăng nhập</button>
     </form>
 
     <div class="divider">
-      <span>OR</span>
+      <span>Hoặc</span>
     </div>
 
-    <!-- Centralized Google SSO Gateway Button -->
-    <button type="button" class="btn-login" onclick="triggerCentralizedGoogleSSO()" style="background: #ffffff; color: #1f2937; display: flex; align-items: center; justify-content: center; gap: 10px; font-weight: 600; border: 1px solid #d1d5db;">
+    <!-- Google SSO Button -->
+    <button type="button" class="btn-google" onclick="triggerCentralizedGoogleSSO()">
       <svg width="18" height="18" viewBox="0 0 18 18" xmlns="http://www.w3.org/2000/svg">
         <path d="M17.64 9.2c0-.74-.06-1.28-.19-1.84H9v3.34h4.96c-.1.83-.64 2.08-1.84 2.92l2.84 2.2c1.7-1.57 2.68-3.88 2.68-6.62z" fill="#4285F4"/>
         <path d="M9 18c2.43 0 4.47-.8 5.96-2.18l-2.84-2.2c-.76.53-1.78.9-3.12.9-2.38 0-4.41-1.57-5.13-3.72L.97 13.06C2.45 16.01 5.48 18 9 18z" fill="#34A853"/>
@@ -256,14 +365,23 @@
       Đăng nhập bằng Google
     </button>
 
-    <div style="margin-top:20px; text-align:center;" id="login-lang-container"></div>
-    
-
-
+    <div class="lang-container" id="login-lang-container"></div>
   </div>
 
   <script src="i18n.js"></script>
   <script>
+    function togglePasswordVisibility() {
+      const pwdInput = document.getElementById('login-password-input');
+      const pwdIcon = document.getElementById('pwd-toggle-icon');
+      if (pwdInput.type === 'password') {
+        pwdInput.type = 'text';
+        pwdIcon.textContent = 'visibility_off';
+      } else {
+        pwdInput.type = 'password';
+        pwdIcon.textContent = 'visibility';
+      }
+    }
+
     function triggerCentralizedGoogleSSO() {
       const returnTo = window.location.origin;
       window.location.href = `https://cms.terax.ai/api/public/sso/google?return_to=${encodeURIComponent(returnTo)}`;
@@ -304,7 +422,7 @@
 
       errorBox.style.display = 'none';
       submitBtn.disabled = true;
-      submitBtn.textContent = 'Authenticating...';
+      submitBtn.textContent = 'Đang xác thực...';
 
       try {
         const res = await fetch('/api/auth/login', {
@@ -316,7 +434,7 @@
         const data = await res.json();
 
         if (!res.ok) {
-          throw new Error(data.error || 'Login failed');
+          throw new Error(data.error || 'Đăng nhập thất bại');
         }
 
         localStorage.setItem('crc_token', data.token);
@@ -328,11 +446,9 @@
         errorBox.style.display = 'block';
       } finally {
         submitBtn.disabled = false;
-        submitBtn.textContent = 'Sign In';
+        submitBtn.textContent = 'Đăng nhập';
       }
     }
-
-
 
     async function handleGoogleLogin(response) {
       const errorBox = document.getElementById('error-box');
@@ -348,7 +464,7 @@
         const data = await res.json();
 
         if (!res.ok) {
-          throw new Error(data.error || 'Login failed');
+          throw new Error(data.error || 'Đăng nhập thất bại');
         }
 
         localStorage.setItem('crc_token', data.token);
