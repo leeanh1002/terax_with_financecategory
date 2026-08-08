@@ -553,6 +553,8 @@ const MODULES = {
     columns: [
       { key: 'contract_id', label: 'Contract ID', hidden: true },
       { key: 'request', label: 'Request', optionsFrom: 'request', optionValue: 'request_id', optionLabel: 'description' },
+      { key: 'my_company', label: 'My Company', optionsFrom: 'my_company', optionValue: 'my_company_id', optionLabel: 'company_shortname' },
+      { key: 'department_id', label: 'Department', optionsFrom: 'department', optionValue: 'department_id', optionLabel: 'department_name' },
       { key: 'contract_name_or_description', label: 'Contract Name/Description' },
       { key: 'type', label: 'Type' },
       { key: 'operation_program_id', label: 'Accounting Rule', optionsFrom: 'operation_program', optionValue: 'oper_id', optionLabel: 'payment_name' },
@@ -563,6 +565,8 @@ const MODULES = {
     ],
     fields: [
       { key: 'request', label: 'REQUEST', type: 'select', optionsFrom: 'request', optionValue: 'request_id', optionLabel: 'description', required: true },
+      { key: 'my_company', label: 'MY COMPANY', type: 'select', optionsFrom: 'my_company', optionValue: 'my_company_id', optionLabel: 'company_shortname' },
+      { key: 'department_id', label: 'DEPARTMENT', type: 'select', optionsFrom: 'department', optionValue: 'department_id', optionLabel: 'department_name' },
       { key: 'contract_name_or_description', label: 'CONTRACT NAME OR DESCRIPTION', type: 'textarea', full: true, required: true },
       { key: 'type', label: 'CONTRACT TYPE', type: 'select', options: ['Selling', 'Buying'], required: true, onchange: 'handleContractTypeChange(this)' },
       { key: 'operation_program_id', label: 'ACCOUNTING RULE', type: 'select', optionsFrom: 'operation_program', optionValue: 'oper_id', optionLabel: 'payment_name' },
@@ -579,6 +583,8 @@ const MODULES = {
     detailFields: [
       { section: 'contract information' },
       { key: 'contract_id', label: 'CONTRACT ID' },
+      { key: 'my_company', label: 'MY COMPANY', optionsFrom: 'my_company', optionValue: 'my_company_id', optionLabel: 'company_shortname' },
+      { key: 'department_id', label: 'DEPARTMENT', optionsFrom: 'department', optionValue: 'department_id', optionLabel: 'department_name' },
       { key: 'type', label: 'CONTRACT TYPE' },
       { key: 'operation_program_id', label: 'ACCOUNTING RULE', optionsFrom: 'operation_program' },
       { key: 'contractspood_no', label: 'CONTRACT NO' },
