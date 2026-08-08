@@ -14,6 +14,8 @@ const { isAutomationActive, logAutomationRun } = require('../helpers/automationH
 const { validateTableData } = require('../helpers/validation');
 const { generateSequentialId, tableConfigs } = require('../helpers/idGenerator');
 
+const DEBUG_SQL = process.env.DEBUG_SQL === 'true';
+
 const UPLOADS_DIR = path.join(__dirname, '../../public/uploads');
 if (!fs.existsSync(UPLOADS_DIR)) {
   try {
@@ -1127,9 +1129,11 @@ router.get('/:tableName', async (req, res) => {
     }
 
     const countQuery = `SELECT COUNT(*) FROM ${baseTableOrCTE} ${whereStr}`;
-    console.log('[dynamic_crud] TABLE:', tableName);
-    console.log('[dynamic_crud] COUNT QUERY:', countQuery);
-    console.log('[dynamic_crud] VALUES:', JSON.stringify(values));
+    if (DEBUG_SQL) {
+      console.log('[dynamic_crud] TABLE:', tableName);
+      console.log('[dynamic_crud] COUNT QUERY:', countQuery);
+      console.log('[dynamic_crud] VALUES:', JSON.stringify(values));
+    }
     const activePool = getPoolForTable(tableName);
     const resultCount = await activePool.query(countQuery, values);
     const totalRecords = parseInt(resultCount.rows[0].count, 10);
