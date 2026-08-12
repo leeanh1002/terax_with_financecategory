@@ -236,7 +236,7 @@
   "col.tax_code": "Tax Code",
   "col.website": "Website",
   "col.country": "Country",
-  "col.province": "Province",
+  "col.province": "Province/State",
   "col.city": "City",
   "col.state": "State",
   "col.base_currency": "Base Currency",
