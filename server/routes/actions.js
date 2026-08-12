@@ -102,8 +102,7 @@ const ACTION_LOGIC = {
   'withdraw_request': {
     label: 'Withdraw', color: 'var(--accent-red)',
     icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle;"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>`,
-    // Excel: Status khác Draft → hiển thị khi Pending Approval (không thể withdraw khi đã Approved/Closed)
-    when: (r) => r.sr_status && ['pending approval', 'submitted'].includes(r.sr_status.toLowerCase())
+    when: (r) => (r.sr_status && ['pending approval', 'submitted'].includes(r.sr_status.toLowerCase())) || (r.process_status && r.process_status.toLowerCase() === 'canceled')
   },
   'approve_request': {
     label: 'Approve', color: 'var(--accent-green)',
@@ -829,6 +828,7 @@ router.post('/execute', async (req, res) => {
         `UPDATE request 
          SET rating = $2::jsonb, 
              sr_status = 'Closed', 
+             process_status = 'Completed',
              sr_close_date = CURRENT_TIMESTAMP, 
              log = COALESCE(log, '[]'::jsonb) || $3::jsonb 
          WHERE request_id = $1`,
@@ -900,9 +900,16 @@ router.post('/execute', async (req, res) => {
         logEntry = { timestamp: new Date().toISOString(), user: user.employee_id, action: 'withdrew request' };
       }
       await client.query(
-        `UPDATE request SET sr_status = 'Draft', process_status = 'Not started yet',
-         
-         approval_flow = $2, log = COALESCE(log, '[]'::jsonb) || $3::jsonb WHERE request_id = $1`,
+        `UPDATE request SET 
+           sr_status = 'Draft', 
+           process_status = 'Not started yet',
+           process_start_date = NULL,
+           process_end_date = NULL,
+           sr_close_date = NULL,
+           rating = NULL,
+           approval_flow = $2, 
+           log = COALESCE(log, '[]'::jsonb) || $3::jsonb 
+         WHERE request_id = $1`,
         [record_id, flow ? JSON.stringify(flow) : record.approval_flow, JSON.stringify([logEntry])]
       );
     } else if (action_id === 'approve_request' || action_id === 'reject_request') {
@@ -1079,7 +1086,7 @@ router.post('/execute', async (req, res) => {
       const tzTimeStr = new Date().toISOString();
       const logEntry = { timestamp: tzTimeStr, user: user.employee_id, action: 'cancelled request' };
       await client.query(
-        `UPDATE request SET sr_status = 'Cancelled', sr_close_date = CURRENT_TIMESTAMP, log = COALESCE(log, '[]'::jsonb) || $2::jsonb WHERE request_id = $1`,
+        `UPDATE request SET sr_status = 'Closed', process_status = 'Canceled', sr_close_date = CURRENT_TIMESTAMP, log = COALESCE(log, '[]'::jsonb) || $2::jsonb WHERE request_id = $1`,
         [record_id, JSON.stringify([logEntry])]
       );
     } else if (action_id === 'ACT-REQUEST-06') {
@@ -1089,7 +1096,7 @@ router.post('/execute', async (req, res) => {
       const closedData = req.body.data || {};
       const ratingVal = closedData.rating != null ? closedData.rating : null;
       await client.query(
-        `UPDATE request SET sr_status = 'Closed', sr_close_date = CURRENT_TIMESTAMP,
+        `UPDATE request SET sr_status = 'Closed', process_status = 'Completed', sr_close_date = CURRENT_TIMESTAMP,
          rating = COALESCE($3, rating),
          log = COALESCE(log, '[]'::jsonb) || $2::jsonb WHERE request_id = $1`,
         [record_id, JSON.stringify([logEntry]), ratingVal]
