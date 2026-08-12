@@ -3006,7 +3006,7 @@ async function validateRequestChildPermissions(tableName, requestId, userEmploye
   }
 
   const res = await client.query(
-    `SELECT process_status, sr_owner, policy_lead FROM request WHERE request_id = $1`,
+    `SELECT sr_status, process_status, sr_creater, requester, sr_owner, policy_lead FROM request WHERE request_id = $1`,
     [requestId]
   );
   if (res.rows.length === 0) {
@@ -3014,20 +3014,22 @@ async function validateRequestChildPermissions(tableName, requestId, userEmploye
   }
 
   const req = res.rows[0];
-  const status = (req.process_status || '').toLowerCase();
-  if (status !== 'processing' && status !== 'completed') {
-    throw new Error('Bảng con chỉ cho phép thêm/sửa/xóa khi trạng thái Request là Processing hoặc Completed.');
-  }
-
+  const srStatus = (req.sr_status || '').toLowerCase();
+  const processStatus = (req.process_status || '').toLowerCase();
   const email = (userEmployeeId || '').toLowerCase();
-  // sr_owner is TEXT[] — check if email is in the array
+
   const srOwnerArr = Array.isArray(req.sr_owner)
     ? req.sr_owner.map(s => s.toLowerCase())
     : (req.sr_owner ? [req.sr_owner.toLowerCase()] : []);
   const policyLead = (req.policy_lead || '').toLowerCase();
+  const creator = (req.sr_creater || '').toLowerCase();
+  const requester = (req.requester || '').toLowerCase();
 
-  if (!srOwnerArr.includes(email) && email !== policyLead) {
-    throw new Error('Chỉ có SR Owner hoặc Policy Lead của Request này mới được phép thao tác thêm/sửa/xóa bảng con.');
+  const isDraftOwner = (srStatus === 'draft' || srStatus === 'rejected') && (email === creator || email === requester);
+  const isProcessHandler = (processStatus === 'processing' || processStatus === 'completed') && (srOwnerArr.includes(email) || email === policyLead);
+
+  if (!isDraftOwner && !isProcessHandler) {
+    throw new Error('Bảng con chỉ cho phép thao tác khi trạng thái Request là Draft/Rejected (bởi Người tạo) hoặc Processing/Completed (bởi Người xử lý/Policy Lead).');
   }
 }
 

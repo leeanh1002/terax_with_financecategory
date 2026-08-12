@@ -673,7 +673,8 @@ const MODULES = {
       { key: 'ticket', label: 'Ticket ID' },
       { key: 'comment', label: 'Comment' },
       { key: 'tag', label: 'Tag' },
-      { key: 'link', label: 'Link' }
+      { key: 'link', label: 'Link' },
+      { key: 'comment_date', label: 'Comment Date' }
     ],
     fields: [
       { key: 'ticket', label: 'Ticket ID', type: 'select', optionsFrom: 'support', optionValue: 'ticket_id', optionLabel: 'ticket_id', createReadonly: true, editReadonly: true },
@@ -697,7 +698,8 @@ const MODULES = {
       { key: 'request', label: 'Request ID' },
       { key: 'comment', label: 'Comment' },
       { key: 'tag', label: 'Tag' },
-      { key: 'link', label: 'Link' }
+      { key: 'link', label: 'Link' },
+      { key: 'comment_date', label: 'Comment Date' }
     ],
     fields: [
       { key: 'request', label: 'Request ID', type: 'select', optionsFrom: 'request', optionValue: 'request_id', optionLabel: 'request_id', createReadonly: true, editReadonly: true },
@@ -1224,7 +1226,8 @@ const MODULES = {
       { section: 'identification' },
       { key: 'identity_number', label: 'IDENTITY NUMBER', type: 'text' },
       { section: 'Note' },
-      { key: 'request', label: 'REQUEST', type: 'select', optionsFrom: 'request', optionValue: 'request_id', optionLabel: 'description', onchange: 'handleAssetRequestChange()' }
+      { key: 'request', label: 'REQUEST', type: 'select', optionsFrom: 'request', optionValue: 'request_id', optionLabel: 'description', onchange: 'handleAssetRequestChange()' },
+      { key: 'note', label: 'NOTE', type: 'textarea', full: true }
     ],
     detailFields: [
       { section: 'asset summary' },
@@ -1242,7 +1245,8 @@ const MODULES = {
       { section: 'identification' },
       { key: 'identity_number', label: 'IDENTITY NUMBER' },
       { section: 'Note' },
-      { key: 'request', label: 'REQUEST' }
+      { key: 'request', label: 'REQUEST' },
+      { key: 'note', label: 'NOTE' }
     ],
     displayName: (r) => r.office_asset_id || r.asset_name,
   },
