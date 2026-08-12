@@ -267,15 +267,7 @@ async function triggerNotifications(tableName, oldRecord, newRecord) {
                 link = `request/${newRecord.request}`;
                 moduleName = 'Request';
                 parentContext = { tableName: 'request', id: newRecord.request, pk: 'request_id' };
-            } else if (newRecord.expense) {
-                const reqRes = await pool.query(`SELECT created_by, type, description FROM "expense" WHERE expense_id = $1`, [newRecord.expense]);
-                if (reqRes.rows.length > 0) {
-                    owners.push(reqRes.rows[0].created_by);
-                    parentDesc = `(${reqRes.rows[0].type || 'Expense'} | ${reqRes.rows[0].description || 'No description'})`;
-                }
-                link = `expense/${newRecord.expense}`;
-                moduleName = 'Expense';
-                parentContext = { tableName: 'expense', id: newRecord.expense, pk: 'expense_id' };
+
             } else if (newRecord.contract) {
                 const reqRes = await pool.query(`SELECT created_by, contract_type, description FROM "contract" WHERE contract_id = $1`, [newRecord.contract]);
                 if (reqRes.rows.length > 0) {
