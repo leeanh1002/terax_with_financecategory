@@ -150,9 +150,7 @@ pool.query(`
     IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'mtr' AND column_name = 'notification_logs') THEN
       EXECUTE 'ALTER TABLE "mtr" ADD COLUMN notification_logs JSONB DEFAULT ''[]''::jsonb';
     END IF;
-    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'expense' AND column_name = 'notification_logs') THEN
-      EXECUTE 'ALTER TABLE "expense" ADD COLUMN notification_logs JSONB DEFAULT ''[]''::jsonb';
-    END IF;
+
     IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'payment' AND column_name = 'notification_logs') THEN
       EXECUTE 'ALTER TABLE "payment" ADD COLUMN notification_logs JSONB DEFAULT ''[]''::jsonb';
     END IF;
@@ -169,11 +167,7 @@ pool.query(`
       EXECUTE 'ALTER TABLE "invoice" ADD COLUMN notification_logs JSONB DEFAULT ''[]''::jsonb';
     END IF;
 
-    -- Add my_company to expense table and populate it
-    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'expense' AND column_name = 'my_company') THEN
-      EXECUTE 'ALTER TABLE "expense" ADD COLUMN my_company TEXT';
-      EXECUTE 'UPDATE "expense" ex SET my_company = mc.company_shortname FROM "request" r JOIN "employee" e ON r.requester = e.employee_id JOIN "my_company" mc ON e.company_id = mc.my_company_id WHERE ex.request = r.request_id';
-    END IF;
+
 
     
 
@@ -290,6 +284,12 @@ pool.query(`
 
       INSERT INTO system_setup (key, value, updated_at) VALUES ('migration_tier_dates_utc', 'done', CURRENT_TIMESTAMP);
     END IF;
+
+    -- Drop expense table, view, elements options
+    DROP TABLE IF EXISTS "expense" CASCADE;
+    DELETE FROM exception_rules WHERE name = 'expense';
+    DELETE FROM action_rules WHERE action_id IN ('add_expense', 'edit_expense', 'delete_expense') OR view_name = 'expense';
+    DELETE FROM column_permissions WHERE table_name = 'expense';
   END $$;
 
   -- Dynamic check for tier columns presence
@@ -686,7 +686,7 @@ pool.query(`
     ('payment_paid', 'payment', '[request.sr_owner],[request.policy_lead]', 'Paid', 'Đánh dấu đã thanh toán. Điều kiện hiển thị: Payment Status khác ''Paid''.'),
     ('payment_ready', 'payment', '[request.sr_owner],[request.policy_lead],[request.requester],[request.sr_creater]', 'Ready for Payment', 'Sẵn sàng thanh toán (Luôn hiển thị).'),
     ('payment_update_transaction', 'payment', '[request.sr_owner],[request.policy_lead],[request.requester],[request.sr_creater]', 'Update Transaction', 'Cập nhật thông tin giao dịch. Điều kiện hiển thị: Payment Status = ''Paid'' VÀ chưa có Transaction ID.'),
-    ('payment_change_mtr', 'payment', '[request.sr_owner],[request.policy_lead]', 'Change MTR', 'Thay đổi MTR transaction cho payment đã thanh toán. Điều kiện hiển thị: Payment Status = ''Paid'' VÀ đã có Transaction ID.'),
+    ('payment_change_mtr', 'payment', '[request.sr_owner],[request.policy_lead]', 'Change MTR', 'Thay đổi MTR transaction cho payment đã thanh toán. Điều kiện hiển thị: Payment Status = ''Paid'' VÀ đã có Transaction ID.')
   ON CONFLICT (action_id) DO NOTHING;
 
   -- Ensure existing payment rules get updated descriptions
@@ -728,7 +728,6 @@ pool.query(`
   -- Migrate child table action rules to have view_name = 'request'
   DELETE FROM action_rules 
   WHERE action_id IN (
-    'add_expense', 'edit_expense', 'delete_expense',
     'add_payment', 'edit_payment', 'delete_payment',
     'add_service', 'edit_service', 'delete_service',
     'add_asset', 'edit_asset', 'delete_asset',
@@ -738,19 +737,18 @@ pool.query(`
     AND EXISTS (
       SELECT 1 FROM action_rules ar 
       WHERE ar.action_id = action_rules.action_id 
-        AND ar.view_name IN ('expense', 'payment', 'service', 'asset', 'mtr', 'invoice')
+        AND ar.view_name IN ('payment', 'service', 'asset', 'mtr', 'invoice')
     );
 
   UPDATE action_rules
   SET view_name = 'request'
   WHERE action_id IN (
-    'add_expense', 'edit_expense', 'delete_expense',
     'add_payment', 'edit_payment', 'delete_payment',
     'add_service', 'edit_service', 'delete_service',
     'add_asset', 'edit_asset', 'delete_asset',
     'add_mtr', 'edit_mtr', 'delete_mtr',
     'add_invoice', 'edit_invoice', 'delete_invoice'
-  ) AND view_name IN ('expense', 'payment', 'service', 'asset', 'mtr', 'invoice');
+  ) AND view_name IN ('payment', 'service', 'asset', 'mtr', 'invoice');
 
   DELETE FROM action_rules WHERE action_id IN ('edit_support', 'delete_support', 'ACT-SUPPORT-03', 'ACT-SUPPORT-03-RE');
 
@@ -768,10 +766,6 @@ pool.query(`
     ('add_payment', 'request', NULL, 'Add Payment', 'Add new payment records'),
     ('edit_payment', 'request', NULL, 'Edit Payment', 'Edit payment records'),
     ('delete_payment', 'request', NULL, 'Delete Payment', 'Delete payment records'),
-
-    ('add_expense', 'request', NULL, 'Add Expense', 'Add new expense records'),
-    ('edit_expense', 'request', NULL, 'Edit Expense', 'Edit expense records'),
-    ('delete_expense', 'request', NULL, 'Delete Expense', 'Delete expense records'),
 
     -- add/edit/delete for request table with correct views & roles per Excel spec
     -- Add: only my_request; Edit & Delete: view split handled by frontend canUserEditRecord
@@ -1247,7 +1241,7 @@ pool.query(`
               val_to_match := NEW.request_id;
               IF val_to_match IS NOT NULL THEN
                   FOR child_table_name IN 
-                      SELECT unnest(ARRAY['expense', 'payment', 'invoice', 'mtr', 'service', 'asset', 'comment', 'contract'])
+                      SELECT unnest(ARRAY['payment', 'invoice', 'mtr', 'service', 'asset', 'comment', 'contract'])
                   LOOP
                       SELECT EXISTS (
                           SELECT 1 FROM information_schema.columns 
@@ -1308,7 +1302,7 @@ pool.query(`
               val_to_match := NEW.request_id;
               IF val_to_match IS NOT NULL THEN
                   FOR child_table_name IN 
-                      SELECT unnest(ARRAY['expense', 'payment', 'invoice', 'mtr', 'service', 'asset', 'comment', 'contract'])
+                      SELECT unnest(ARRAY['payment', 'invoice', 'mtr', 'service', 'asset', 'comment', 'contract'])
                   LOOP
                       SELECT EXISTS (
                           SELECT 1 FROM information_schema.columns 
@@ -1466,12 +1460,12 @@ pool.query(`
   -- Create triggers on payment and invoice to sync request BEFORE INSERT OR UPDATE
   DROP TRIGGER IF EXISTS trg_sync_payment_request ON public.payment;
   CREATE TRIGGER trg_sync_payment_request
-  BEFORE INSERT OR UPDATE OF contract_id ON public.payment
+  BEFORE INSERT OR UPDATE ON public.payment
   FOR EACH ROW EXECUTE FUNCTION public.sync_request_and_source_from_contract();
 
   DROP TRIGGER IF EXISTS trg_sync_invoice_request ON public.invoice;
   CREATE TRIGGER trg_sync_invoice_request
-  BEFORE INSERT OR UPDATE OF contract_id ON public.invoice
+  BEFORE INSERT OR UPDATE ON public.invoice
   FOR EACH ROW EXECUTE FUNCTION public.sync_request_and_source_from_contract();
 
   -- Create or replace function to propagate request changes from contract
@@ -1683,7 +1677,7 @@ async function seedDefaultPermissions() {
   const ALL_VIEWS = [
     'my_company', 'department', 'employee', 'employee_active',
     'company', 'contact', 'policy', 'opportunity_list',
-    'permissions', 'request', 'comment', 'expense', 'payment',
+    'permissions', 'request', 'comment', 'payment',
     'invoice', 'mtr', 'operation_program', 'account', 'service',
     'asset', 'exception_rules', 'action_rules', 'my_location',
     'request_activity_log', 'logs', 'finance', 'finance_logs',

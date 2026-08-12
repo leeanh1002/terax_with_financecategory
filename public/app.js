@@ -29,7 +29,7 @@ function debounce(func, wait) {
   };
 }
 
-const SERVER_SEARCH_MODULES = new Set(['employee', 'employee_active', 'payment', 'expense', 'invoice', 'request', 'service', 'asset', 'mtr', 'account', 'request_activity_log', 'finance', 'contract', 'action_rules']);
+const SERVER_SEARCH_MODULES = new Set(['employee', 'employee_active', 'payment', 'invoice', 'request', 'service', 'asset', 'mtr', 'account', 'request_activity_log', 'finance', 'contract', 'action_rules']);
 
 function isServerSearchModule(moduleKey) {
   return SERVER_SEARCH_MODULES.has(moduleKey);
@@ -879,7 +879,7 @@ function canUserEditRecord(moduleKey, record) {
   }
 
   // Child tables logic:
-  const childModules = ['expense', 'payment', 'invoice', 'mtr', 'service', 'asset'];
+  const childModules = ['payment', 'invoice', 'mtr', 'service', 'asset'];
   if (childModules.includes(moduleKey)) {
     if (moduleKey === 'mtr') {
       const accountId = record.account;
@@ -943,12 +943,7 @@ function canUserEditRecord(moduleKey, record) {
       }
     }
 
-    // 3. Fallback child-specific ownership checks if parent not found in cache
-    if (moduleKey === 'expense') {
-      const userEmail = (authUser.email || '').toLowerCase();
-      const createdBy = (record.created_by || '').toLowerCase();
-      return !createdBy || userEmail === createdBy;
-    }
+
 
     return true;
   }
@@ -1001,7 +996,7 @@ function canUserDeleteRecord(moduleKey, record) {
     return userEmail === creator || userEmail === requester;
   }
 
-  const childModules = ['expense', 'payment', 'invoice', 'mtr', 'service', 'asset'];
+  const childModules = ['payment', 'invoice', 'mtr', 'service', 'asset'];
   if (childModules.includes(moduleKey)) {
     if (moduleKey === 'mtr') {
       const accountId = record.account;
@@ -1063,12 +1058,7 @@ function canUserDeleteRecord(moduleKey, record) {
       }
     }
 
-    // 3. Fallback child-specific ownership checks if parent not found in cache
-    if (moduleKey === 'expense') {
-      const userEmail = (authUser.email || '').toLowerCase();
-      const createdBy = (record.created_by || '').toLowerCase();
-      return !createdBy || userEmail === createdBy;
-    }
+
 
     return true;
   }
@@ -1700,6 +1690,51 @@ function resolveLookupValue(moduleKey, fieldKey, val) {
   if (val === null || val === undefined || val === '') return val;
   if (fieldKey === 'finance_splits') return val;
 
+  if (fieldKey === 'counter_party') {
+    let parsed = null;
+    try {
+      parsed = typeof val === 'string' ? JSON.parse(val) : val;
+    } catch (e) {}
+
+    if (parsed && parsed.type && parsed.id) {
+      const typeVal = parsed.type;
+      const idVal = parsed.id;
+
+      if (typeVal === 'employee') {
+        if (selectCache['employee']) {
+          const match = selectCache['employee'].find(x =>
+            x.employee_id && String(x.employee_id).trim().toLowerCase() === String(idVal).trim().toLowerCase()
+          );
+          if (match) {
+            return `Employee - ${match.full_name || match.email || idVal}`;
+          }
+        }
+        return `Employee - ${idVal}`;
+      } else {
+        let match = null;
+        if (selectCache['company']) {
+          match = selectCache['company'].find(x =>
+            (x.company_id && String(x.company_id).trim().toLowerCase() === String(idVal).trim().toLowerCase()) ||
+            (x.company_shortname && String(x.company_shortname).trim().toLowerCase() === String(idVal).trim().toLowerCase())
+          );
+        }
+        if (!match && selectCache['my_company']) {
+          match = selectCache['my_company'].find(x =>
+            (x.my_company_id && String(x.my_company_id).trim().toLowerCase() === String(idVal).trim().toLowerCase()) ||
+            (x.company_shortname && String(x.company_shortname).trim().toLowerCase() === String(idVal).trim().toLowerCase())
+          );
+        }
+        if (match) {
+          const typeLabel = match.type || 'Company';
+          const shortName = match.company_shortname || match.company_fullname || match.company_name || idVal;
+          return `${typeLabel} - ${shortName}`;
+        }
+        return `Company - ${idVal}`;
+      }
+    }
+    return val;
+  }
+
   if (fieldKey === 'finance_mappings') {
     let mappings = [];
     try {
@@ -1755,7 +1790,7 @@ function resolveLookupValue(moduleKey, fieldKey, val) {
   const topOptionsFrom = topFieldDef ? topFieldDef.optionsFrom : null;
 
   // --- OVERRIDE FOR REQUEST ---
-  const isRequestField = ['request', 'request_id', 'payment_request', 'expense_request', 'invoice_request', 'mtr_request', 'service_request', 'asset_request'].includes(fieldKey) || (topOptionsFrom === 'request');
+  const isRequestField = ['request', 'request_id', 'payment_request', 'invoice_request', 'mtr_request', 'service_request', 'asset_request'].includes(fieldKey) || (topOptionsFrom === 'request');
   if (isRequestField) {
     if (selectCache['request']) {
       const match = selectCache['request'].find(x =>
@@ -1899,38 +1934,6 @@ function resolveLookupValue(moduleKey, fieldKey, val) {
     val = val.slice(1, -1);
   }
 
-  if (fieldKey === 'counter_party') {
-    try {
-      const parsed = typeof val === 'string' ? JSON.parse(val) : val;
-      if (parsed && parsed.type && parsed.id) {
-        if (parsed.type === 'company') {
-          // Try company cache first
-          const compMatch = selectCache['company']
-            ? selectCache['company'].find(x => String(x.company_id) === String(parsed.id))
-            : null;
-          if (compMatch) return window.formatCompanyLabel ? window.formatCompanyLabel(compMatch) : (compMatch.company_shortname || compMatch.company_fullname || String(parsed.id));
-          // Fallback: try my_company cache
-          const myCompMatch = selectCache['my_company']
-            ? selectCache['my_company'].find(x => String(x.my_company_id) === String(parsed.id) || String(x.company_id) === String(parsed.id))
-            : null;
-          if (myCompMatch) return window.formatCompanyLabel ? window.formatCompanyLabel(myCompMatch) : (myCompMatch.company_shortname || myCompMatch.company_fullname || String(parsed.id));
-          return String(parsed.id);
-        } else if (parsed.type === 'employee') {
-          const empMatch = selectCache['employee']
-            ? selectCache['employee'].find(x =>
-              x.employee_id && String(x.employee_id).toLowerCase() === String(parsed.id).toLowerCase()
-            )
-            : null;
-          if (empMatch) return empMatch.full_name || empMatch.email || String(parsed.id);
-          return String(parsed.id);
-        }
-        return String(parsed.id);
-      }
-    } catch (e) {
-      // Fallback to existing logic if not JSON
-    }
-    return val;
-  }
 
   if (!mod) return val;
 
@@ -1995,7 +1998,7 @@ function resolveLookupValue(moduleKey, fieldKey, val) {
       fallbackLabelKey = 'policy_name';
     }
     // 5. Request Lookup
-    else if (['request', 'request_id', 'payment_request', 'expense_request', 'invoice_request', 'mtr_request', 'service_request', 'asset_request'].includes(fieldKey)) {
+    else if (['request', 'request_id', 'payment_request', 'invoice_request', 'mtr_request', 'service_request', 'asset_request'].includes(fieldKey)) {
       if (selectCache['request']) {
         const reqMatch = selectCache['request'].find(x => String(x.request_id) === String(val));
         if (reqMatch && MODULES['request'] && MODULES['request'].displayName) {
@@ -2896,7 +2899,9 @@ function isNumericFieldKey(key, type) {
     k.includes('limit') ||
     k.includes('count') ||
     k.includes('debit') ||
-    k.includes('credit')
+    k.includes('credit') ||
+    k === 'vat' ||
+    k.includes('vat')
   );
 }
 
@@ -2976,11 +2981,7 @@ function getTableDropdownValue(moduleKey, row, key) {
     if (key === 'payment_method') return row.payment_method || 'N/A';
     if (key === 'fy') return getFiscalYear(row.created_date);
   }
-  if (moduleKey === 'expense') {
-    if (key === 'my_company') return resolveCompanyForRecord(row);
-    if (key === 'fy') return getFiscalYear(row.created_date);
-    if (key === 'expense_type') return row.expense_type || 'N/A';
-  }
+
   if (['my_request', 'my_approval', 'my_task', 'my_team', 'request'].includes(moduleKey)) {
     if (key === 'policy_name') return row.policy_name || resolveLookupValue(moduleKey, 'request_type', row.request_type) || 'N/A';
     if (key === 'status') return moduleKey === 'my_task' ? (row.process_status || 'N/A') : (row.sr_status || 'N/A');
@@ -3321,7 +3322,7 @@ function buildTableStatusCards(moduleKey, data) {
         <div style="display:flex; flex-direction:column; gap:2px; min-width:0;"><div style="font-size:16px; font-weight:700; color:#111827; line-height:1; font-family:Inter,sans-serif;">${formatNumber(card.count)}</div><div style="font-size:11px; font-weight:500; color:#6B7280; font-family:Inter,sans-serif; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;" title="${escapeHTML(String(card.label))}">${escapeHTML(String(card.label))}</div></div>
       </div>`).join('')}</div>`;
   }
-  if (!['employee', 'employee_active', 'payment', 'expense', 'request', 'service', 'asset', 'mtr'].includes(moduleKey)) {
+  if (!['employee', 'employee_active', 'payment', 'request', 'service', 'asset', 'mtr'].includes(moduleKey)) {
     return '';
   }
   let counts = {};
@@ -3334,7 +3335,7 @@ function buildTableStatusCards(moduleKey, data) {
       let facetKey = '';
       if (moduleKey === 'employee' || moduleKey === 'employee_active') facetKey = 'status';
       else if (moduleKey === 'payment') facetKey = 'payment_status';
-      else if (moduleKey === 'expense') facetKey = 'expense_type';
+
       else if (moduleKey === 'invoice') facetKey = 'invoice_status';
       else if (moduleKey === 'request') facetKey = 'sr_status';
       else if (moduleKey === 'service') facetKey = 'status';
@@ -3359,11 +3360,7 @@ function buildTableStatusCards(moduleKey, data) {
         const s = r.payment_status || 'Pending';
         counts[s] = (counts[s] || 0) + 1;
       });
-    } else if (moduleKey === 'expense') {
-      data.forEach(r => {
-        const s = r.expense_type || 'OPEX';
-        counts[s] = (counts[s] || 0) + 1;
-      });
+
     } else if (moduleKey === 'invoice') {
       data.forEach(r => {
         const s = r.invoice_status || 'Draft';
@@ -3414,8 +3411,7 @@ function buildTableStatusCards(moduleKey, data) {
       'Cancelled': '#64748b',
       'Rejected': '#f43f5e'
     };
-  } else if (moduleKey === 'expense') {
-    colorMap = { 'CAPEX': '#7c3aed', 'OPEX': '#ea580c' };
+
   } else if (moduleKey === 'invoice') {
     counts = {
       'Draft': 0,
@@ -3536,7 +3532,7 @@ window.toggleMoreFilterOptions = function (btn, groupUniqueKey) {
 
 function buildDropdownFiltersHTML(moduleKey) {
   const mod = MODULES[moduleKey];
-  const allowedModules = ['employee', 'employee_active', 'payment', 'expense', 'invoice', 'my_request', 'my_approval', 'my_task', 'request', 'service', 'asset', 'mtr', 'account', 'my_company', 'request_activity_log', 'finance', 'operation_program', 'contract'];
+  const allowedModules = ['employee', 'employee_active', 'payment', 'invoice', 'my_request', 'my_approval', 'my_task', 'request', 'service', 'asset', 'mtr', 'account', 'my_company', 'request_activity_log', 'finance', 'operation_program', 'contract'];
   if (!allowedModules.includes(moduleKey) && !(mod && mod.groupBy)) {
     return '';
   }
@@ -3564,7 +3560,7 @@ function buildDropdownFiltersHTML(moduleKey) {
   }
 
   // For client-side filtered modules, use original unfiltered data so sidebar counts don't disappear when a filter is active
-  const serverFilteredModulesForBuild = ['employee', 'employee_active', 'payment', 'expense', 'invoice', 'request', 'service', 'asset', 'mtr', 'account', 'request_activity_log', 'finance', 'contract', 'action_rules'];
+  const serverFilteredModulesForBuild = ['employee', 'employee_active', 'payment', 'invoice', 'request', 'service', 'asset', 'mtr', 'account', 'request_activity_log', 'finance', 'contract', 'action_rules'];
   const isClientSideModule = !serverFilteredModulesForBuild.includes(moduleKey);
   const data = (isClientSideModule && originalClientData[moduleKey]) ? originalClientData[moduleKey] : (currentData || []);
 
@@ -3759,51 +3755,7 @@ function buildDropdownFiltersHTML(moduleKey) {
     }
     filterGroups.push({ key: 'overdue', label: 'Overdue', values: overdueCounts });
 
-  } else if (moduleKey === 'expense') {
-    const typeCounts = {};
-    if (originalFacetedSummary[moduleKey] && originalFacetedSummary[moduleKey].expense_type) {
-      for (const k of Object.keys(originalFacetedSummary[moduleKey].expense_type)) typeCounts[k] = originalFacetedSummary[moduleKey].expense_type[k] || 0;
-    }
-    if (currentFacetedSummary && currentFacetedSummary.expense_type) {
-      for (const k of Object.keys(typeCounts)) typeCounts[k] = 0;
-      for (const [k, v] of Object.entries(currentFacetedSummary.expense_type)) typeCounts[k] = v;
-    } else {
-      for (const k of Object.keys(typeCounts)) typeCounts[k] = 0;
-      data.forEach(r => { const val = r.expense_type || 'N/A'; typeCounts[val] = (typeCounts[val] || 0) + 1; });
-    }
-    filterGroups.push({ key: 'expense_type', label: 'Expense Type', values: typeCounts });
 
-    const fyCounts = {};
-    if (originalFacetedSummary[moduleKey] && originalFacetedSummary[moduleKey].fy) {
-      for (const k of Object.keys(originalFacetedSummary[moduleKey].fy)) fyCounts[k] = originalFacetedSummary[moduleKey].fy[k] || 0;
-    }
-    if (currentFacetedSummary && currentFacetedSummary.fy) {
-      for (const k of Object.keys(fyCounts)) fyCounts[k] = 0;
-      for (const [k, v] of Object.entries(currentFacetedSummary.fy)) fyCounts[k] = v;
-    } else {
-      for (const k of Object.keys(fyCounts)) fyCounts[k] = 0;
-      data.forEach(r => { const val = getFiscalYear(r.created_date); fyCounts[val] = (fyCounts[val] || 0) + 1; });
-    }
-    filterGroups.push({ key: 'fy', label: 'Fiscal Year', values: fyCounts });
-
-    const companyCounts = {};
-    if (originalFacetedSummary[moduleKey] && originalFacetedSummary[moduleKey].company_id) {
-      for (const k of Object.keys(originalFacetedSummary[moduleKey].company_id)) {
-        const name = k === 'Unknown' ? 'N/A' : k;
-        companyCounts[name] = originalFacetedSummary[moduleKey].company_id[k] || 0;
-      }
-    }
-    if (currentFacetedSummary && currentFacetedSummary.company_id) {
-      for (const k of Object.keys(companyCounts)) companyCounts[k] = 0;
-      for (const [k, v] of Object.entries(currentFacetedSummary.company_id)) {
-        const name = k === 'Unknown' ? 'N/A' : k;
-        companyCounts[name] = v;
-      }
-    } else {
-      for (const k of Object.keys(companyCounts)) companyCounts[k] = 0;
-      data.forEach(r => { const val = resolveCompanyForRecord(r); companyCounts[val] = (companyCounts[val] || 0) + 1; });
-    }
-    filterGroups.push({ key: 'my_company', label: 'Company', values: companyCounts });
 
   } else if (moduleKey === 'invoice') {
     const buildInvoiceFacet = (facetKey, rowKey, fallbackValue) => {
@@ -4485,7 +4437,7 @@ window.toggleTableFilter = function (moduleKey, filterKey, filterValue, checked)
   moduleStates[moduleKey].page = 1;
   moduleStates[moduleKey].scrollTop = 0;
 
-  const serverFilteredModules = ['employee', 'employee_active', 'payment', 'expense', 'invoice', 'request', 'service', 'asset', 'mtr', 'account', 'request_activity_log', 'finance', 'contract', 'action_rules'];
+  const serverFilteredModules = ['employee', 'employee_active', 'payment', 'invoice', 'request', 'service', 'asset', 'mtr', 'account', 'request_activity_log', 'finance', 'contract', 'action_rules'];
   if (serverFilteredModules.includes(moduleKey)) {
     renderTableView(moduleKey, 1, false);
   } else {
@@ -4511,7 +4463,7 @@ window.clearTableFilters = function (moduleKey) {
   // Manually uncheck to avoid full DOM redraw which resets faceted counts
   document.querySelectorAll(`#view-${moduleKey} .dv-filter-option input[type="checkbox"]`).forEach(cb => cb.checked = false);
 
-  const serverFilteredModules = ['employee', 'employee_active', 'payment', 'expense', 'invoice', 'request', 'service', 'asset', 'mtr', 'account', 'request_activity_log', 'finance', 'contract', 'action_rules'];
+  const serverFilteredModules = ['employee', 'employee_active', 'payment', 'invoice', 'request', 'service', 'asset', 'mtr', 'account', 'request_activity_log', 'finance', 'contract', 'action_rules'];
   if (serverFilteredModules.includes(moduleKey)) {
     renderTableView(moduleKey, 1, false);
   } else {
@@ -4827,7 +4779,7 @@ async function renderTableView(moduleKey, page = 1, skipFetch = false) {
         fireAndForgetPromises.push(getSelectOptions('my_company').catch(() => []));
         fireAndForgetPromises.push(getSelectOptions('department').catch(() => []));
         fireAndForgetPromises.push(getSelectOptions('employee').catch(() => []));
-      } else if (moduleKey === 'payment' || moduleKey === 'expense') {
+      } else if (moduleKey === 'payment') {
         fireAndForgetPromises.push(getSelectOptions('my_company').catch(() => []));
         fireAndForgetPromises.push(getSelectOptions('employee').catch(() => []));
       } else if (moduleKey === 'contract') {
@@ -4866,7 +4818,7 @@ async function renderTableView(moduleKey, page = 1, skipFetch = false) {
           }
         }
         // Cache original unfiltered data for client-side filtered modules (preserves filter sidebar counts)
-        const serverFilteredModules = ['employee', 'employee_active', 'payment', 'expense', 'invoice', 'request', 'service', 'asset', 'mtr', 'account', 'request_activity_log', 'contract', 'action_rules'];
+        const serverFilteredModules = ['employee', 'employee_active', 'payment', 'invoice', 'request', 'service', 'asset', 'mtr', 'account', 'request_activity_log', 'contract', 'action_rules'];
         if (!serverFilteredModules.includes(moduleKey) && filterParams === '') {
           originalClientData[moduleKey] = [...data];
         }
@@ -4921,8 +4873,8 @@ async function renderTableView(moduleKey, page = 1, skipFetch = false) {
     document.getElementById('topbar-actions-custom').innerHTML = '';
 
     const dropdownFiltersHTML = buildDropdownFiltersHTML(moduleKey);
-    const isSidebarModule = (moduleKey === 'employee' || moduleKey === 'employee_active' || moduleKey === 'payment' || moduleKey === 'expense' || moduleKey === 'invoice' || moduleKey === 'request' || moduleKey === 'service' || moduleKey === 'asset' || moduleKey === 'mtr' || moduleKey === 'account' || moduleKey === 'my_company' || moduleKey === 'request_activity_log' || moduleKey === 'finance' || moduleKey === 'operation_program' || moduleKey === 'contract' || !!(mod && mod.groupBy));
-    const noAddButtonModules = new Set(['employee', 'employee_active', 'payment', 'expense', 'invoice', 'account', 'service', 'asset', 'my_approval', 'my_task', 'my_team']);
+    const isSidebarModule = (moduleKey === 'employee' || moduleKey === 'employee_active' || moduleKey === 'payment' || moduleKey === 'invoice' || moduleKey === 'request' || moduleKey === 'service' || moduleKey === 'asset' || moduleKey === 'mtr' || moduleKey === 'account' || moduleKey === 'my_company' || moduleKey === 'request_activity_log' || moduleKey === 'finance' || moduleKey === 'operation_program' || moduleKey === 'contract' || !!(mod && mod.groupBy));
+    const noAddButtonModules = new Set(['employee', 'employee_active', 'payment', 'invoice', 'account', 'service', 'asset', 'my_approval', 'my_task', 'my_team']);
 
     const actionsHTML = `
       ${await buildActionButtons(moduleKey)}
@@ -5082,7 +5034,7 @@ window.changePage = function (moduleKey, page) {
   if (moduleStates[moduleKey]) moduleStates[moduleKey].scrollTop = 0;
 
   const dropdownFilters = activeDropdownFilters[moduleKey] || {};
-  const serverFilteredModules = ['employee', 'employee_active', 'payment', 'expense', 'invoice', 'request', 'service', 'asset', 'mtr', 'account', 'request_activity_log', 'contract', 'action_rules'];
+  const serverFilteredModules = ['employee', 'employee_active', 'payment', 'invoice', 'request', 'service', 'asset', 'mtr', 'account', 'request_activity_log', 'contract', 'action_rules'];
   const isGlobalFetch = !serverFilteredModules.includes(moduleKey) && Object.keys(dropdownFilters).length > 0;
 
   if (isGlobalFetch && currentData && currentData.length > 50) {
@@ -5584,6 +5536,22 @@ window.toggleRowActionMenu = async function (moduleKey, pkVal, btn, event) {
       `);
     }
 
+    let canDuplicate = false;
+    if (currentView === 'detail' && typeof currentModule !== 'undefined' && currentModule) {
+      canDuplicate = isChildTableActionAllowed(moduleKey, 'add', currentModule);
+    } else {
+      canDuplicate = isActionAllowed(moduleKey, 'add');
+    }
+
+    if (canDuplicate) {
+      allItems.push(`
+        <button class="row-action-dropdown-item" onclick="closeRowActionDropdown(); duplicateRecord('${moduleKey}', '${pkVal}')">
+          <span class="material-symbols-rounded" style="font-size:15px;">content_copy</span>
+          <span>${(typeof t === 'function') ? t('detail.duplicate', 'Duplicate') : 'Duplicate'}</span>
+        </button>
+      `);
+    }
+
     if (['contract', 'invoice', 'payment'].includes(moduleKey)) {
       const allocateActionId = moduleKey === 'payment' ? 'split_payment' : `allocate_${moduleKey}`;
       if (window.isActionAllowed(moduleKey, allocateActionId)) {
@@ -5691,7 +5659,7 @@ function applyAllFilters(moduleKey) {
   const countEl = document.getElementById(`count-${moduleKey}`);
   if (!tbody) return;
 
-  const serverFilteredModules = ['employee', 'employee_active', 'payment', 'expense', 'invoice', 'request', 'service', 'asset', 'mtr', 'account', 'request_activity_log', 'finance', 'contract', 'action_rules'];
+  const serverFilteredModules = ['employee', 'employee_active', 'payment', 'invoice', 'request', 'service', 'asset', 'mtr', 'account', 'request_activity_log', 'finance', 'contract', 'action_rules'];
   const mod = MODULES[moduleKey];
   const colFilters = activeColumnFilters[moduleKey] || {};
   const dropdownFilters = activeDropdownFilters[moduleKey] || {};
@@ -5755,10 +5723,7 @@ function applyAllFilters(moduleKey) {
             if (key === 'my_company' && !checkFilterMatch(filterVal, resolveCompanyForRecord(row))) { matchesDropdown = false; break; }
             if (key === 'payment_type' && !checkFilterMatch(filterVal, row.payment_type)) { matchesDropdown = false; break; }
             if (key === 'payment_status' && !checkFilterMatch(filterVal, row.payment_status)) { matchesDropdown = false; break; }
-          } else if (moduleKey === 'expense') {
-            if (key === 'my_company' && !checkFilterMatch(filterVal, resolveCompanyForRecord(row))) { matchesDropdown = false; break; }
-            if (key === 'fy' && !checkFilterMatch(filterVal, getFiscalYear(row.created_date))) { matchesDropdown = false; break; }
-            if (key === 'expense_type' && !checkFilterMatch(filterVal, row.expense_type)) { matchesDropdown = false; break; }
+
           } else if (['my_request', 'my_approval', 'my_task', 'my_team', 'request'].includes(moduleKey)) {
             if (key === 'policy_name') {
               const val = row.policy_name || resolveLookupValue(moduleKey, 'request_type', row.request_type) || 'N/A';
@@ -6417,38 +6382,78 @@ function showCustomPrompt(title, label, defaultValue = '', placeholder = '', fie
           return;
         }
 
+        const isElementsField = fieldConfig && fieldConfig.key === 'elements';
+        const selectedArr = Array.from(selectedValues);
+        const hasContract = isElementsField && selectedArr.some(v => String(v).toUpperCase() === 'CONTRACT');
+        const hasPaymentOrInvoice = isElementsField && selectedArr.some(v => {
+          const u = String(v).toUpperCase();
+          return u === 'PAYMENT' || u === 'INVOICE';
+        });
+
         filtered.forEach(opt => {
           const isChecked = selectedValues.has(opt.value);
+          const optUpper = String(opt.value).toUpperCase();
+
+          let isDisabled = false;
+          if (isElementsField) {
+            if (hasContract && (optUpper === 'PAYMENT' || optUpper === 'INVOICE')) {
+              isDisabled = !isChecked;
+            } else if (hasPaymentOrInvoice && optUpper === 'CONTRACT') {
+              isDisabled = !isChecked;
+            }
+          }
+
           const item = document.createElement('div');
           item.className = 'searchable-dropdown-item';
-          item.style.cssText = `
-            display: flex;
-            align-items: center;
-            gap: 8px;
-            padding: 8px 12px;
-            font-size: 13px;
-            color: #1f2937;
-            cursor: pointer;
-            transition: background 0.15s ease;
-            text-align: left;
-          `;
+          
+          if (isDisabled) {
+            item.style.cssText = `
+              display: flex;
+              align-items: center;
+              gap: 8px;
+              padding: 8px 12px;
+              font-size: 13px;
+              color: #9ca3af;
+              background: #f3f4f6;
+              cursor: not-allowed;
+              text-align: left;
+              opacity: 0.6;
+            `;
+          } else {
+            item.style.cssText = `
+              display: flex;
+              align-items: center;
+              gap: 8px;
+              padding: 8px 12px;
+              font-size: 13px;
+              color: #1f2937;
+              cursor: pointer;
+              transition: background 0.15s ease;
+              text-align: left;
+            `;
+          }
 
           item.innerHTML = `
-            <input type="checkbox" style="cursor: pointer; pointer-events: none;" ${isChecked ? 'checked' : ''} />
+            <input type="checkbox" style="cursor: pointer; pointer-events: none;" ${isChecked ? 'checked' : ''} ${isDisabled ? 'disabled' : ''} />
             <span style="pointer-events: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${escapeHTML(opt.label)}</span>
           `;
 
-          item.addEventListener('click', (e) => {
-            e.stopPropagation();
-            if (selectedValues.has(opt.value)) {
-              selectedValues.delete(opt.value);
-            } else {
-              selectedValues.add(opt.value);
-            }
-            renderPills();
-            const chk = item.querySelector('input[type="checkbox"]');
-            chk.checked = selectedValues.has(opt.value);
-          });
+          if (!isDisabled) {
+            item.addEventListener('click', (e) => {
+              e.stopPropagation();
+              if (selectedValues.has(opt.value)) {
+                selectedValues.delete(opt.value);
+              } else {
+                selectedValues.add(opt.value);
+              }
+              renderPills();
+              renderDropdownItems(searchInput.value.trim());
+            });
+          } else {
+            item.addEventListener('click', (e) => {
+              e.stopPropagation();
+            });
+          }
 
           dropdownList.appendChild(item);
         });
@@ -7211,7 +7216,12 @@ window.executeAction = async function (actionId, moduleKey, pkVal) {
         key: 'elements',
         label: 'Elements',
         type: 'multiselect',
-        options: ['CONTRACT', 'EXPENSE', 'PAYMENT', 'SERVICE', 'ASSET']
+        options: ['CONTRACT', 'PAYMENT', 'INVOICE', 'MTR', 'SERVICE', 'ASSET']
+      };
+    } else {
+      fieldConfig = {
+        ...fieldConfig,
+        options: ['Contract', 'Payment', 'Invoice', 'MTR', 'Service', 'Asset']
       };
     }
     // Normalize currentRecord.elements to "[X], [Y]" format regardless of how it was stored
@@ -7793,8 +7803,7 @@ function buildDetailViewHTML(moduleKey, record) {
       const type = record.payment_type || 'Payment';
       const desc = record.payment_description || '';
       headerTitle = desc ? `${type} \\ ${desc}` : type;
-    } else if (parentKeyNormalized === 'expense') {
-      headerTitle = record.expense_type || 'CAPEX/OPEX';
+
     } else if (parentKeyNormalized === 'service') {
       const serviceName = record.service_name || '';
       const serviceType = record.service_type || 'Service';
@@ -7855,10 +7864,7 @@ function buildDetailViewHTML(moduleKey, record) {
     } else {
       let statusVal = record.status || record.account_status || record.payment_status || 'Active';
       let label = 'Status';
-      if (activeViewName === 'expense') {
-        statusVal = record.expense_type || 'OPEX';
-        label = 'Expense Type';
-      } else if (activeViewName === 'account') {
+      if (activeViewName === 'account') {
         statusVal = record.account_status || 'Open';
         label = 'Account Status';
       } else if (activeViewName === 'request_activity_log') {
@@ -7918,7 +7924,6 @@ function buildDetailViewHTML(moduleKey, record) {
 
         const isRequest = ['request', 'my_request', 'my_approval', 'my_task', 'my_team'].includes(moduleKey);
         if (isRequest) {
-          if (childKey === 'expense') return activeElements.includes('EXPENSE');
           if (childKey === 'payment') return activeElements.includes('PAYMENT') || activeElements.includes('CONTRACT');
           if (childKey === 'service') return activeElements.includes('SERVICE');
           if (childKey === 'asset') return activeElements.includes('ASSET');
@@ -8116,23 +8121,10 @@ function buildDetailViewHTML(moduleKey, record) {
         const v = parseFloat(record.value) || 0;
         const rate = parseFloat(record.exchange_rate) || 0;
         val = Math.round(v * rate);
-      } else if (moduleKey === 'expense' && row.key === 'value_in_vnd') {
-        const v = parseFloat(record.value_before_vat) || 0;
-        const rate = parseFloat(record.exchange_rate) || 0;
-        val = Math.round(v * rate);
-      } else if (moduleKey === 'expense' && row.key === 'vat_value_in_vnd') {
-        const v = parseFloat(record.vat_value) || 0;
-        const rate = parseFloat(record.exchange_rate) || 0;
-        val = Math.round(v * rate);
-      } else if ((moduleKey === 'expense' || moduleKey === 'contract') && row.key === 'total_value') {
+      } else if (moduleKey === 'contract' && row.key === 'total_value') {
         const v = parseFloat(record.value_before_vat) || 0;
         const vat = parseFloat(record.vat_value) || 0;
         val = v + vat;
-      } else if (moduleKey === 'expense' && row.key === 'total_value_in_vnd') {
-        const v = parseFloat(record.value_before_vat) || 0;
-        const vat = parseFloat(record.vat_value) || 0;
-        const rate = parseFloat(record.exchange_rate) || 0;
-        val = Math.round((v + vat) * rate);
       } else {
         val = parseBufferVal(val);
         val = resolveLookupValue(moduleKey, row.key, val);
@@ -8624,7 +8616,7 @@ function buildDetailViewHTML(moduleKey, record) {
         if (childKey === 'ticket_comment') foreignKey = 'ticket';
         if ((moduleKey === 'employee' || moduleKey === 'employee_active') && childKey === 'request') foreignKey = 'requester';
         if ((moduleKey === 'employee' || moduleKey === 'employee_active') && childKey === 'asset') foreignKey = 'current_owner';
-        if ((moduleKey === 'employee' || moduleKey === 'employee_active') && childKey === 'expense') foreignKey = 'employee';
+
         if ((moduleKey === 'employee' || moduleKey === 'employee_active') && childKey === 'payment') foreignKey = 'employee';
         let foreignVal = pkVal;
         if ((moduleKey === 'my_company' || moduleKey === 'company') && childMod && childMod.fields) {
@@ -8649,9 +8641,9 @@ function buildDetailViewHTML(moduleKey, record) {
         const initialDataStr = encodeURI(JSON.stringify(initialObj));
         const displayStyle = childKey === allChildren[0] ? 'flex' : 'none';
         const hideAddInMyApprovalChildren = moduleKey === 'my_approval'
-          && ['expense', 'payment', 'invoice', 'mtr', 'service', 'asset'].includes(childKey);
+          && ['payment', 'invoice', 'mtr', 'service', 'asset'].includes(childKey);
         const hideAddInEmployeeChildren = (moduleKey === 'employee' || moduleKey === 'employee_active')
-          && ['asset', 'service', 'expense', 'payment'].includes(childKey);
+          && ['asset', 'service', 'payment'].includes(childKey);
         let showChildAddButton = !hideAddInMyApprovalChildren
           && !hideAddInEmployeeChildren
           && isChildTableActionAllowed(childKey, 'add', moduleKey);
@@ -10829,21 +10821,7 @@ async function openAddModal(moduleKey, initialData = null) {
     }
   }
 
-  // Auto-inject my_company from the logged-in user's company when adding a child
-  // expense under a Request - user should not have to pick this manually.
-  if (moduleKey === 'expense') {
-    if (!initialData.my_company && authUser && authUser.company_id) {
-      try {
-        const companies = await getSelectOptions('my_company');
-        const comp = companies.find(c => String(c.my_company_id) === String(authUser.company_id));
-        if (comp) {
-          initialData.my_company = comp.my_company_id;
-        }
-      } catch (err) {
-        console.warn('Error setting default expense company:', err);
-      }
-    }
-  }
+
 
   // Auto-inject company_id defaults for request module
   if (['request', 'my_request', 'my_approval', 'my_task', 'my_team'].includes(moduleKey)) {
@@ -11488,8 +11466,19 @@ async function renderFieldHTML(moduleKey, fieldOrig, record) {
       }
 
       let displayOpts = opts;
+      if (sourceKey === 'my_company') {
+        const pk = field.optionValue || 'my_company_id';
+        displayOpts = opts.filter(o => o.status === 'Active' || String(o[pk]) === String(val));
+      } else if (sourceKey === 'employee' || sourceKey === 'employee_active') {
+        const pk = field.optionValue || 'employee_id';
+        displayOpts = opts.filter(o => o.status === 'Active' || String(o[pk]) === String(val));
+      } else if (sourceKey === 'my_location') {
+        const pk = field.optionValue || 'my_location_id';
+        displayOpts = opts.filter(o => !o.status || o.status.toLowerCase() === 'active' || String(o[pk]) === String(val));
+      }
+
       if (field.key === 'requester') {
-        displayOpts = opts.filter(o => o.status === 'Active' || String(o[field.optionValue]) === String(val));
+        displayOpts = displayOpts.filter(o => o.status === 'Active' || String(o[field.optionValue]) === String(val));
       } else if (sourceKey === 'operation_program') {
         if (moduleKey === 'contract') {
           displayOpts = opts.filter(o => !o.payment_type || o.payment_type.includes('Contract') || String(o[field.optionValue]) === String(val));
@@ -11633,6 +11622,10 @@ async function renderFieldHTML(moduleKey, fieldOrig, record) {
     });
 
     const isContractSelected = currentSelection.some(x => String(x).toUpperCase() === 'CONTRACT');
+    const isPaymentOrInvoiceSelected = currentSelection.some(x => {
+      const u = String(x).toUpperCase();
+      return u === 'PAYMENT' || u === 'INVOICE';
+    });
     const optStr = uniqueOpts.map(o => {
       const ov = String(o[field.optionValue]);
       const ol = o[field.optionLabel] || ov;
@@ -11641,9 +11634,15 @@ async function renderFieldHTML(moduleKey, fieldOrig, record) {
 
       let disabledClass = '';
       let disabledAttr = '';
-      if (field.key === 'elements' && isContractSelected && (ov.toUpperCase() === 'PAYMENT' || ov.toUpperCase() === 'INVOICE')) {
-        disabledClass = 'pill-disabled';
-        disabledAttr = 'disabled';
+      if (field.key === 'elements') {
+        const u = ov.toUpperCase();
+        if (isContractSelected && (u === 'PAYMENT' || u === 'INVOICE')) {
+          disabledClass = 'pill-disabled';
+          disabledAttr = 'disabled';
+        } else if (isPaymentOrInvoiceSelected && u === 'CONTRACT') {
+          disabledClass = 'pill-disabled';
+          disabledAttr = 'disabled';
+        }
       }
 
       return `
@@ -11857,33 +11856,36 @@ window.toggleMultiselectPill = function (input) {
 
   // Custom constraint for Request elements multiselect:
   // If 'Contract' is selected, automatically uncheck and disable 'Payment' and 'Invoice'
+  // If 'Payment' or 'Invoice' is selected, automatically uncheck and disable 'Contract'
   if (input.name === 'multi-elements') {
     const val = String(input.value).toUpperCase();
     const container = input.closest('.form-multiselect-container') || document;
-    const contractCheckbox = container.querySelector('input[name="multi-elements"][value="Contract"]');
-    const paymentCheckbox = container.querySelector('input[name="multi-elements"][value="Payment"]');
-    const invoiceCheckbox = container.querySelector('input[name="multi-elements"][value="Invoice"]');
+    const checkboxes = Array.from(container.querySelectorAll('input[name="multi-elements"]'));
+    
+    const contractCheckbox = checkboxes.find(c => String(c.value).toUpperCase() === 'CONTRACT');
+    const paymentCheckbox = checkboxes.find(c => String(c.value).toUpperCase() === 'PAYMENT');
+    const invoiceCheckbox = checkboxes.find(c => String(c.value).toUpperCase() === 'INVOICE');
 
-    if (val === 'CONTRACT' && input.checked) {
-      // If contract is checked, disable and uncheck Payment and Invoice
-      if (paymentCheckbox && paymentCheckbox.checked) {
-        paymentCheckbox.checked = false;
-        paymentCheckbox.closest('.form-multiselect-pill')?.classList.remove('active');
-      }
-      if (invoiceCheckbox && invoiceCheckbox.checked) {
-        invoiceCheckbox.checked = false;
-        invoiceCheckbox.closest('.form-multiselect-pill')?.classList.remove('active');
-      }
+    const isContractChecked = contractCheckbox && contractCheckbox.checked;
+    const isPaymentChecked = paymentCheckbox && paymentCheckbox.checked;
+    const isInvoiceChecked = invoiceCheckbox && invoiceCheckbox.checked;
+
+    if (isContractChecked) {
+      // Contract is selected: uncheck and disable Payment and Invoice
       if (paymentCheckbox) {
+        paymentCheckbox.checked = false;
         paymentCheckbox.disabled = true;
+        paymentCheckbox.closest('.form-multiselect-pill')?.classList.remove('active');
         paymentCheckbox.closest('.form-multiselect-pill')?.classList.add('pill-disabled');
       }
       if (invoiceCheckbox) {
+        invoiceCheckbox.checked = false;
         invoiceCheckbox.disabled = true;
+        invoiceCheckbox.closest('.form-multiselect-pill')?.classList.remove('active');
         invoiceCheckbox.closest('.form-multiselect-pill')?.classList.add('pill-disabled');
       }
-    } else if (val === 'CONTRACT' && !input.checked) {
-      // Re-enable Payment and Invoice when Contract is unchecked
+    } else {
+      // Contract is NOT selected: re-enable Payment and Invoice (unless disabled by something else)
       if (paymentCheckbox) {
         paymentCheckbox.disabled = false;
         paymentCheckbox.closest('.form-multiselect-pill')?.classList.remove('pill-disabled');
@@ -11892,11 +11894,21 @@ window.toggleMultiselectPill = function (input) {
         invoiceCheckbox.disabled = false;
         invoiceCheckbox.closest('.form-multiselect-pill')?.classList.remove('pill-disabled');
       }
-    } else if ((val === 'PAYMENT' || val === 'INVOICE') && input.checked) {
-      // Prevent selecting Payment/Invoice if Contract is checked
-      if (contractCheckbox && contractCheckbox.checked) {
-        input.checked = false;
-        pill?.classList.remove('active');
+    }
+
+    if (isPaymentChecked || isInvoiceChecked) {
+      // Payment or Invoice is selected: uncheck and disable Contract
+      if (contractCheckbox) {
+        contractCheckbox.checked = false;
+        contractCheckbox.disabled = true;
+        contractCheckbox.closest('.form-multiselect-pill')?.classList.remove('active');
+        contractCheckbox.closest('.form-multiselect-pill')?.classList.add('pill-disabled');
+      }
+    } else {
+      // Neither Payment nor Invoice is selected: re-enable Contract
+      if (contractCheckbox) {
+        contractCheckbox.disabled = false;
+        contractCheckbox.closest('.form-multiselect-pill')?.classList.remove('pill-disabled');
       }
     }
   }
@@ -12065,9 +12077,7 @@ window.formatInputAsNumber = function (inputEl) {
         formatInputAsNumber(el);
         if (field.onchange) {
           try {
-            if (field.onchange === 'handleExpenseValueChange()') {
-              window.handleExpenseValueChange();
-            } else if (field.onchange === 'handlePaymentValueChange()') {
+            if (field.onchange === 'handlePaymentValueChange()') {
               window.handlePaymentValueChange();
             } else if (field.onchange === 'handleAssetValueChange()') {
               window.handleAssetValueChange();
@@ -12496,13 +12506,14 @@ async function submitAdd(moduleKey, extraData = {}) {
 
     if (currentView === 'detail' && currentModule && moduleKey !== currentModule) {
       // Added a child record from parent detail: refresh parent detail view in-place
-      const parentPkField = MODULES[currentModule].pk;
-      const parentPkVal = currentRecord[parentPkField];
-      await openDetailInternal(currentModule, parentPkVal, true, true);
-      if (REQUEST_CHILD_RELOAD_MODULES.includes(moduleKey)) {
+      const parentPkField = MODULES[currentModule] ? MODULES[currentModule].pk : 'id';
+      const parentPkVal = currentRecord ? currentRecord[parentPkField] : null;
+      if (parentPkVal) {
+        clearChildTableCache(moduleKey, currentModule, parentPkVal);
+        await openDetailInternal(currentModule, parentPkVal, true, true);
         setTimeout(() => {
           window.switchTab(moduleKey);
-          loadChildTable(moduleKey, parentViewKeyForAdd || currentModule, parentPkVal);
+          loadChildTable(moduleKey, currentModule, parentPkVal);
         }, 150);
       }
     } else {
@@ -12586,8 +12597,16 @@ async function submitEdit(moduleKey, pkVal, extraData = {}) {
     if (currentView === 'detail') {
       if (currentModule && moduleKey !== currentModule) {
         // Edited a child record: refresh the parent detail view in-place
-        const parentPkField = MODULES[currentModule].pk;
-        await openDetailInternal(currentModule, currentRecord[parentPkField], true, true);
+        const parentPkField = MODULES[currentModule] ? MODULES[currentModule].pk : 'id';
+        const parentPkVal = currentRecord ? currentRecord[parentPkField] : null;
+        if (parentPkVal) {
+          clearChildTableCache(moduleKey, currentModule, parentPkVal);
+          await openDetailInternal(currentModule, parentPkVal, true, true);
+          setTimeout(() => {
+            window.switchTab(moduleKey);
+            loadChildTable(moduleKey, currentModule, parentPkVal);
+          }, 150);
+        }
       } else {
         await openDetailInternal(moduleKey, pkVal, true, true);
       }
@@ -13342,7 +13361,7 @@ window.isChildTableActionAllowed = function (childKey, actionId, parentKey = cur
     return isActionAllowedWithContext(childKey, actionId, normalizedParentKey);
   }
 
-  const requestChildren = ['expense', 'payment', 'invoice', 'mtr', 'service', 'asset', 'contract'];
+  const requestChildren = ['payment', 'invoice', 'mtr', 'service', 'asset', 'contract'];
   if (!requestChildren.includes(childKey)) {
     return isActionAllowedWithContext(childKey, actionId, normalizedParentKey);
   }
@@ -13943,35 +13962,7 @@ window.handleRequestTypeChange = async function (sourceField) {
   }
 };
 
-window.handleExpenseValueChange = function () {
-  const valBeforeVatEl = document.getElementById('f-value_before_vat');
-  const vatValueEl = document.getElementById('f-vat_value');
-  const exchangeRateEl = document.getElementById('f-exchange_rate');
-  const currencyEl = document.getElementById('f-currency');
 
-  if (currencyEl && currencyEl.value === 'VND' && exchangeRateEl && !exchangeRateEl.value) {
-    exchangeRateEl.value = '1';
-  }
-
-  const valueBeforeVat = parseFloat(String(valBeforeVatEl ? valBeforeVatEl.value : 0).replace(/,/g, '')) || 0;
-  const vatValue = parseFloat(String(vatValueEl ? vatValueEl.value : 0).replace(/,/g, '')) || 0;
-  const exchangeRate = parseFloat(String(exchangeRateEl ? exchangeRateEl.value : 1).replace(/,/g, '')) || 1;
-
-  const valueInVnd = Math.round(valueBeforeVat * exchangeRate);
-  const vatValueInVnd = Math.round(vatValue * exchangeRate);
-  const totalValue = valueBeforeVat + vatValue;
-  const totalValueInVnd = Math.round(totalValue * exchangeRate);
-
-  const valueInVndEl = document.getElementById('f-value_in_vnd');
-  const vatValueInVndEl = document.getElementById('f-vat_value_in_vnd');
-  const totalValueEl = document.getElementById('f-total_value');
-  const totalValueInVndEl = document.getElementById('f-total_value_in_vnd');
-
-  if (valueInVndEl) valueInVndEl.value = formatNumber(valueInVnd);
-  if (vatValueInVndEl) vatValueInVndEl.value = formatNumber(vatValueInVnd);
-  if (totalValueEl) totalValueEl.value = formatNumber(totalValue);
-  if (totalValueInVndEl) totalValueInVndEl.value = formatNumber(totalValueInVnd);
-};
 
 window.handleInvoiceValueChange = function () {
   const valBeforeVatEl = document.getElementById('f-value_before_vat');
