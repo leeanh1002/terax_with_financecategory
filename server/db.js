@@ -667,8 +667,8 @@ pool.query(`
   VALUES
     ('change_sr_owner', 'my_team', '[POLICY LEAD]', 'Change SR Owner', 'Cho phép Policy Lead / Super Admin gán/thay đổi người sở hữu yêu cầu. Điều kiện hiển thị: Status khác Closed, Cancelled VÀ Người dùng là Policy Lead của yêu cầu / Super Admin.'),
     ('ACT-REQUEST-02', 'my_request,my_task,my_team,my_approval,request', '[POLICY LEAD],[sr_owner]', 'Elements', 'Cập nhật các thành phần liên kết của yêu cầu. Điều kiện hiển thị: Status khác ''Draft'' VÀ Process Status = ''Processing'' hoặc ''Completed''.'),
-    ('ACT-REQUEST-03', 'my_request', '[sr_creater],[requester]', 'Rating', 'Đánh giá yêu cầu đã hoàn thành. Điều kiện hiển thị: Process Status = ''Completed'' VÀ Rating chưa được thiết lập (NULL) VÀ Status khác Closed.'),
-    ('ACT-REQUEST-03-RE', 'my_request', '[sr_creater],[requester]', 'Rate again', 'Thay đổi hoặc thiết lập đánh giá của yêu cầu khi đã Closed. Điều kiện hiển thị: Process Status = ''Completed'' VÀ Status = Closed.'),
+    ('ACT-REQUEST-03', 'my_request', '[sr_creater],[requester]', 'Rating', 'Đánh giá yêu cầu đã hoàn thành. Điều kiện hiển thị: Process Status = ''Completed'' VÀ Rating chưa được thiết lập (NULL).'),
+    ('ACT-REQUEST-03-RE', 'my_request', '[sr_creater],[requester]', 'Rate again', 'Thay đổi đánh giá của yêu cầu. Điều kiện hiển thị: Process Status = ''Completed'' VÀ Rating đã được thiết lập VÀ Status = Closed.'),
     ('ACT-SUPPORT-03', 'support', '[sr_creater],[requester]', 'Rating', 'Đánh giá ticket đã hoàn thành. Điều kiện hiển thị: Process Status = ''Completed'' VÀ Rating chưa được thiết lập (NULL) VÀ Status khác Closed.'),
     ('ACT-SUPPORT-03-RE', 'support', '[sr_creater],[requester]', 'Rate again', 'Thay đổi đánh giá của ticket. Điều kiện hiển thị: Process Status = ''Completed'' VÀ Rating đã được thiết lập VÀ Status = Closed.'),
     ('ACT-REQUEST-04', 'my_task,my_team', '[POLICY LEAD]', 'Re-update Process Status', 'Sửa đổi trạng thái xử lý của yêu cầu. Điều kiện hiển thị: Status = ''Approved'' VÀ Process Status = ''Completed''.'),

@@ -90,7 +90,7 @@ const testCases = [
     description: 'Nút Rate hiển thị cho Requester khi Request đã hoàn thành nhưng chưa được đánh giá',
     testRole: 'Requester',
     testStateSeed: "sr_status = 'Approved', process_status = 'Completed', rating = NULL",
-    logicCondition: "process_status = 'Completed' AND rating IS NULL AND sr_status != 'Closed'"
+    logicCondition: "process_status = 'Completed' AND rating IS NULL"
   },
   {
     actionId: 'ACT-REQUEST-03-RE',
@@ -100,7 +100,7 @@ const testCases = [
     description: 'Nút Rate Again hiển thị cho Requester khi Request đã đóng và đã được đánh giá trước đó',
     testRole: 'Requester',
     testStateSeed: "sr_status = 'Closed', process_status = 'Completed', rating = 5",
-    logicCondition: "process_status = 'Completed' AND sr_status = 'Closed'"
+    logicCondition: "process_status = 'Completed' AND rating IS NOT NULL AND sr_status = 'Closed'"
   },
   {
     actionId: 'ACT-REQUEST-05',

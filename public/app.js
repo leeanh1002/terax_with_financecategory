@@ -7249,7 +7249,7 @@ window.executeAction = async function (actionId, moduleKey, pkVal) {
     if (!elements) return;
     extraData.elements = elements;
   } else if (actionId === 'ACT-REQUEST-03' || actionId === 'ACT-REQUEST-03-RE' || actionId === 'ACT-SUPPORT-03' || actionId === 'ACT-SUPPORT-03-RE' || actionId === 'ACT-REQUEST-06') {
-    const isNew = actionId === 'ACT-REQUEST-03' || actionId === 'ACT-SUPPORT-03' || actionId === 'ACT-REQUEST-06' || (actionId === 'ACT-REQUEST-03-RE' && (!currentRecord || !currentRecord.rating));
+    const isNew = actionId === 'ACT-REQUEST-03' || actionId === 'ACT-SUPPORT-03' || actionId === 'ACT-REQUEST-06';
     const ratingObj = await showRatingModal(isNew ? "Rate Request" : "Rate Request Again");
     if (!ratingObj) return;
     extraData.rating = ratingObj;
