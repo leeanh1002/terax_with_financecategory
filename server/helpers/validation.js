@@ -130,6 +130,23 @@ const ticketSchema = z.object({
   subdomain: z.string().optional().nullable()
 }).passthrough();
 
+// Schema for My Company validation
+const myCompanySchema = z.object({
+  company_shortname: z.string().min(1, 'Company short name là bắt buộc'),
+  company_fullname: z.string().min(1, 'Company full name là bắt buộc'),
+  logo: z.any().optional().nullable(),
+  tax_code: z.string().optional().nullable(),
+  website: z.string().optional().nullable(),
+  address: z.string().optional().nullable(),
+  country: z.string().optional().nullable(),
+  city: z.string().optional().nullable(),
+  state: z.string().optional().nullable(),
+  province: z.string().optional().nullable(),
+  base_currency: z.string().optional().nullable(),
+  currency_list: z.string().optional().nullable(),
+  status: z.enum(['Active', 'Inactive']).default('Active')
+}).passthrough();
+
 // Table Schemas Mapping
 const tableSchemas = {
   employee: employeeSchema,
@@ -139,7 +156,8 @@ const tableSchemas = {
   service: serviceSchema,
   asset: assetSchema,
   ticket: ticketSchema,
-  support: ticketSchema
+  support: ticketSchema,
+  my_company: myCompanySchema
 };
 
 function validateTableData(tableName, data, isUpdate = false) {
@@ -168,5 +186,6 @@ module.exports = {
   expenseSchema,
   paymentSchema,
   serviceSchema,
-  assetSchema
+  assetSchema,
+  myCompanySchema
 };

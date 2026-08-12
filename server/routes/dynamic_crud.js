@@ -2319,8 +2319,7 @@ router.put('/:tableName/:id', async (req, res) => {
       const fullData = { ...oldRecord, ...data };
       await RequestModel.resolveApprovals(fullData, pool);
       const resolvedFields = [
-
-        'policy_lead', 'sr_owner', 'approval_flow', 'approval_level'
+        'policy_lead', 'sr_owner', 'approval_flow', 'approval_level', 'elements'
       ];
       resolvedFields.forEach(f => {
         if (fullData[f] !== undefined) {
