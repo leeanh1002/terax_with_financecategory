@@ -835,10 +835,7 @@ function canUserEditRecord(moduleKey, record) {
       isTier1Approved = tier1Status.startsWith('approved');
     }
     const srStatus = (record.sr_status || 'Draft').toLowerCase().trim();
-    const isLockedStatus = ['completed', 'closed', 'cancelled'].includes(srStatus);
-
-    // Hide edit button ONLY IF Tier 1 has approved, OR request is completed/closed/cancelled
-    if (isTier1Approved || isLockedStatus) {
+    if (srStatus !== 'draft') {
       return false;
     }
 
@@ -11993,6 +11990,10 @@ function initFormRealtimeValidation(moduleKey) {
       ['input', 'change'].forEach(evt => {
         el.addEventListener(evt, validate);
       });
+      const base64El = document.getElementById(`f-${key}-base64`);
+      if (base64El) {
+        base64El.addEventListener('change', validate);
+      }
     }
   });
 
@@ -12145,10 +12146,11 @@ function processNonImageFile(file, dataUrl, hiddenEl, previewEl, textEl, fieldKe
       if (textEl) textEl.innerHTML = renderGmailProgressHTML(file.name, fileSizeMB, pct);
     })
       .then(url => {
-        if (hiddenEl) hiddenEl.value = url;
+        if (hiddenEl) {
+          hiddenEl.value = url;
+          hiddenEl.dispatchEvent(new Event('change'));
+        }
         if (textEl) textEl.innerHTML = renderGmailProgressHTML(file.name, fileSizeMB, 100, true);
-        const formEl = document.getElementById(`f-${fieldKey}`);
-        if (formEl) formEl.dispatchEvent(new Event('change'));
       })
       .catch(err => {
         console.error('Binary chunked upload failed:', err);
@@ -12156,10 +12158,11 @@ function processNonImageFile(file, dataUrl, hiddenEl, previewEl, textEl, fieldKe
         if (textEl) textEl.innerHTML = renderGmailProgressHTML(file.name, fileSizeMB, 0, false, err.message);
       });
   } else {
-    if (hiddenEl) hiddenEl.value = dataUrl;
+    if (hiddenEl) {
+      hiddenEl.value = dataUrl;
+      hiddenEl.dispatchEvent(new Event('change'));
+    }
     if (textEl) textEl.innerHTML = renderGmailProgressHTML(file.name, fileSizeMB, 100, true);
-    const formEl = document.getElementById(`f-${fieldKey}`);
-    if (formEl) formEl.dispatchEvent(new Event('change'));
   }
 }
 
@@ -12210,15 +12213,15 @@ function handleFileChange(inputProxy, fieldKey) {
 
           const compressedBase64 = canvas.toDataURL('image/jpeg', 0.70);
 
-          if (hiddenEl) hiddenEl.value = compressedBase64;
+          if (hiddenEl) {
+            hiddenEl.value = compressedBase64;
+            hiddenEl.dispatchEvent(new Event('change'));
+          }
           if (previewEl) {
             previewEl.src = compressedBase64;
             previewEl.style.display = 'block';
           }
           if (textEl) textEl.textContent = `Attached: ${file.name} (${(file.size / 1024 / 1024).toFixed(2)} MB)`;
-
-          const formEl = document.getElementById(`f-${fieldKey}`);
-          if (formEl) formEl.dispatchEvent(new Event('change'));
         };
         img.onerror = function () {
           processNonImageFile(file, e.target.result, hiddenEl, previewEl, textEl, fieldKey);

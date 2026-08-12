@@ -13,6 +13,7 @@ const MODULES = {
       { key: 'my_company_id', label: 'ID', hidden: true },
       { key: 'company_shortname', label: 'Company Short Name' },
       { key: 'company_fullname', label: 'Company Full Name' },
+      { key: 'status', label: 'Status', labelKey: 'col.status', badge: true },
       { key: 'department', label: 'Departments', type: 'child_count', icon: 'lan' },
       { key: 'employee', label: 'Employees', type: 'child_count', icon: 'groups' },
       { key: 'policy', label: 'Process', type: 'child_count', icon: 'account_tree' },
@@ -32,6 +33,7 @@ const MODULES = {
       { key: 'state', label: 'State', type: 'datalist', hidden: true },
       { key: 'base_currency', label: 'Base Currency', type: 'select', optionsFrom: 'cms_currency', optionValue: 'code', optionLabel: 'label' },
       { key: 'currency_list', label: 'Currency List', type: 'multiselect', optionsFrom: 'cms_currency', optionValue: 'code', optionLabel: 'label' },
+      { key: 'status', label: 'STATUS', labelKey: 'col.status', type: 'segmented', options: ['Active', 'Inactive'], defaultValue: 'Active' },
       { key: 'logo', label: 'Logo', type: 'file', accept: 'image/*', full: true },
     ],
     detailSubtitle: (r) => {
@@ -49,6 +51,7 @@ const MODULES = {
       { key: 'company_fullname', label: 'Company Full Name' },
       { key: 'company_shortname', label: 'Company Short Name' },
       { key: 'tax_code', label: 'Tax Code' },
+      { key: 'status', label: 'Status', labelKey: 'col.status' },
       { section: 'branding & website' },
       { key: 'logo', label: 'Logo', type: 'file' },
       { key: 'website', label: 'Website' },
