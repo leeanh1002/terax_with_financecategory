@@ -10,7 +10,7 @@ const ALLOWED_TABLES = [
   'asset', 'department',
   'employee', 'contract',
   'customize', 'column_permissions',
-  'exception_rules', 'expense',
+  'exception_rules',
   'company', 'invoice',
   'mtr', 'my_product_and_service',
   'operation_program', 'my_company',
@@ -78,7 +78,7 @@ const ACTION_LOGIC = {
     }
   },
   'ACT-REQUEST-02': { label: 'Elements', color: 'var(--accent)', icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="19" height="19" fill="none" style="vertical-align: middle;"><path d="M12 20h9" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><text x="10" y="14" font-size="8" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-weight="bold" fill="currentColor" style="stroke:none;">E</text></svg>`, when: (r) => (r.sr_status && r.sr_status.toLowerCase() !== 'draft') && ((r.process_status && (r.process_status.toLowerCase() === 'processing' || r.process_status.toLowerCase() === 'completed'))) },
-  'ACT-REQUEST-03': { label: 'Rating', color: 'var(--accent)', icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle;"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>`, when: (r) => (r.process_status && r.process_status.toLowerCase() === 'completed') && (r.rating == null) && (r.sr_status && r.sr_status.toLowerCase() !== 'closed') },
+  'ACT-REQUEST-03': { label: 'Rating', color: 'var(--accent)', icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle;"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>`, when: (r) => (r.process_status && r.process_status.toLowerCase() === 'completed') && (r.rating == null) },
   'ACT-REQUEST-03-RE': { label: 'Rate again', color: 'var(--accent)', icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle;"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>`, when: (r) => (r.process_status && r.process_status.toLowerCase() === 'completed') && (r.rating != null) && (r.sr_status && r.sr_status.toLowerCase() === 'closed') },
   'ACT-REQUEST-04': { label: 'Re-update Process Status', color: 'var(--accent)', icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="19" height="19" fill="none" style="vertical-align: middle;"><path d="M12 20h9" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><text x="9" y="12" font-size="6" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-weight="bold" fill="currentColor" style="stroke:none;">PS</text></svg>`, when: (r) => (r.sr_status && r.sr_status.toLowerCase() === 'approved') && (r.process_status && r.process_status.toLowerCase() === 'completed') },
   'ACT-REQUEST-05': { label: 'Request Cancel', color: 'var(--accent-red)', icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle;"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>`, when: (r) => (r.sr_status && r.sr_status.toLowerCase() === 'approved') && (r.process_status && ['processing', 'not started yet'].includes(r.process_status.toLowerCase())) },
@@ -102,8 +102,7 @@ const ACTION_LOGIC = {
   'withdraw_request': {
     label: 'Withdraw', color: 'var(--accent-red)',
     icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle;"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>`,
-    // Excel: Status khác Draft → hiển thị khi Pending Approval (không thể withdraw khi đã Approved/Closed)
-    when: (r) => r.sr_status && ['pending approval', 'submitted'].includes(r.sr_status.toLowerCase())
+    when: (r) => (r.sr_status && ['pending approval', 'submitted'].includes(r.sr_status.toLowerCase())) || (r.process_status && r.process_status.toLowerCase() === 'canceled')
   },
   'approve_request': {
     label: 'Approve', color: 'var(--accent-green)',
@@ -829,6 +828,7 @@ router.post('/execute', async (req, res) => {
         `UPDATE request 
          SET rating = $2::jsonb, 
              sr_status = 'Closed', 
+             process_status = 'Completed',
              sr_close_date = CURRENT_TIMESTAMP, 
              log = COALESCE(log, '[]'::jsonb) || $3::jsonb 
          WHERE request_id = $1`,
@@ -900,9 +900,16 @@ router.post('/execute', async (req, res) => {
         logEntry = { timestamp: new Date().toISOString(), user: user.employee_id, action: 'withdrew request' };
       }
       await client.query(
-        `UPDATE request SET sr_status = 'Draft', process_status = 'Not started yet',
-         
-         approval_flow = $2, log = COALESCE(log, '[]'::jsonb) || $3::jsonb WHERE request_id = $1`,
+        `UPDATE request SET 
+           sr_status = 'Draft', 
+           process_status = 'Not started yet',
+           process_start_date = NULL,
+           process_end_date = NULL,
+           sr_close_date = NULL,
+           rating = NULL,
+           approval_flow = $2, 
+           log = COALESCE(log, '[]'::jsonb) || $3::jsonb 
+         WHERE request_id = $1`,
         [record_id, flow ? JSON.stringify(flow) : record.approval_flow, JSON.stringify([logEntry])]
       );
     } else if (action_id === 'approve_request' || action_id === 'reject_request') {
@@ -1079,7 +1086,7 @@ router.post('/execute', async (req, res) => {
       const tzTimeStr = new Date().toISOString();
       const logEntry = { timestamp: tzTimeStr, user: user.employee_id, action: 'cancelled request' };
       await client.query(
-        `UPDATE request SET sr_status = 'Cancelled', sr_close_date = CURRENT_TIMESTAMP, log = COALESCE(log, '[]'::jsonb) || $2::jsonb WHERE request_id = $1`,
+        `UPDATE request SET sr_status = 'Closed', process_status = 'Canceled', sr_close_date = CURRENT_TIMESTAMP, log = COALESCE(log, '[]'::jsonb) || $2::jsonb WHERE request_id = $1`,
         [record_id, JSON.stringify([logEntry])]
       );
     } else if (action_id === 'ACT-REQUEST-06') {
@@ -1087,10 +1094,10 @@ router.post('/execute', async (req, res) => {
       const tzTimeStr = new Date().toISOString();
       const logEntry = { timestamp: tzTimeStr, user: user.employee_id, action: 'closed request' };
       const closedData = req.body.data || {};
-      const ratingVal = closedData.rating != null ? closedData.rating : null;
+      const ratingVal = closedData.rating != null ? JSON.stringify(closedData.rating) : null;
       await client.query(
-        `UPDATE request SET sr_status = 'Closed', sr_close_date = CURRENT_TIMESTAMP,
-         rating = COALESCE($3, rating),
+        `UPDATE request SET sr_status = 'Closed', process_status = 'Completed', sr_close_date = CURRENT_TIMESTAMP,
+         rating = COALESCE($3::jsonb, rating),
          log = COALESCE(log, '[]'::jsonb) || $2::jsonb WHERE request_id = $1`,
         [record_id, JSON.stringify([logEntry]), ratingVal]
       );

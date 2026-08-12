@@ -142,6 +142,9 @@ pool.query(`
     IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'my_company' AND column_name = 'currency_list') THEN
       EXECUTE 'ALTER TABLE "my_company" ADD COLUMN currency_list TEXT';
     END IF;
+    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'my_company' AND column_name = 'status') THEN
+      EXECUTE 'ALTER TABLE "my_company" ADD COLUMN status VARCHAR(20)';
+    END IF;
 
     -- Add notification_logs JSONB to request and parent child tables
     IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'request' AND column_name = 'notification_logs') THEN
@@ -150,9 +153,7 @@ pool.query(`
     IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'mtr' AND column_name = 'notification_logs') THEN
       EXECUTE 'ALTER TABLE "mtr" ADD COLUMN notification_logs JSONB DEFAULT ''[]''::jsonb';
     END IF;
-    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'expense' AND column_name = 'notification_logs') THEN
-      EXECUTE 'ALTER TABLE "expense" ADD COLUMN notification_logs JSONB DEFAULT ''[]''::jsonb';
-    END IF;
+
     IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'payment' AND column_name = 'notification_logs') THEN
       EXECUTE 'ALTER TABLE "payment" ADD COLUMN notification_logs JSONB DEFAULT ''[]''::jsonb';
     END IF;
@@ -169,11 +170,7 @@ pool.query(`
       EXECUTE 'ALTER TABLE "invoice" ADD COLUMN notification_logs JSONB DEFAULT ''[]''::jsonb';
     END IF;
 
-    -- Add my_company to expense table and populate it
-    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'expense' AND column_name = 'my_company') THEN
-      EXECUTE 'ALTER TABLE "expense" ADD COLUMN my_company TEXT';
-      EXECUTE 'UPDATE "expense" ex SET my_company = mc.company_shortname FROM "request" r JOIN "employee" e ON r.requester = e.employee_id JOIN "my_company" mc ON e.company_id = mc.my_company_id WHERE ex.request = r.request_id';
-    END IF;
+
 
     
 
@@ -290,6 +287,12 @@ pool.query(`
 
       INSERT INTO system_setup (key, value, updated_at) VALUES ('migration_tier_dates_utc', 'done', CURRENT_TIMESTAMP);
     END IF;
+
+    -- Drop expense table, view, elements options
+    DROP TABLE IF EXISTS "expense" CASCADE;
+    DELETE FROM exception_rules WHERE name = 'expense';
+    DELETE FROM action_rules WHERE action_id IN ('add_expense', 'edit_expense', 'delete_expense') OR view_name = 'expense';
+    DELETE FROM column_permissions WHERE table_name = 'expense';
   END $$;
 
   -- Dynamic check for tier columns presence
@@ -667,7 +670,7 @@ pool.query(`
   VALUES
     ('change_sr_owner', 'my_team', '[POLICY LEAD]', 'Change SR Owner', 'Cho phép Policy Lead / Super Admin gán/thay đổi người sở hữu yêu cầu. Điều kiện hiển thị: Status khác Closed, Cancelled VÀ Người dùng là Policy Lead của yêu cầu / Super Admin.'),
     ('ACT-REQUEST-02', 'my_request,my_task,my_team,my_approval,request', '[POLICY LEAD],[sr_owner]', 'Elements', 'Cập nhật các thành phần liên kết của yêu cầu. Điều kiện hiển thị: Status khác ''Draft'' VÀ Process Status = ''Processing'' hoặc ''Completed''.'),
-    ('ACT-REQUEST-03', 'my_request', '[sr_creater],[requester]', 'Rating', 'Đánh giá yêu cầu đã hoàn thành. Điều kiện hiển thị: Process Status = ''Completed'' VÀ Rating chưa được thiết lập (NULL) VÀ Status khác Closed.'),
+    ('ACT-REQUEST-03', 'my_request', '[sr_creater],[requester]', 'Rating', 'Đánh giá yêu cầu đã hoàn thành. Điều kiện hiển thị: Process Status = ''Completed'' VÀ Rating chưa được thiết lập (NULL).'),
     ('ACT-REQUEST-03-RE', 'my_request', '[sr_creater],[requester]', 'Rate again', 'Thay đổi đánh giá của yêu cầu. Điều kiện hiển thị: Process Status = ''Completed'' VÀ Rating đã được thiết lập VÀ Status = Closed.'),
     ('ACT-SUPPORT-03', 'support', '[sr_creater],[requester]', 'Rating', 'Đánh giá ticket đã hoàn thành. Điều kiện hiển thị: Process Status = ''Completed'' VÀ Rating chưa được thiết lập (NULL) VÀ Status khác Closed.'),
     ('ACT-SUPPORT-03-RE', 'support', '[sr_creater],[requester]', 'Rate again', 'Thay đổi đánh giá của ticket. Điều kiện hiển thị: Process Status = ''Completed'' VÀ Rating đã được thiết lập VÀ Status = Closed.'),
@@ -686,8 +689,7 @@ pool.query(`
     ('payment_paid', 'payment', '[request.sr_owner],[request.policy_lead]', 'Paid', 'Đánh dấu đã thanh toán. Điều kiện hiển thị: Payment Status khác ''Paid''.'),
     ('payment_ready', 'payment', '[request.sr_owner],[request.policy_lead],[request.requester],[request.sr_creater]', 'Ready for Payment', 'Sẵn sàng thanh toán (Luôn hiển thị).'),
     ('payment_update_transaction', 'payment', '[request.sr_owner],[request.policy_lead],[request.requester],[request.sr_creater]', 'Update Transaction', 'Cập nhật thông tin giao dịch. Điều kiện hiển thị: Payment Status = ''Paid'' VÀ chưa có Transaction ID.'),
-    ('payment_change_mtr', 'payment', '[request.sr_owner],[request.policy_lead]', 'Change MTR', 'Thay đổi MTR transaction cho payment đã thanh toán. Điều kiện hiển thị: Payment Status = ''Paid'' VÀ đã có Transaction ID.'),
-    ('ACT-REQUEST-016', 'my_request,my_task,my_team,my_approval,request', '[sr_creater],[requester],[sr_owner],[policy_lead]', 'View Main Request', 'Chuyển hướng xem chi tiết yêu cầu gốc. Điều kiện hiển thị: Request ID có chứa ký tự ''-'' VÀ có ít nhất 1 liên kết payment hoặc invoice.')
+    ('payment_change_mtr', 'payment', '[request.sr_owner],[request.policy_lead]', 'Change MTR', 'Thay đổi MTR transaction cho payment đã thanh toán. Điều kiện hiển thị: Payment Status = ''Paid'' VÀ đã có Transaction ID.')
   ON CONFLICT (action_id) DO NOTHING;
 
   -- Ensure existing payment rules get updated descriptions
@@ -702,6 +704,14 @@ pool.query(`
   UPDATE action_rules 
   SET description = 'Thay đổi MTR transaction cho payment đã thanh toán. Điều kiện hiển thị: Payment Status = ''Paid'' VÀ đã có Transaction ID.' 
   WHERE action_id = 'payment_change_mtr';
+
+  UPDATE action_rules
+  SET description = 'Rút lại yêu cầu đã gửi. Điều kiện hiển thị: Status = ''Pending Approval'' hoặc ''Submitted'', HOẶC Process Status = ''Canceled''.'
+  WHERE action_id = 'withdraw_request';
+
+  UPDATE action_rules
+  SET description = 'Cho phép Policy Lead / Super Admin gán/thay đổi người sở hữu yêu cầu. Điều kiện hiển thị: Status khác Closed VÀ Người dùng là Policy Lead của yêu cầu / Super Admin.'
+  WHERE action_id = 'change_sr_owner';
 
   -- Migrate old generic add/edit/delete action_ids to add_viewname/edit_viewname/delete_viewname format
   -- Only rename rows where action_id is exactly 'add', 'edit', 'delete' (no underscore suffix yet)
@@ -721,7 +731,6 @@ pool.query(`
   -- Migrate child table action rules to have view_name = 'request'
   DELETE FROM action_rules 
   WHERE action_id IN (
-    'add_expense', 'edit_expense', 'delete_expense',
     'add_payment', 'edit_payment', 'delete_payment',
     'add_service', 'edit_service', 'delete_service',
     'add_asset', 'edit_asset', 'delete_asset',
@@ -731,19 +740,18 @@ pool.query(`
     AND EXISTS (
       SELECT 1 FROM action_rules ar 
       WHERE ar.action_id = action_rules.action_id 
-        AND ar.view_name IN ('expense', 'payment', 'service', 'asset', 'mtr', 'invoice')
+        AND ar.view_name IN ('payment', 'service', 'asset', 'mtr', 'invoice')
     );
 
   UPDATE action_rules
   SET view_name = 'request'
   WHERE action_id IN (
-    'add_expense', 'edit_expense', 'delete_expense',
     'add_payment', 'edit_payment', 'delete_payment',
     'add_service', 'edit_service', 'delete_service',
     'add_asset', 'edit_asset', 'delete_asset',
     'add_mtr', 'edit_mtr', 'delete_mtr',
     'add_invoice', 'edit_invoice', 'delete_invoice'
-  ) AND view_name IN ('expense', 'payment', 'service', 'asset', 'mtr', 'invoice');
+  ) AND view_name IN ('payment', 'service', 'asset', 'mtr', 'invoice');
 
   DELETE FROM action_rules WHERE action_id IN ('edit_support', 'delete_support', 'ACT-SUPPORT-03', 'ACT-SUPPORT-03-RE');
 
@@ -761,10 +769,6 @@ pool.query(`
     ('add_payment', 'request', NULL, 'Add Payment', 'Add new payment records'),
     ('edit_payment', 'request', NULL, 'Edit Payment', 'Edit payment records'),
     ('delete_payment', 'request', NULL, 'Delete Payment', 'Delete payment records'),
-
-    ('add_expense', 'request', NULL, 'Add Expense', 'Add new expense records'),
-    ('edit_expense', 'request', NULL, 'Edit Expense', 'Edit expense records'),
-    ('delete_expense', 'request', NULL, 'Delete Expense', 'Delete expense records'),
 
     -- add/edit/delete for request table with correct views & roles per Excel spec
     -- Add: only my_request; Edit & Delete: view split handled by frontend canUserEditRecord
@@ -866,7 +870,12 @@ pool.query(`
     ('delete_my_team', 'my_team', NULL, 'Delete Request (My Team)', 'Delete request in My Team view'),
 
     -- Comment
-    ('delete_comment', 'comment', NULL, 'Delete Comment', 'Delete a comment record')
+    ('delete_comment', 'comment', NULL, 'Delete Comment', 'Delete a comment record'),
+
+    -- Allocation Actions
+    ('allocate_contract', 'contract', '[Super Admin]', 'Allocation', 'Allow program allocation for contracts'),
+    ('allocate_invoice', 'invoice', '[Super Admin]', 'Allocation', 'Allow program allocation for invoices'),
+    ('split_payment', 'payment', '[Super Admin]', 'Allocation', 'Allow program allocation for payments')
   ON CONFLICT (action_id) DO NOTHING;
 
   -- Force-upsert critical virtual view CRUD rules (handles cases where prior migrations ran DO NOTHING)
@@ -1235,7 +1244,7 @@ pool.query(`
               val_to_match := NEW.request_id;
               IF val_to_match IS NOT NULL THEN
                   FOR child_table_name IN 
-                      SELECT unnest(ARRAY['expense', 'payment', 'invoice', 'mtr', 'service', 'asset', 'comment', 'contract'])
+                      SELECT unnest(ARRAY['payment', 'invoice', 'mtr', 'service', 'asset', 'comment', 'contract'])
                   LOOP
                       SELECT EXISTS (
                           SELECT 1 FROM information_schema.columns 
@@ -1296,7 +1305,7 @@ pool.query(`
               val_to_match := NEW.request_id;
               IF val_to_match IS NOT NULL THEN
                   FOR child_table_name IN 
-                      SELECT unnest(ARRAY['expense', 'payment', 'invoice', 'mtr', 'service', 'asset', 'comment', 'contract'])
+                      SELECT unnest(ARRAY['payment', 'invoice', 'mtr', 'service', 'asset', 'comment', 'contract'])
                   LOOP
                       SELECT EXISTS (
                           SELECT 1 FROM information_schema.columns 
@@ -1454,12 +1463,12 @@ pool.query(`
   -- Create triggers on payment and invoice to sync request BEFORE INSERT OR UPDATE
   DROP TRIGGER IF EXISTS trg_sync_payment_request ON public.payment;
   CREATE TRIGGER trg_sync_payment_request
-  BEFORE INSERT OR UPDATE OF contract_id ON public.payment
+  BEFORE INSERT OR UPDATE ON public.payment
   FOR EACH ROW EXECUTE FUNCTION public.sync_request_and_source_from_contract();
 
   DROP TRIGGER IF EXISTS trg_sync_invoice_request ON public.invoice;
   CREATE TRIGGER trg_sync_invoice_request
-  BEFORE INSERT OR UPDATE OF contract_id ON public.invoice
+  BEFORE INSERT OR UPDATE ON public.invoice
   FOR EACH ROW EXECUTE FUNCTION public.sync_request_and_source_from_contract();
 
   -- Create or replace function to propagate request changes from contract
@@ -1491,6 +1500,11 @@ pool.query(`
     } catch (e) {
       console.error('Failed to run default permissions seed:', e);
     }
+    try {
+      await cleanLegacyEmails();
+    } catch (e) {
+      console.error('Failed to run cleanLegacyEmails migration:', e);
+    }
   })
   .catch(err => {
     console.error('Migration error properties:');
@@ -1501,6 +1515,96 @@ pool.query(`
     if (DEBUG_SQL) console.error('query:', err.query);
     console.error('stack:', err.stack);
   });
+}
+
+async function cleanLegacyEmails() {
+  const client = await pool.connect();
+  try {
+    console.log('[Migration] Starting cleanLegacyEmails to replace email -> employee_id...');
+    await client.query('BEGIN');
+
+    // 1. Update policy_and_program columns
+    const fields = ['tier1_approval', 'tier2_approval', 'tier3_approval', 'policy_lead', 'sr_owner'];
+    for (const f of fields) {
+      const res = await client.query(`
+        UPDATE policy_and_program p
+        SET "${f}" = e.employee_id
+        FROM employee e
+        WHERE p."${f}" LIKE '%@%'
+          AND (
+            LOWER(p."${f}") = LOWER(e.email)
+            OR LOWER(split_part(p."${f}", '@', 1)) = LOWER(e.username)
+            OR LOWER(split_part(p."${f}", '@', 1)) = LOWER(split_part(e.email, '@', 1))
+          )
+      `);
+      if (res.rowCount > 0) {
+        console.log(`[Migration] Updated policy_and_program.${f}: ${res.rowCount} rows`);
+      }
+    }
+
+    // 2. Update comment.tag column
+    const commentRes = await client.query(`
+      UPDATE comment c
+      SET tag = e.employee_id
+      FROM employee e
+      WHERE c.tag LIKE '%@%'
+        AND (
+          LOWER(c.tag) = LOWER(e.email)
+          OR LOWER(split_part(c.tag, '@', 1)) = LOWER(e.username)
+          OR LOWER(split_part(c.tag, '@', 1)) = LOWER(split_part(e.email, '@', 1))
+        )
+    `);
+    if (commentRes.rowCount > 0) {
+      console.log(`[Migration] Updated comment.tag: ${commentRes.rowCount} rows`);
+    }
+
+    // 3. Update request.sr_owner (text[] array)
+    const reqsRes = await client.query(`
+      SELECT request_id, sr_owner 
+      FROM request 
+      WHERE array_to_string(sr_owner, ',') LIKE '%@%'
+    `);
+    
+    if (reqsRes.rows.length > 0) {
+      console.log(`[Migration] Found ${reqsRes.rows.length} requests with emails in sr_owner.`);
+      const empRes = await client.query('SELECT employee_id, email, username FROM employee');
+      const employees = empRes.rows;
+      
+      const resolveEmail = (email) => {
+        const clean = email.trim().toLowerCase();
+        const prefix = clean.split('@')[0];
+        const match = employees.find(e => 
+          (e.email && e.email.trim().toLowerCase() === clean) ||
+          (e.username && e.username.trim().toLowerCase() === prefix) ||
+          (e.email && e.email.trim().toLowerCase().split('@')[0] === prefix)
+        );
+        return match ? match.employee_id : email;
+      };
+
+      for (const row of reqsRes.rows) {
+        const newOwner = row.sr_owner.map(o => {
+          if (o && o.includes('@')) {
+            return resolveEmail(o);
+          }
+          return o;
+        });
+        
+        await client.query(
+          'UPDATE request SET sr_owner = $1 WHERE request_id = $2',
+          [newOwner, row.request_id]
+        );
+      }
+      console.log(`[Migration] Updated request.sr_owner for ${reqsRes.rows.length} rows`);
+    }
+
+    await client.query('COMMIT');
+    console.log('[Migration] Finished cleanLegacyEmails successfully.');
+  } catch (err) {
+    await client.query('ROLLBACK');
+    console.error('[Migration] Error in cleanLegacyEmails:', err);
+  } finally {
+    client.release();
+  }
 }
 
 async function migrateCompanyData() {
@@ -1576,7 +1680,7 @@ async function seedDefaultPermissions() {
   const ALL_VIEWS = [
     'my_company', 'department', 'employee', 'employee_active',
     'company', 'contact', 'policy', 'opportunity_list',
-    'permissions', 'request', 'comment', 'expense', 'payment',
+    'permissions', 'request', 'comment', 'payment',
     'invoice', 'mtr', 'operation_program', 'account', 'service',
     'asset', 'exception_rules', 'action_rules', 'my_location',
     'request_activity_log', 'logs', 'finance', 'finance_logs',

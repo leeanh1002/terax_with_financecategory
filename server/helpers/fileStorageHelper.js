@@ -110,7 +110,7 @@ async function checkRecordAccess(tableName, recordId, req) {
   }
 
   // === ROW-LEVEL SECURITY for request and child records ===
-  const tablesWithRequestCol = ['mtr', 'expense', 'payment', 'comment', 'service', 'contract', 'asset', 'invoice'];
+  const tablesWithRequestCol = ['mtr', 'payment', 'comment', 'service', 'contract', 'asset', 'invoice'];
   if (tableName === 'request' || tablesWithRequestCol.includes(tableName)) {
     if (!isAdmin && user.employee_id) {
       const userEmpId = user.employee_id;

@@ -10,9 +10,9 @@ This document outlines the core architecture, established patterns, and strict g
 
 ## 2. Database & Data Integrity
 
-- **Database Triggers**: Audit fields (`created_by`, `created_date`, `updated_by`, `updated_date`, `logs`) are handled entirely by PostgreSQL database triggers (`trg_set_audit_fields`). 
-  - **DO NOT** manually generate `nowUtc7Iso()` or `created_date` in Node.js. 
-  - Simply let the database insert or update these fields. Pass `created_by` or `updated_by` with the user's email if available.
+- **Database Triggers & Audit Logging**: Individual audit columns (`created_by`, `created_date`, `updated_by`, `updated_date`) are dropped from tables. Instead, all inserts, updates, and deletes are automatically captured and stored in the `audit_logs` table via PostgreSQL triggers (`trg_set_audit_fields` and logging functions). 
+  - **DO NOT** try to manually query or update individual audit columns. 
+  - Simply execute database queries normally. The database triggers will auto-resolve the active user via `current_setting('app.current_user')` or fallback logs.
 - **Dynamic CRUD**: `/api/table/:tableName` is handled by `dynamic_crud.js`. Any future modifications here must be cautious to prevent SQL injection or schema leaks. Validate data types and ensure only expected columns are inserted/updated.
 
 ## 3. Frontend Architecture

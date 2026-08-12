@@ -332,7 +332,7 @@ const ALLOWED_TABLES = [
   'asset', 'department',
   'employee', 'contract',
   'customize', 'column_permissions',
-  'exception_rules', 'expense',
+  'exception_rules',
   'company', 'invoice',
   'mtr', 'my_product_and_service',
   'operation_program', 'my_company',
@@ -712,28 +712,7 @@ router.get('/:tableName', async (req, res) => {
       delete filters.employee_related;
     }
 
-    // Special interceptor for employee_related on expense
-    if (tableName === 'expense' && filters.employee_related) {
-      whereClauses.push(`(
-        "expense"."employee" = $${valIdx} OR
-        "expense"."request" IN (
-          SELECT "request"."request_id"
-          FROM "request"
-          WHERE
-            "request"."requester" = $${valIdx} OR
-            "request"."sr_creater" = $${valIdx} OR
-            "request"."policy_lead" = $${valIdx} OR
-            $${valIdx} = ANY(COALESCE("request"."sr_owner", ARRAY[]::text[])) OR
-            EXISTS (
-              SELECT 1 FROM jsonb_array_elements(COALESCE("request"."approval_flow"->'steps', '[]'::jsonb)) AS step 
-              WHERE LOWER(step->>'approver') = LOWER($${valIdx})
-            )
-        )
-      )`);
-      values.push(filters.employee_related);
-      valIdx++;
-      delete filters.employee_related;
-    }
+
 
     // Special interceptor for employee_related on payment
     if (tableName === 'payment' && filters.employee_related) {
@@ -795,7 +774,7 @@ router.get('/:tableName', async (req, res) => {
       }
 
       // Handle lookup field filtering from frontend (my_company -> company_id)
-      if (key === 'my_company' && ['payment', 'expense', 'employee', 'service', 'asset', 'mtr', 'account'].includes(tableName)) {
+      if (key === 'my_company' && ['payment', 'employee', 'service', 'asset', 'mtr', 'account'].includes(tableName)) {
         const companyNames = typeof value === 'string' ? value.split(',') : [value];
         const inPlaceholders = companyNames.map((_, i) => `$${valIdx + i}`).join(', ');
 
@@ -804,7 +783,7 @@ router.get('/:tableName', async (req, res) => {
         } else if (tableName === 'account') {
           whereClauses.push(`"${tableName}"."company_entity" IN (SELECT "my_company_id" FROM "my_company" WHERE "company_shortname" IN (${inPlaceholders}) OR "company_fullname" IN (${inPlaceholders}))`);
         } else {
-          // payment, expense, service, asset, mtr expose 'company_id' natively via the CTE as shortname
+          // payment, service, asset, mtr expose 'company_id' natively via the CTE as shortname
           whereClauses.push(`"${tableName}"."company_id" IN (${inPlaceholders})`);
         }
         values.push(...companyNames);
@@ -812,17 +791,13 @@ router.get('/:tableName', async (req, res) => {
         continue;
       }
 
-      // Handle fy (Fiscal Year) filter for expense and payment
-      if (key === 'fy' && ['expense', 'payment'].includes(tableName)) {
+      // Handle fy (Fiscal Year) filter for payment
+      if (key === 'fy' && tableName === 'payment') {
         const fys = typeof value === 'string' ? value.split(',') : [value];
         const fyConditions = fys.map(fy => {
           const year = parseInt(fy, 10);
           if (!isNaN(year)) {
-            if (tableName === 'payment') {
-              return `EXTRACT(YEAR FROM "${tableName}"."due_date") = ${year}`;
-            } else if (tableName === 'expense') {
-              return `("${tableName}"."fy"::text = '${year}')`;
-            }
+            return `EXTRACT(YEAR FROM "${tableName}"."due_date") = ${year}`;
           }
           return false;
         }).filter(Boolean);
@@ -910,7 +885,7 @@ router.get('/:tableName', async (req, res) => {
     }
 
     // === ROW-LEVEL SECURITY: Restrict request and child tables visibility by user identity ===
-    const tablesWithRequestCol = ['mtr', 'expense', 'payment', 'comment', 'service', 'contract', 'asset', 'invoice'];
+    const tablesWithRequestCol = ['mtr', 'payment', 'comment', 'service', 'contract', 'asset', 'invoice'];
     if (tableName === 'request' || tablesWithRequestCol.includes(tableName) || tableName === 'account') {
       const userForFilter = getUserFromReq(req);
       const isGlobalAdmin = userForFilter.role && (
@@ -1024,9 +999,9 @@ router.get('/:tableName', async (req, res) => {
     } else if (tableName === 'service') {
       baseTableOrCTE = `(
         SELECT s.*, COALESCE(s.my_company, mc.company_shortname) as company_id, e.full_name as requester,
-          (SELECT COALESCE(SUM(ex.value_before_vat + COALESCE(ex.vat_value, 0)), 0) FROM "expense" ex WHERE ex.request = s.request) as value,
-          (SELECT ex.currency FROM "expense" ex WHERE ex.request = s.request LIMIT 1) as currency,
-          (SELECT COALESCE(SUM((ex.value_before_vat + COALESCE(ex.vat_value, 0)) * COALESCE(ex.exchange_rate, 1)), 0) FROM "expense" ex WHERE ex.request = s.request) as value_in_base_currency
+          0::numeric as value,
+          null::text as currency,
+          0::numeric as value_in_base_currency
         FROM "service" s
         LEFT JOIN "request" r ON s.request = r.request_id
         LEFT JOIN "employee" e ON r.requester = e.employee_id
@@ -1051,18 +1026,7 @@ router.get('/:tableName', async (req, res) => {
         LEFT JOIN "employee" e ON r.requester = e.employee_id
         LEFT JOIN "my_company" mc ON e.company_id = mc.my_company_id
       ) as "${tableName}"`;
-    } else if (tableName === 'expense') {
-      baseTableOrCTE = `(
-        SELECT ex.*, COALESCE(ex.my_company, mc.company_shortname) as company_id, COALESCE(ex.my_company, mc.company_shortname) as my_company, e.full_name as requester,
-          ROUND(COALESCE(ex.value_before_vat, 0) * COALESCE(ex.exchange_rate, 1)) as value_in_vnd,
-          ROUND(COALESCE(ex.vat_value, 0) * COALESCE(ex.exchange_rate, 1)) as vat_value_in_vnd,
-          (COALESCE(ex.value_before_vat, 0) + COALESCE(ex.vat_value, 0)) as total_value,
-          ROUND((COALESCE(ex.value_before_vat, 0) + COALESCE(ex.vat_value, 0)) * COALESCE(ex.exchange_rate, 1)) as total_value_in_vnd
-        FROM "expense" ex
-        LEFT JOIN "request" r ON ex.request = r.request_id
-        LEFT JOIN "employee" e ON r.requester = e.employee_id
-        LEFT JOIN "my_company" mc ON e.company_id = mc.my_company_id
-      ) as "${tableName}"`;
+
     } else if (tableName === 'request') {
       baseTableOrCTE = `(
         SELECT r.*, mc.company_shortname as company_id, p.policy_name, p.approval_level as policy_approval_level, p.elements as policy_elements,
@@ -1141,8 +1105,7 @@ router.get('/:tableName', async (req, res) => {
 
     if (tableName === 'payment') {
       orderBy = 'due_date DESC NULLS LAST, payment_id DESC';
-    } else if (tableName === 'expense') {
-      orderBy = 'expense_id DESC NULLS LAST';
+
     } else if (tableName === 'invoice') {
       orderBy = 'invoice_date DESC NULLS LAST';
     } else if (tableName === 'service') {
@@ -1165,7 +1128,7 @@ router.get('/:tableName', async (req, res) => {
         service: ['company_id', 'requester', 'value', 'currency', 'value_in_base_currency'],
         mtr: ['company_id', 'currency', 'account_number', 'account_status', 'value_in_base_currency', 'payment_id'],
         payment: ['company_id', 'company', 'requester', 'value_in_vnd'],
-        expense: ['company_id', 'my_company', 'requester', 'value_in_vnd', 'vat_value_in_vnd', 'total_value', 'total_value_in_vnd'],
+
         request: ['company_id', 'policy_name', 'policy_approval_level', 'policy_elements', 'requester_name', 'sr_creater_name', 'policy_lead_name', 'sr_owner_name'],
         my_company: ['department', 'employee', 'account', 'policy', 'my_location', 'operation_program'],
         employee: ['company_shortname', 'department_name'],
@@ -1196,8 +1159,7 @@ router.get('/:tableName', async (req, res) => {
         statusCol = 'status';
       } else if (tableName === 'payment') {
         statusCol = 'payment_status';
-      } else if (tableName === 'expense') {
-        statusCol = 'expense_type';
+
       } else if (tableName === 'invoice') {
         statusCol = 'invoice_status';
       } else if (tableName === 'request') {
@@ -1285,28 +1247,7 @@ router.get('/:tableName', async (req, res) => {
         faceted_summary.payment_method = payment_method;
         faceted_summary.fy = fy;
         faceted_summary.overdue = overdue;
-      } else if (tableName === 'expense') {
-        const getExpenseFyCounts = async () => {
-          try {
-            const qFy = `
-                    SELECT "fy"::text as name, COUNT(*)::int as count 
-                    FROM ${baseTableOrCTE} 
-                    ${whereStr} 
-                    GROUP BY name
-               `;
-            const res = await pool.query(qFy, values);
-            return res.rows.reduce((acc, row) => { if (row.name) acc[row.name] = row.count; return acc; }, {});
-          } catch (e) { console.log('Expense FY Facet Error:', e.message); return {}; }
-        };
 
-        const [company_id, fy, expense_type] = await Promise.all([
-          getFacetedCounts('company_id'),
-          getExpenseFyCounts(),
-          getFacetedCounts('expense_type')
-        ]);
-        faceted_summary.company_id = company_id;
-        faceted_summary.fy = fy;
-        faceted_summary.expense_type = expense_type;
       } else if (tableName === 'invoice') {
         const [invoice_status, invoice_type, currency] = await Promise.all([
           getFacetedCounts('invoice_status'),
@@ -1490,7 +1431,7 @@ router.get('/:tableName/:id', async (req, res) => {
     }
 
     // === ROW-LEVEL SECURITY for request and child records ===
-    const tablesWithRequestCol = ['mtr', 'expense', 'payment', 'comment', 'service', 'contract', 'asset', 'invoice'];
+    const tablesWithRequestCol = ['mtr', 'payment', 'comment', 'service', 'contract', 'asset', 'invoice'];
     if (tableName === 'request' || tablesWithRequestCol.includes(tableName) || tableName === 'account') {
       const userForCheck = getUserFromReq(req);
       const roleName = String(userForCheck.role || '').toUpperCase();
@@ -1850,7 +1791,7 @@ router.post('/:tableName', async (req, res) => {
           }
         }
       }
-      const requestChildren = ['expense', 'payment', 'invoice', 'mtr', 'service', 'asset'];
+  const requestChildren = ['payment', 'invoice', 'mtr', 'service', 'asset'];
       if (requestChildren.includes(tableName)) {
         const userRole = req.user && req.user.role ? req.user.role : '';
         const reqId = data.request;
@@ -2037,7 +1978,7 @@ router.put('/:tableName/:id', async (req, res) => {
   // Fetch old record for logging and permission check
   let oldRecord = null;
   let oldLog = '';
-  const requestChildren = ['expense', 'payment', 'invoice', 'mtr', 'service', 'asset'];
+  const requestChildren = ['payment', 'invoice', 'mtr', 'service', 'asset'];
   if (colLog || colUpdatedBy || requestChildren.includes(tableName) || tableName === 'request') {
     try {
       let query = `SELECT * FROM "${tableName}" WHERE (${pk} = $1`;
@@ -2104,13 +2045,20 @@ router.put('/:tableName/:id', async (req, res) => {
     }
   }
 
-  // Validate finance splits for payment
+  // Validate finance splits / program allocation permissions for payment, contract, and invoice
+  if (['payment', 'contract', 'invoice'].includes(tableName) && oldRecord) {
+    if (data.finance_splits !== undefined || data.operation_program_id !== undefined) {
+      const actionId = tableName === 'payment' ? 'split_payment' : `allocate_${tableName}`;
+      const isAllowed = await checkPermission('action_rules', actionId, user, viewName);
+      if (!isAllowed) {
+        return res.status(403).json({ error: `Access denied: You do not have permission to allocate operation programs or splits for this ${tableName}.` });
+      }
+    }
+  }
+
+  // Validate finance splits structure for payment
   if (tableName === 'payment' && oldRecord) {
     if (data.finance_splits !== undefined) {
-      const isAllowedSplit = await checkPermission('action_rules', 'split_payment', user, viewName);
-      if (!isAllowedSplit) {
-        return res.status(403).json({ error: 'Access denied: You do not have permission to split payments.' });
-      }
       const splitsVal = data.finance_splits;
       let splits = [];
       if (typeof splitsVal === 'string') {
@@ -2312,8 +2260,7 @@ router.put('/:tableName/:id', async (req, res) => {
       const fullData = { ...oldRecord, ...data };
       await RequestModel.resolveApprovals(fullData, pool);
       const resolvedFields = [
-
-        'policy_lead', 'sr_owner', 'approval_flow', 'approval_level'
+        'policy_lead', 'sr_owner', 'approval_flow', 'approval_level', 'elements'
       ];
       resolvedFields.forEach(f => {
         if (fullData[f] !== undefined) {
@@ -2603,7 +2550,7 @@ router.put('/:tableName/:id', async (req, res) => {
 async function executeCascadeHardDelete(client, tableName, id) {
   if (tableName === 'request') {
     await client.query(`DELETE FROM comment WHERE request = $1`, [id]);
-    await client.query(`DELETE FROM expense WHERE request = $1`, [id]);
+
     await client.query(`DELETE FROM payment WHERE request = $1`, [id]);
     await client.query(`DELETE FROM invoice WHERE request = $1`, [id]);
     await client.query(`DELETE FROM mtr WHERE request = $1`, [id]);
@@ -2796,7 +2743,7 @@ router.delete('/:tableName/:id', async (req, res) => {
         }
       }
     }
-    const requestChildren = ['expense', 'payment', 'invoice', 'mtr', 'service', 'asset'];
+    const requestChildren = ['payment', 'invoice', 'mtr', 'service', 'asset'];
     if (requestChildren.includes(tableName)) {
       let selectQuery = `SELECT request FROM "${tableName}" WHERE (${pk} = $1`;
       if (hasIdCol && pk !== 'id') {
@@ -2989,7 +2936,7 @@ async function validateRequestTypeRestrictions(requesterEmail, requestType, clie
 }
 
 async function validateRequestChildPermissions(tableName, requestId, userEmployeeId, userRole, client = pool) {
-  const requestChildren = ['expense', 'payment', 'invoice', 'mtr', 'service', 'asset'];
+  const requestChildren = ['payment', 'invoice', 'mtr', 'service', 'asset'];
   if (!requestChildren.includes(tableName)) return;
 
   if (userRole && userRole.toUpperCase() === 'SUPER ADMIN') return;
@@ -2999,7 +2946,7 @@ async function validateRequestChildPermissions(tableName, requestId, userEmploye
   }
 
   const res = await client.query(
-    `SELECT process_status, sr_owner, policy_lead FROM request WHERE request_id = $1`,
+    `SELECT sr_status, process_status, sr_creater, requester, sr_owner, policy_lead FROM request WHERE request_id = $1`,
     [requestId]
   );
   if (res.rows.length === 0) {
@@ -3007,20 +2954,22 @@ async function validateRequestChildPermissions(tableName, requestId, userEmploye
   }
 
   const req = res.rows[0];
-  const status = (req.process_status || '').toLowerCase();
-  if (status !== 'processing' && status !== 'completed') {
-    throw new Error('Bảng con chỉ cho phép thêm/sửa/xóa khi trạng thái Request là Processing hoặc Completed.');
-  }
-
+  const srStatus = (req.sr_status || '').toLowerCase();
+  const processStatus = (req.process_status || '').toLowerCase();
   const email = (userEmployeeId || '').toLowerCase();
-  // sr_owner is TEXT[] — check if email is in the array
+
   const srOwnerArr = Array.isArray(req.sr_owner)
     ? req.sr_owner.map(s => s.toLowerCase())
     : (req.sr_owner ? [req.sr_owner.toLowerCase()] : []);
   const policyLead = (req.policy_lead || '').toLowerCase();
+  const creator = (req.sr_creater || '').toLowerCase();
+  const requester = (req.requester || '').toLowerCase();
 
-  if (!srOwnerArr.includes(email) && email !== policyLead) {
-    throw new Error('Chỉ có SR Owner hoặc Policy Lead của Request này mới được phép thao tác thêm/sửa/xóa bảng con.');
+  const isDraftOwner = (srStatus === 'draft' || srStatus === 'rejected') && (email === creator || email === requester);
+  const isProcessHandler = (processStatus === 'processing' || processStatus === 'completed') && (srOwnerArr.includes(email) || email === policyLead);
+
+  if (!isDraftOwner && !isProcessHandler) {
+    throw new Error('Bảng con chỉ cho phép thao tác khi trạng thái Request là Draft/Rejected (bởi Người tạo) hoặc Processing/Completed (bởi Người xử lý/Policy Lead).');
   }
 }
 

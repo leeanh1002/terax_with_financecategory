@@ -20,7 +20,7 @@ router.get('/request-activity-log', async (req, res) => {
   const monthFilter = req.query.month;
   const yearFilter = req.query.year;
 
-  const ALLOWED_TABLES = ['employee', 'payment', 'expense', 'request', 'service', 'asset', 'mtr', 'account'];
+  const ALLOWED_TABLES = ['employee', 'payment', 'request', 'service', 'asset', 'mtr', 'account'];
   const allowedLogsTables = ALLOWED_TABLES.map(t => `'${t}'`).join(',');
 
   try {
@@ -81,7 +81,7 @@ router.get('/request-activity-log', async (req, res) => {
       FROM audit_logs a
       LEFT JOIN request r ON a.table_name = 'request' AND a.record_id = r.request_id
       LEFT JOIN payment p ON a.table_name = 'payment' AND a.record_id = p.payment_id
-      LEFT JOIN expense ex ON a.table_name = 'expense' AND a.record_id = ex.expense_id
+
       ${whereClause}
     `;
     const countRes = await pool.query(totalQuery, values);
@@ -96,7 +96,7 @@ router.get('/request-activity-log', async (req, res) => {
         COALESCE(
           r.description,
           p.counter_party,
-          ex.description,
+
           a.table_name || ' #' || a.record_id
         ) AS description,
         a.changed_by AS username,
@@ -107,7 +107,7 @@ router.get('/request-activity-log', async (req, res) => {
       FROM audit_logs a
       LEFT JOIN request r ON a.table_name = 'request' AND a.record_id = r.request_id
       LEFT JOIN payment p ON a.table_name = 'payment' AND a.record_id = p.payment_id
-      LEFT JOIN expense ex ON a.table_name = 'expense' AND a.record_id = ex.expense_id
+
       ${whereClause}
       ORDER BY a.created_at DESC, a.id DESC
       LIMIT $${paramIdx} OFFSET $${paramIdx + 1}
@@ -171,7 +171,7 @@ router.get('/request-activity-log/:id', async (req, res) => {
         COALESCE(
           r.description,
           p.counter_party,
-          ex.description,
+
           a.table_name || ' #' || a.record_id
         ) AS description,
         a.changed_by AS username,
@@ -182,7 +182,7 @@ router.get('/request-activity-log/:id', async (req, res) => {
       FROM audit_logs a
       LEFT JOIN request r ON a.table_name = 'request' AND a.record_id = r.request_id
       LEFT JOIN payment p ON a.table_name = 'payment' AND a.record_id = p.payment_id
-      LEFT JOIN expense ex ON a.table_name = 'expense' AND a.record_id = ex.expense_id
+
       WHERE a.id = $1`,
       [id]
     );
