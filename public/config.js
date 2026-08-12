@@ -13,6 +13,7 @@ const MODULES = {
       { key: 'my_company_id', label: 'ID', hidden: true },
       { key: 'company_shortname', label: 'Company Short Name' },
       { key: 'company_fullname', label: 'Company Full Name' },
+      { key: 'status', label: 'Status', labelKey: 'col.status', badge: true },
       { key: 'department', label: 'Departments', type: 'child_count', icon: 'lan' },
       { key: 'employee', label: 'Employees', type: 'child_count', icon: 'groups' },
       { key: 'policy', label: 'Process', type: 'child_count', icon: 'account_tree' },
@@ -32,6 +33,7 @@ const MODULES = {
       { key: 'state', label: 'State', type: 'datalist', hidden: true },
       { key: 'base_currency', label: 'Base Currency', type: 'select', optionsFrom: 'cms_currency', optionValue: 'code', optionLabel: 'label' },
       { key: 'currency_list', label: 'Currency List', type: 'multiselect', optionsFrom: 'cms_currency', optionValue: 'code', optionLabel: 'label' },
+      { key: 'status', label: 'STATUS', labelKey: 'col.status', type: 'segmented', options: ['Active', 'Inactive'], defaultValue: 'Active' },
       { key: 'logo', label: 'Logo', type: 'file', accept: 'image/*', full: true },
     ],
     detailSubtitle: (r) => {
@@ -49,6 +51,7 @@ const MODULES = {
       { key: 'company_fullname', label: 'Company Full Name' },
       { key: 'company_shortname', label: 'Company Short Name' },
       { key: 'tax_code', label: 'Tax Code' },
+      { key: 'status', label: 'Status', labelKey: 'col.status' },
       { section: 'branding & website' },
       { key: 'logo', label: 'Logo', type: 'file' },
       { key: 'website', label: 'Website' },
@@ -189,7 +192,7 @@ const MODULES = {
     ],
     displayName: (r) => r.full_name || r.email || 'Employee',
     labelTemplate: '{{full_name}}',
-    children: ['request', 'asset', 'service', 'expense', 'payment']
+    children: ['request', 'asset', 'service', 'payment']
   },
 
   employee_active: {
@@ -233,7 +236,7 @@ const MODULES = {
     ],
     displayName: (r) => r.full_name || r.email || 'Employee',
     labelTemplate: '{{full_name}}',
-    children: ['request', 'asset', 'service', 'expense', 'payment']
+    children: ['request', 'asset', 'service', 'payment']
   },
 
   company: {
@@ -391,7 +394,7 @@ const MODULES = {
       { key: 'department_id', label: 'Restrict to Department', type: 'select', optionsFrom: 'department', optionValue: 'department_id', optionLabel: 'department_name', required: true },
       { key: 'procedure_link', label: 'Procedure Link', type: 'text', full: true },
       { key: 'procedure_file', label: 'Procedure File', type: 'text', full: true },
-      { key: 'elements', label: 'Elements', type: 'multiselect', options: ['CONTRACT', 'EXPENSE', 'PAYMENT', 'SERVICE', 'ASSET'], full: true, required: true },
+      { key: 'elements', label: 'Elements', type: 'multiselect', options: ['CONTRACT', 'PAYMENT', 'SERVICE', 'ASSET'], full: true, required: true },
       
       // Hidden logic fields
       { key: 'tier1_name', label: 'T1 Name', hidden: true },
@@ -471,7 +474,7 @@ const MODULES = {
     endpoint: '/table/request',
     pk: 'request_id',
     icon: '🛠️',
-    children: ['comment', 'expense', 'payment', 'invoice', 'mtr', 'service', 'asset', 'contract', 'logs'],
+    children: ['comment', 'payment', 'invoice', 'mtr', 'service', 'asset', 'contract', 'logs'],
     columns: [
       { key: 'request_id', label: 'ID', hidden: true },
       { key: 'description', label: 'Description' },
@@ -504,7 +507,7 @@ const MODULES = {
       { key: 'process_type_description', label: 'PROCESS TYPE DESCRIPTION', type: 'textarea', createReadonly: true, editReadonly: true, full: true },
       { key: 'description', label: 'DESCRIPTION', type: 'textarea', full: true, required: true },
       { section: 'request detail' },
-      { key: 'elements', label: 'ELEMENTS', type: 'multiselect', options: ['Expense', 'Payment', 'Invoice', 'MTR', 'Service', 'Asset', 'Contract'], createHidden: true, editReadonly: true, full: true },
+      { key: 'elements', label: 'ELEMENTS', type: 'multiselect', options: ['Payment', 'Invoice', 'MTR', 'Service', 'Asset', 'Contract'], createHidden: true, editReadonly: true, full: true },
       { key: 'comment', label: 'COMMENT', type: 'textarea', full: true },
       { key: 'file', label: 'FILE', type: 'file', full: true },
           ],
@@ -712,63 +715,7 @@ const MODULES = {
     displayName: (r) => r.comment_id || r.comment || 'Comment'
   },
 
-  expense: {
-    label: 'Expenses',
-    subtitle: 'Manage request expenses',
-    endpoint: '/table/expense',
-    pk: 'expense_id',
-    icon: '📊',
-    columns: [
-      { key: 'expense_id', label: 'ID', hidden: true },
-      { key: 'description', label: 'Description' },
-      { key: 'expense', label: 'Expense name', optionsFrom: 'finance', optionValue: 'id', optionLabel: 'finance_label' },
-      { key: 'request', label: 'Request', optionsFrom: 'request', optionValue: 'request_id', optionLabel: 'description' },
-      { key: 'employee', label: 'Employee', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name' },
-      { key: 'value_before_vat', label: 'Value' },
-      { key: 'expense_type', label: 'Expense type' },
-    ],
-    fields: [
-      { section: 'expense summary' },
-      { key: 'expense', label: 'EXPENSE', type: 'select', optionsFrom: 'finance', optionValue: 'id', optionLabel: 'finance_label', required: true },
-      { key: 'expense_type', label: 'EXPENSE TYPE', type: 'segmented', options: ['CAPEX', 'OPEX'], required: true },
-      { key: 'my_company', label: 'MY COMPANY', labelKey: 'col.my_company', type: 'select', optionsFrom: 'my_company', optionValue: 'my_company_id', optionLabel: 'company_shortname', required: true },
-      { key: 'cost_type', label: 'COST TYPE', type: 'text', required: true },
-      { key: 'description', label: 'DESCRIPTION', type: 'textarea', full: true, required: true },
-      { key: 'employee', label: 'EMPLOYEE', type: 'select', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name' },
-      { section: 'amount breakdown' },
-      { key: 'currency', label: 'CURRENCY', type: 'select', options: ['VND', 'USD', 'EUR', 'MMK', 'SGD', 'THB'], onchange: 'handleExpenseValueChange()' },
-      { key: 'exchange_rate', label: 'EXCHANGE RATE', type: 'text', onchange: 'handleExpenseValueChange()' },
-      { key: 'value_before_vat', label: 'VALUE BEFORE VAT', type: 'text', onchange: 'handleExpenseValueChange()', required: true },
-      { key: 'value_in_vnd', label: 'VALUE IN VND', type: 'text', createReadonly: true, editReadonly: true },
-      { key: 'vat_value', label: 'VAT VALUE', type: 'text', onchange: 'handleExpenseValueChange()', required: true },
-      { key: 'vat_value_in_vnd', label: 'VAT VALUE IN VND', type: 'text', createReadonly: true, editReadonly: true },
-      { key: 'total_value', label: 'TOTAL VALUE', type: 'text', createReadonly: true, editReadonly: true },
-      { key: 'total_value_in_vnd', label: 'TOTAL VALUE IN VND', type: 'text', createReadonly: true, editReadonly: true },
-      { key: 'request', label: 'REQUEST', type: 'select', optionsFrom: 'request', optionValue: 'request_id', optionLabel: 'description', hidden: true }
-    ],
-    detailFields: [
-      { section: 'expense summary' },
-      { key: 'my_company', label: 'MY COMPANY', labelKey: 'col.my_company' },
-      { key: 'expense_type', label: 'EXPENSE TYPE' },
-      { key: 'employee', label: 'EMPLOYEE' },
-      { key: 'cost_type', label: 'COST TYPE' },
-      { section: 'amount breakdown' },
-      { key: 'value_before_vat', label: 'VALUE BEFORE VAT' },
-      { key: 'vat_value', label: 'VAT VALUE' },
-      { key: 'currency', label: 'CURRENCY' },
-      { key: 'exchange_rate', label: 'EXCHANGE RATE' },
-      { key: 'value_in_vnd', label: 'VALUE IN VND' },
-      { key: 'vat_value_in_vnd', label: 'VAT VALUE IN VND' },
-      { key: 'total_value', label: 'TOTAL VALUE' },
-      { key: 'total_value_in_vnd', label: 'TOTAL VALUE IN VND' },
-      { section: 'request information' },
-      { key: 'request', label: 'REQUEST', optionsFrom: 'request', optionValue: 'request_id', optionLabel: 'description', full: true },
-      { section: 'additional info' },
-      { key: 'expense_id', label: 'EXPENSE ID' },
-      { key: 'fy', label: 'FY' }
-    ],
-    displayName: (r) => r.expense || r.expense_id,
-  },
+
 
   payment: {
     label: 'Payments',
@@ -977,8 +924,7 @@ const MODULES = {
       const deptPart = deptName ? deptName + (code ? ' ' : '') : '';
       const prefix = deptPart + code;
       return prefix ? `${prefix} | ${name}` : name || r.oper_id;
-    },
-    children: ['expense']
+    }
   },
 
   finance: {
@@ -1301,7 +1247,7 @@ const MODULES = {
         // My Views
         'my_request', 'my_approval', 'my_task', 'my_team',
         // Request process tables
-        'request', 'comment', 'expense', 'payment', 'invoice', 'mtr', 'service', 'asset',
+        'request', 'comment', 'payment', 'invoice', 'mtr', 'service', 'asset',
         // Organization
         'my_company', 'department', 'employee', 'employee_active',
         // Process & configuration

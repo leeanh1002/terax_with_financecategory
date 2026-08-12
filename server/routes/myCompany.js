@@ -3,6 +3,8 @@ const router = express.Router();
 const pool = require('../db');
 const { generateSequentialId } = require('../helpers/idGenerator');
 const { broadcastSSE } = require('../helpers/sseHelper');
+const { validateTableData } = require('../helpers/validation');
+const { checkPermission } = require('../helpers/permissionHelper');
 
 // GET all
 router.get('/', async (req, res) => {
@@ -99,7 +101,18 @@ router.get('/:id', async (req, res) => {
 
 // POST create
 router.post('/', async (req, res) => {
-  const { company_shortname, company_fullname, logo, tax_code, website, address, country, city, state, province, base_currency, currency_list } = req.body;
+  const viewName = req.query.viewName || req.body.viewName || 'my_company';
+  const isAllowed = await checkPermission('action_rules', 'add_my_company', req.user, viewName);
+  if (!isAllowed) {
+    return res.status(403).json({ error: 'Permission denied' });
+  }
+
+  const validationErrors = validateTableData('my_company', req.body, false);
+  if (validationErrors) {
+    return res.status(400).json({ error: 'Validation failed', details: validationErrors });
+  }
+
+  const { company_shortname, company_fullname, logo, tax_code, website, address, country, city, state, province, base_currency, currency_list, status } = req.body;
   
   // Verify custom branding support
   try {
@@ -124,9 +137,9 @@ router.post('/', async (req, res) => {
     await client.query('BEGIN');
     const id = await generateSequentialId('my_company', client);
     const result = await client.query(
-      `INSERT INTO MY_COMPANY (my_company_id, company_shortname, company_fullname, logo, tax_code, website, address, country, city, state, province, base_currency, currency_list)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING *`,
-      [id, company_shortname, company_fullname, logo, tax_code, website, address, country, city, state, province, base_currency, currency_list]
+      `INSERT INTO MY_COMPANY (my_company_id, company_shortname, company_fullname, logo, tax_code, website, address, country, city, state, province, base_currency, currency_list, status)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING *`,
+      [id, company_shortname, company_fullname, logo, tax_code, website, address, country, city, state, province, base_currency, currency_list, status || 'Active']
     );
     await client.query('COMMIT');
     broadcastSSE('db_change', { action: 'insert', table: 'my_company', record: result.rows[0] });
@@ -141,7 +154,18 @@ router.post('/', async (req, res) => {
 
 // PUT update
 router.put('/:id', async (req, res) => {
-  const { company_shortname, company_fullname, logo, tax_code, website, address, country, city, state, province, base_currency, currency_list } = req.body;
+  const viewName = req.query.viewName || req.body.viewName || 'my_company';
+  const isAllowed = await checkPermission('action_rules', 'edit_my_company', req.user, viewName);
+  if (!isAllowed) {
+    return res.status(403).json({ error: 'Permission denied' });
+  }
+
+  const validationErrors = validateTableData('my_company', req.body, true);
+  if (validationErrors) {
+    return res.status(400).json({ error: 'Validation failed', details: validationErrors });
+  }
+
+  const { company_shortname, company_fullname, logo, tax_code, website, address, country, city, state, province, base_currency, currency_list, status } = req.body;
   const isSuperAdmin = req.user && req.user.role && req.user.role.toUpperCase() === 'SUPER ADMIN';
 
   // Verify custom branding support
@@ -162,15 +186,15 @@ router.put('/:id', async (req, res) => {
     console.error('Failed to verify custom branding support:', err.message);
   }
   try {
-    let query = `UPDATE MY_COMPANY SET company_shortname=$1, company_fullname=$2, logo=$3, tax_code=$4, website=$5, address=$6, country=$7, city=$8, state=$9, province=$10, base_currency=$11, currency_list=$12
-       WHERE my_company_id=$13`;
+    let query = `UPDATE MY_COMPANY SET company_shortname=$1, company_fullname=$2, logo=$3, tax_code=$4, website=$5, address=$6, country=$7, city=$8, state=$9, province=$10, base_currency=$11, currency_list=$12, status=$13
+       WHERE my_company_id=$14`;
     if (!isSuperAdmin) {
       query += ' AND deleted_at IS NULL';
     }
     query += ' RETURNING *';
     const result = await pool.query(
       query,
-      [company_shortname, company_fullname, logo, tax_code, website, address, country, city, state, province, base_currency, currency_list, req.params.id]
+      [company_shortname, company_fullname, logo, tax_code, website, address, country, city, state, province, base_currency, currency_list, status || 'Active', req.params.id]
     );
     if (result.rows.length === 0) return res.status(404).json({ error: 'Not found' });
     broadcastSSE('db_change', { action: 'update', table: 'my_company', record: result.rows[0] });
@@ -182,6 +206,12 @@ router.put('/:id', async (req, res) => {
 
 // DELETE
 router.delete('/:id', async (req, res) => {
+  const viewName = req.query.viewName || 'my_company';
+  const isAllowed = await checkPermission('action_rules', 'delete_my_company', req.user, viewName);
+  if (!isAllowed) {
+    return res.status(403).json({ error: 'Permission denied' });
+  }
+
   try {
     const result = await pool.query('UPDATE MY_COMPANY SET deleted_at = CURRENT_TIMESTAMP WHERE my_company_id = $1 AND deleted_at IS NULL RETURNING *', [req.params.id]);
     if (result.rows.length > 0) {

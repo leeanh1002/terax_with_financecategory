@@ -50,20 +50,7 @@ const requestSchema = z.object({
   approval_level: z.string().optional().nullable()
 }).passthrough();
 
-// Schema for Expense validation
-const expenseSchema = z.object({
-  expense: z.string().min(1, 'Expense name là bắt buộc'),
-  expense_type: z.string().min(1, 'Expense type là bắt buộc'),
-  my_company: z.string().min(1, 'My company là bắt buộc'),
-  cost_type: z.string().min(1, 'Cost type là bắt buộc'),
-  description: z.string().min(1, 'Description là bắt buộc'),
-  value_before_vat: z.union([z.number(), z.string().min(1, 'Value before VAT là bắt buộc')]),
-  vat_value: z.union([z.number(), z.string().min(1, 'VAT Value là bắt buộc')]),
-  request: z.string().optional().nullable(),
-  employee: z.string().optional().nullable(),
-  currency: z.string().optional().nullable(),
-  exchange_rate: z.union([z.number(), z.string()]).optional().nullable()
-}).passthrough();
+
 
 // Schema for Payment validation
 const paymentSchema = z.object({
@@ -130,16 +117,34 @@ const ticketSchema = z.object({
   subdomain: z.string().optional().nullable()
 }).passthrough();
 
+// Schema for My Company validation
+const myCompanySchema = z.object({
+  company_shortname: z.string().min(1, 'Company short name là bắt buộc'),
+  company_fullname: z.string().min(1, 'Company full name là bắt buộc'),
+  logo: z.any().optional().nullable(),
+  tax_code: z.string().optional().nullable(),
+  website: z.string().optional().nullable(),
+  address: z.string().optional().nullable(),
+  country: z.string().optional().nullable(),
+  city: z.string().optional().nullable(),
+  state: z.string().optional().nullable(),
+  province: z.string().optional().nullable(),
+  base_currency: z.string().optional().nullable(),
+  currency_list: z.string().optional().nullable(),
+  status: z.enum(['Active', 'Inactive']).default('Active')
+}).passthrough();
+
 // Table Schemas Mapping
 const tableSchemas = {
   employee: employeeSchema,
   request: requestSchema,
-  expense: expenseSchema,
+
   payment: paymentSchema,
   service: serviceSchema,
   asset: assetSchema,
   ticket: ticketSchema,
-  support: ticketSchema
+  support: ticketSchema,
+  my_company: myCompanySchema
 };
 
 function validateTableData(tableName, data, isUpdate = false) {
@@ -165,8 +170,9 @@ module.exports = {
   validateTableData,
   employeeSchema,
   requestSchema,
-  expenseSchema,
+
   paymentSchema,
   serviceSchema,
-  assetSchema
+  assetSchema,
+  myCompanySchema
 };

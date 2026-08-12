@@ -49,9 +49,8 @@ class RequestModel {
     if (!data.request_type || !data.requester) return;
 
     try {
-      // 1. Find the matching Policy by policy_id (request_type holds the policy_id)
       const policyRes = await client.query(
-        'SELECT tier1_approval, tier2_approval, tier3_approval, policy_lead, sr_owner, approval_level FROM policy_and_program WHERE policy_id = $1 OR policy_name = $1',
+        'SELECT tier1_approval, tier2_approval, tier3_approval, policy_lead, sr_owner, approval_level, elements FROM policy_and_program WHERE policy_id = $1 OR policy_name = $1',
         [data.request_type]
       );
 
@@ -68,6 +67,11 @@ class RequestModel {
       // Map policy_lead, sr_owner directly
       if (policy.policy_lead) data.policy_lead = policy.policy_lead;
       if (policy.sr_owner) data.sr_owner = policy.sr_owner;
+      if (policy.elements) {
+        data.elements = policy.elements;
+      } else {
+        data.elements = null;
+      }
 
       let resolvedT1 = null;
       if (t1Config) {

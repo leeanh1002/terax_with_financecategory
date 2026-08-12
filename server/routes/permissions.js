@@ -166,7 +166,7 @@ router.get('/my-action-permissions', async (req, res) => {
         const positions = rule.positions ? rule.positions.split(',').map(s => s.trim()) : [];
         const roles = rule.roles ? rule.roles.split(',').map(s => s.trim()) : [];
 
-        if (match(rule.exceptions, user.email)) hasAccess = true;
+        if (match(rule.exceptions, user.email) || match(rule.exceptions, user.employee_id) || match(rule.exceptions, user.username)) hasAccess = true;
         else if (match(rule.roles, user.role)) hasAccess = true;
         else if (match(rule.levels, user.employee_level)) hasAccess = true;
         else if (match(rule.positions, user.position)) hasAccess = true;
@@ -189,7 +189,7 @@ router.get('/my-action-permissions', async (req, res) => {
           views = rule.view_name.split(',').map(v => v.trim().replace(/^\[|\]$/g, '').toLowerCase());
         }
 
-        const childTables = ['expense', 'payment', 'invoice', 'mtr', 'service', 'asset'];
+        const childTables = ['payment', 'invoice', 'mtr', 'service', 'asset'];
         for (const view of views) {
           if (view === viewSuffix) {
             if (permissions[verb][view] !== true) {
@@ -306,7 +306,7 @@ router.get('/my-columns', async (req, res) => {
 
       // Check if user matches any criteria
       let hasAccess = false;
-      if (match(allowedExceptions, user.email)) hasAccess = true;
+      if (match(allowedExceptions, user.email) || match(allowedExceptions, user.employee_id) || match(allowedExceptions, user.username)) hasAccess = true;
       else if (match(allowedRoles, user.role)) hasAccess = true;
       else if (match(allowedLevels, user.employee_level)) hasAccess = true;
       else if (match(allowedPositions, user.position)) hasAccess = true;
