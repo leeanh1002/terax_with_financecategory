@@ -126,6 +126,15 @@ pool.query(`
       EXECUTE 'ALTER TABLE "policy_and_program" ADD COLUMN department_id TEXT';
     END IF;
 
+    -- Add department_code to department table
+    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'department' AND column_name = 'department_code') THEN
+      IF EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'department' AND column_name = 'deparment_code') THEN
+        EXECUTE 'ALTER TABLE "department" RENAME COLUMN deparment_code TO department_code';
+      ELSE
+        EXECUTE 'ALTER TABLE "department" ADD COLUMN department_code TEXT';
+      END IF;
+    END IF;
+
     -- Add city, state, province, base_currency, and currency_list to my_company table
     IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'my_company' AND column_name = 'city') THEN
       EXECUTE 'ALTER TABLE "my_company" ADD COLUMN city TEXT';
@@ -622,6 +631,38 @@ pool.query(`
             ON a.account_id = f.finance_account_number;
       $sub$;
     END IF;
+  END $$;
+
+  -- Create or replace v_department and v_department_select views
+  DO $$
+  BEGIN
+    EXECUTE 'DROP VIEW IF EXISTS public.v_department_select CASCADE';
+    EXECUTE 'DROP VIEW IF EXISTS public.v_department CASCADE';
+
+    EXECUTE 'CREATE VIEW public.v_department AS
+      SELECT
+        d.department_id,
+        d.department_name,
+        d.department_code,
+        d.manager_email,
+        d.company_id,
+        d.log,
+        d.deleted_at,
+        c.company_shortname,
+        c.company_fullname,
+        CONCAT(
+          c.company_shortname,
+          '' -('',
+          COALESCE(d.department_code, ''''),
+          '')- '',
+          d.department_name
+        ) AS department_label
+      FROM public.department d
+      LEFT JOIN public.my_company c
+        ON c.my_company_id = d.company_id';
+
+    EXECUTE 'CREATE VIEW public.v_department_select AS
+      SELECT * FROM public.v_department';
   END $$;
 
   -- Migrate action_rules constraint to UNIQUE (action_id)
