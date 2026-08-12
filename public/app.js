@@ -5592,19 +5592,24 @@ window.toggleRowActionMenu = async function (moduleKey, pkVal, btn, event) {
     }
 
     if (['contract', 'invoice', 'payment'].includes(moduleKey)) {
-      allItems.push(`
-        <button class="row-action-dropdown-item" onclick="closeRowActionDropdown(); openAllocateProgramModal('${moduleKey}', '${pkVal}')" style="color: #2563EB;">
-          <span class="material-symbols-rounded" style="font-size:15px; color: #2563EB;">bolt</span>
-          <span>Quick Allocate</span>
-        </button>
-      `);
-      if (moduleKey === 'payment') {
+      const allocateActionId = moduleKey === 'payment' ? 'split_payment' : `allocate_${moduleKey}`;
+      if (window.isActionAllowed(moduleKey, allocateActionId)) {
         allItems.push(`
-          <button class="row-action-dropdown-item" onclick="closeRowActionDropdown(); showSplitPaymentModal('${pkVal}').then(() => applyAllFilters('${moduleKey}'))" style="color: #4b5563;">
-            <span class="material-symbols-rounded" style="font-size:15px; color: #4b5563;">call_split</span>
-            <span>Manual Allocate</span>
+          <button class="row-action-dropdown-item" onclick="closeRowActionDropdown(); openAllocateProgramModal('${moduleKey}', '${pkVal}')" style="color: #2563EB;">
+            <span class="material-symbols-rounded" style="font-size:15px; color: #2563EB;">bolt</span>
+            <span>Quick Allocate</span>
           </button>
         `);
+      }
+      if (moduleKey === 'payment') {
+        if (window.isActionAllowed('payment', 'split_payment')) {
+          allItems.push(`
+            <button class="row-action-dropdown-item" onclick="closeRowActionDropdown(); showSplitPaymentModal('${pkVal}').then(() => applyAllFilters('${moduleKey}'))" style="color: #4b5563;">
+              <span class="material-symbols-rounded" style="font-size:15px; color: #4b5563;">call_split</span>
+              <span>Manual Allocate</span>
+            </button>
+          `);
+        }
       }
     }
 
@@ -10821,7 +10826,7 @@ async function openAddModal(moduleKey, initialData = null) {
         const companies = await getSelectOptions('my_company');
         const comp = companies.find(c => String(c.my_company_id) === String(authUser.company_id));
         if (comp) {
-          initialData.my_company = comp.company_shortname;
+          initialData.my_company = comp.my_company_id;
         }
       } catch (err) {
         console.warn('Error setting default expense company:', err);
@@ -10840,7 +10845,7 @@ async function openAddModal(moduleKey, initialData = null) {
         const companies = await getSelectOptions('my_company');
         const comp = companies.find(c => String(c.my_company_id) === String(authUser.company_id));
         if (comp) {
-          initialData.company_id = comp.company_shortname;
+          initialData.company_id = comp.my_company_id;
         }
       } catch (err) {
         console.warn('Error setting default request company:', err);
@@ -10855,7 +10860,7 @@ async function openAddModal(moduleKey, initialData = null) {
         const companies = await getSelectOptions('my_company');
         const comp = companies.find(c => String(c.my_company_id) === String(authUser.company_id));
         if (comp) {
-          initialData.my_company = comp.company_shortname;
+          initialData.my_company = comp.my_company_id;
         }
       } catch (err) {
         console.warn('Error setting default payment company:', err);
@@ -10864,7 +10869,7 @@ async function openAddModal(moduleKey, initialData = null) {
     if (!initialData.currency && initialData.my_company) {
       try {
         const companies = await getSelectOptions('my_company');
-        const comp = companies.find(c => c.company_shortname === initialData.my_company);
+        const comp = companies.find(c => String(c.my_company_id) === String(initialData.my_company) || c.company_shortname === initialData.my_company);
         if (comp && comp.base_currency) {
           initialData.currency = comp.base_currency;
         }
@@ -10884,7 +10889,7 @@ async function openAddModal(moduleKey, initialData = null) {
         const companies = await getSelectOptions('my_company');
         const comp = companies.find(c => String(c.my_company_id) === String(authUser.company_id));
         if (comp) {
-          initialData.my_company = comp.company_shortname;
+          initialData.my_company = comp.my_company_id;
         }
       } catch (err) {
         console.warn('Error setting default service company:', err);
@@ -10908,12 +10913,12 @@ async function openAddModal(moduleKey, initialData = null) {
           const companies = await getSelectOptions('my_company');
           const comp = companies.find(c => String(c.my_company_id) === String(authUser.company_id));
           if (comp) {
-            compShortname = comp.company_shortname;
+            compShortname = comp.my_company_id;
           }
         }
         if (compShortname) {
           const companies = await getSelectOptions('my_company');
-          const comp = companies.find(c => c.company_shortname === compShortname);
+          const comp = companies.find(c => String(c.my_company_id) === String(compShortname) || c.company_shortname === compShortname);
           if (comp && comp.base_currency) {
             initialData.currency = comp.base_currency;
           }
@@ -15215,12 +15220,15 @@ window.handleRowCheckboxChange = async function (moduleKey) {
         }
 
         if (['contract', 'invoice', 'payment'].includes(moduleKey)) {
-          actionsHTML += `
-            <button class="btn btn-sm" style="background: #2563EB; color: white; border: none; display: inline-flex; align-items: center; gap: 4px; height: 32px; padding: 0 12px; border-radius: 6px; font-size: 12px; font-weight: 500; cursor: pointer; transition: opacity 0.2s;" onmouseover="this.style.opacity='0.85'" onmouseout="this.style.opacity='1'" onclick="openBulkAllocateProgramModal('${moduleKey}', ${JSON.stringify(ids).replace(/"/g, '&quot;')})">
-              <span class="material-symbols-rounded" style="font-size:15px; color: white;">bolt</span>
-              <span>Quick Allocate (${ids.length})</span>
-            </button>
-          `;
+          const allocateActionId = moduleKey === 'payment' ? 'split_payment' : `allocate_${moduleKey}`;
+          if (window.isActionAllowed(moduleKey, allocateActionId)) {
+            actionsHTML += `
+              <button class="btn btn-sm" style="background: #2563EB; color: white; border: none; display: inline-flex; align-items: center; gap: 4px; height: 32px; padding: 0 12px; border-radius: 6px; font-size: 12px; font-weight: 500; cursor: pointer; transition: opacity 0.2s;" onmouseover="this.style.opacity='0.85'" onmouseout="this.style.opacity='1'" onclick="openBulkAllocateProgramModal('${moduleKey}', ${JSON.stringify(ids).replace(/"/g, '&quot;')})">
+                <span class="material-symbols-rounded" style="font-size:15px; color: white;">bolt</span>
+                <span>Quick Allocate (${ids.length})</span>
+              </button>
+            `;
+          }
         }
 
         if (actionsHTML) {

@@ -866,7 +866,12 @@ pool.query(`
     ('delete_my_team', 'my_team', NULL, 'Delete Request (My Team)', 'Delete request in My Team view'),
 
     -- Comment
-    ('delete_comment', 'comment', NULL, 'Delete Comment', 'Delete a comment record')
+    ('delete_comment', 'comment', NULL, 'Delete Comment', 'Delete a comment record'),
+
+    -- Allocation Actions
+    ('allocate_contract', 'contract', '[Super Admin]', 'Allocation', 'Allow program allocation for contracts'),
+    ('allocate_invoice', 'invoice', '[Super Admin]', 'Allocation', 'Allow program allocation for invoices'),
+    ('split_payment', 'payment', '[Super Admin]', 'Allocation', 'Allow program allocation for payments')
   ON CONFLICT (action_id) DO NOTHING;
 
   -- Force-upsert critical virtual view CRUD rules (handles cases where prior migrations ran DO NOTHING)

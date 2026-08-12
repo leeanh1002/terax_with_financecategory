@@ -2104,13 +2104,20 @@ router.put('/:tableName/:id', async (req, res) => {
     }
   }
 
-  // Validate finance splits for payment
+  // Validate finance splits / program allocation permissions for payment, contract, and invoice
+  if (['payment', 'contract', 'invoice'].includes(tableName) && oldRecord) {
+    if (data.finance_splits !== undefined || data.operation_program_id !== undefined) {
+      const actionId = tableName === 'payment' ? 'split_payment' : `allocate_${tableName}`;
+      const isAllowed = await checkPermission('action_rules', actionId, user, viewName);
+      if (!isAllowed) {
+        return res.status(403).json({ error: `Access denied: You do not have permission to allocate operation programs or splits for this ${tableName}.` });
+      }
+    }
+  }
+
+  // Validate finance splits structure for payment
   if (tableName === 'payment' && oldRecord) {
     if (data.finance_splits !== undefined) {
-      const isAllowedSplit = await checkPermission('action_rules', 'split_payment', user, viewName);
-      if (!isAllowedSplit) {
-        return res.status(403).json({ error: 'Access denied: You do not have permission to split payments.' });
-      }
       const splitsVal = data.finance_splits;
       let splits = [];
       if (typeof splitsVal === 'string') {
