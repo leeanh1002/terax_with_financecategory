@@ -7,7 +7,7 @@ const ALLOWED_TABLES = [
   'asset',                 'department',
   'employee',              'contract',
   'customize',             'column_permissions',
-  'exception_rules',       'expense',
+  'exception_rules',
   'company',               'invoice',
   'mtr',                   'my_product_and_service',
   'operation_program',     'my_company',

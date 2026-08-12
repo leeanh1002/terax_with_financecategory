@@ -189,7 +189,7 @@ router.get('/my-action-permissions', async (req, res) => {
           views = rule.view_name.split(',').map(v => v.trim().replace(/^\[|\]$/g, '').toLowerCase());
         }
 
-        const childTables = ['expense', 'payment', 'invoice', 'mtr', 'service', 'asset'];
+        const childTables = ['payment', 'invoice', 'mtr', 'service', 'asset'];
         for (const view of views) {
           if (view === viewSuffix) {
             if (permissions[verb][view] !== true) {
