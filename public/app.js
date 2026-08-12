@@ -937,12 +937,10 @@ function canUserEditRecord(moduleKey, record) {
           : (parentRequest.sr_owner ? [parentRequest.sr_owner.toLowerCase()] : []);
         const policyLead = (parentRequest.policy_lead || '').toLowerCase();
 
-        // Draft / Rejected: requester or creator can edit child records
-        const isDraftOwner = (srStatus === 'draft' || srStatus === 'rejected') && (userEmpId === requester || userEmpId === creator);
         // Processing / Completed: SR Owner or Policy Lead can edit child records
         const isProcessHandler = (processStatus === 'processing' || processStatus === 'completed') && (srOwnerArr.includes(userEmpId) || userEmpId === policyLead);
 
-        if (!isDraftOwner && !isProcessHandler) {
+        if (!isProcessHandler) {
           return false;
         }
       }
@@ -1059,12 +1057,10 @@ function canUserDeleteRecord(moduleKey, record) {
           : (parentRequest.sr_owner ? [parentRequest.sr_owner.toLowerCase()] : []);
         const policyLead = (parentRequest.policy_lead || '').toLowerCase();
 
-        // Draft / Rejected: requester or creator can delete child records
-        const isDraftOwner = (srStatus === 'draft' || srStatus === 'rejected') && (userEmpId === requester || userEmpId === creator);
         // Processing / Completed: SR Owner or Policy Lead can delete child records
         const isProcessHandler = (processStatus === 'processing' || processStatus === 'completed') && (srOwnerArr.includes(userEmpId) || userEmpId === policyLead);
 
-        if (!isDraftOwner && !isProcessHandler) {
+        if (!isProcessHandler) {
           return false;
         }
       }
@@ -5592,19 +5588,24 @@ window.toggleRowActionMenu = async function (moduleKey, pkVal, btn, event) {
     }
 
     if (['contract', 'invoice', 'payment'].includes(moduleKey)) {
-      allItems.push(`
-        <button class="row-action-dropdown-item" onclick="closeRowActionDropdown(); openAllocateProgramModal('${moduleKey}', '${pkVal}')" style="color: #2563EB;">
-          <span class="material-symbols-rounded" style="font-size:15px; color: #2563EB;">bolt</span>
-          <span>Quick Allocate</span>
-        </button>
-      `);
-      if (moduleKey === 'payment') {
+      const allocateActionId = moduleKey === 'payment' ? 'split_payment' : `allocate_${moduleKey}`;
+      if (window.isActionAllowed(moduleKey, allocateActionId)) {
         allItems.push(`
-          <button class="row-action-dropdown-item" onclick="closeRowActionDropdown(); showSplitPaymentModal('${pkVal}').then(() => applyAllFilters('${moduleKey}'))" style="color: #4b5563;">
-            <span class="material-symbols-rounded" style="font-size:15px; color: #4b5563;">call_split</span>
-            <span>Manual Allocate</span>
+          <button class="row-action-dropdown-item" onclick="closeRowActionDropdown(); openAllocateProgramModal('${moduleKey}', '${pkVal}')" style="color: #2563EB;">
+            <span class="material-symbols-rounded" style="font-size:15px; color: #2563EB;">bolt</span>
+            <span>Quick Allocate</span>
           </button>
         `);
+      }
+      if (moduleKey === 'payment') {
+        if (window.isActionAllowed('payment', 'split_payment')) {
+          allItems.push(`
+            <button class="row-action-dropdown-item" onclick="closeRowActionDropdown(); showSplitPaymentModal('${pkVal}').then(() => applyAllFilters('${moduleKey}'))" style="color: #4b5563;">
+              <span class="material-symbols-rounded" style="font-size:15px; color: #4b5563;">call_split</span>
+              <span>Manual Allocate</span>
+            </button>
+          `);
+        }
       }
     }
 
@@ -5616,7 +5617,7 @@ window.toggleRowActionMenu = async function (moduleKey, pkVal, btn, event) {
         let itemClass = 'row-action-dropdown-item';
         if (color.includes('red')) itemClass += ' is-danger';
         else if (color.includes('green')) itemClass += ' is-success';
-        else if (actionId === 'withdraw') itemClass += ' is-withdraw';
+        else if (actionId === 'withdraw' || actionId === 'withdraw_request') itemClass += ' is-withdraw';
 
         const iconHTML = act.icon && act.icon.startsWith('<svg')
           ? `<span style="width:15px;height:15px;display:inline-flex;">${act.icon}</span>`
@@ -6245,6 +6246,9 @@ async function openDetailInternal(moduleKey, pkVal, force = false, silent = fals
                 btnClass += ' btn-custom-action-success';
               }
               const actionIdKey = act.action_id || act.id;
+              if (actionIdKey && actionIdKey.startsWith('withdraw')) {
+                btnClass += ' btn-custom-action-withdraw';
+              }
               const translatedLabel = (typeof t === 'function') ? t('action.' + actionIdKey, act.label || act.display_name || act.name) : (act.label || act.display_name || act.name);
               return `
               <button class="${btnClass}" onclick="executeAction('${actionIdKey}', '${moduleKey}', '${pkVal}')">
@@ -10001,9 +10005,16 @@ async function loadChildTable(childKey, parentKey, parentPkVal, customData) {
       } else {
         data.forEach(cmt => {
           const createdByKey = (cmt.created_by || '').toLowerCase();
-          const authorName = empMap[createdByKey] || cmt.created_by || 'System';
+          const commentByKey = (cmt.comment_by || '').toLowerCase();
+          const empObj = empOpts.find(o => 
+            (o.email && o.email.toLowerCase() === createdByKey) ||
+            (o.employee_id && o.employee_id.toLowerCase() === createdByKey) ||
+            (o.email && o.email.toLowerCase() === commentByKey) ||
+            (o.employee_id && o.employee_id.toLowerCase() === commentByKey)
+          );
+          const authorName = empObj ? empObj.full_name : (empMap[createdByKey] || cmt.created_by || 'System');
           const authorInitial = authorName.substring(0, 1).toUpperCase();
-          const date = formatDateTime(cmt.created_date) || '';
+          const date = formatDateTime(cmt.comment_date || cmt.created_date) || '';
           const content = escapeHTML(cmt.comment || '');
           let attachmentsHtml = '';
           if (cmt.file || cmt.link) {
@@ -10031,16 +10042,21 @@ async function loadChildTable(childKey, parentKey, parentPkVal, customData) {
             if (toArr.length > 0) {
               const tagHtml = toArr.map(email => {
                 const cleanEmail = email.trim();
-                const dispName = empMap[cleanEmail] || cleanEmail.split('@')[0];
+                const dispName = empMap[cleanEmail.toLowerCase()] || cleanEmail.split('@')[0];
                 return `<span style="display:inline-block; padding:2px 8px; background:rgba(2, 132, 199, 0.1); color:#0284c7; border-radius:12px; font-size:8px; font-weight:700; margin-right:4px;">@${escapeHTML(dispName)}</span>`;
               }).join('');
               toTags = `<div style="margin-bottom:8px; display:flex; align-items:center; flex-wrap:wrap;">${tagHtml}</div>`;
             }
           }
 
-          const isMyComment = (typeof authUser !== 'undefined' && authUser.email === cmt.created_by);
+          const isMyComment = (typeof authUser !== 'undefined' && (
+            (authUser.email && authUser.email.toLowerCase() === (cmt.created_by || '').toLowerCase()) ||
+            (authUser.employee_id && authUser.employee_id.toLowerCase() === (cmt.created_by || '').toLowerCase()) ||
+            (authUser.email && authUser.email.toLowerCase() === (cmt.comment_by || '').toLowerCase()) ||
+            (authUser.employee_id && authUser.employee_id.toLowerCase() === (cmt.comment_by || '').toLowerCase())
+          ));
 
-          const formattedDate = formatDateTime(cmt.created_date) || date;
+          const formattedDate = formatDateTime(cmt.comment_date || cmt.created_date) || date;
 
           const requesterEmail = currentRecord ? (currentRecord.requester || currentRecord.sr_creater || currentRecord.created_by) : null;
           const isDevComment = (childKey === 'ticket_comment') && (
@@ -10058,6 +10074,9 @@ async function loadChildTable(childKey, parentKey, parentPkVal, customData) {
           const cardPadding = (childKey === 'ticket_comment') ? '12px 16px' : '16px';
           const cardShadow = (childKey === 'ticket_comment') ? '0 1px 2px rgba(0,0,0,0.04)' : 'none';
 
+          const authorEmail = empObj ? empObj.email : (cmt.created_by && cmt.created_by.includes('@') ? cmt.created_by : '');
+          const replyTagVal = authorEmail || cmt.comment_by || cmt.created_by || authorName;
+
           html += `
               <div class="comment-card ${isMyComment ? 'my-comment' : ''}" data-comment-id="${cmt.comment_id}" style="margin-bottom:8px; background:${cardBg}; padding:${cardPadding}; border-radius:12px; border:1px solid ${cardBorder}; box-shadow:${cardShadow}; max-width:${cardMaxWidth}; align-self:${cardAlign}; width:${cardWidth}; min-width:${cardMinWidth};">
                 <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:8px; gap:20px;">
@@ -10069,8 +10088,8 @@ async function loadChildTable(childKey, parentKey, parentPkVal, customData) {
                     </div>
                   </div>
                   <div style="display:flex; gap:4px; margin-top:2px;">
-                    <button style="padding:3px 6px; border:none; background:transparent; cursor:pointer; color:#9CA3AF; border-radius:4px; transition:color 0.2s;" onmouseover="this.style.color='#6B7280'" onmouseout="this.style.color='#9CA3AF'" onclick="window.replyToComment(this, '${cmt.comment_by || authorName}', '${cmt.comment_id}', '${parentKey}', '${parentPkVal}')" title="${t('btn.reply', 'Reply')}"><span class="material-symbols-rounded" style="font-size:16px;">reply</span></button>
-                    ${(authUser.email === cmt.comment_by) ? `<button style="padding:3px 6px; border:none; background:transparent; cursor:pointer; color:#9CA3AF; border-radius:4px; transition:color 0.2s;" onmouseover="this.style.color='#EF4444'" onmouseout="this.style.color='#9CA3AF'" onclick="confirmDelete('${childKey}', '${cmt.comment_id}', t('msg.this_comment', 'this comment'))" title="${t('btn.delete', 'Delete')}"><span class="material-symbols-rounded" style="font-size:16px;">delete</span></button>` : ''}
+                    <button style="padding:3px 6px; border:none; background:transparent; cursor:pointer; color:#9CA3AF; border-radius:4px; transition:color 0.2s;" onmouseover="this.style.color='#6B7280'" onmouseout="this.style.color='#9CA3AF'" onclick="window.replyToComment(this, '${escapeHTML(replyTagVal)}', '${cmt.comment_id}', '${parentKey}', '${parentPkVal}')" title="${t('btn.reply', 'Reply')}"><span class="material-symbols-rounded" style="font-size:16px;">reply</span></button>
+                    ${isMyComment ? `<button style="padding:3px 6px; border:none; background:transparent; cursor:pointer; color:#9CA3AF; border-radius:4px; transition:color 0.2s;" onmouseover="this.style.color='#EF4444'" onmouseout="this.style.color='#9CA3AF'" onclick="confirmDelete('${childKey}', '${cmt.comment_id}', t('msg.this_comment', 'this comment'))" title="${t('btn.delete', 'Delete')}"><span class="material-symbols-rounded" style="font-size:16px;">delete</span></button>` : ''}
                   </div>
                 </div>
                 ${toTags}
@@ -10821,7 +10840,7 @@ async function openAddModal(moduleKey, initialData = null) {
         const companies = await getSelectOptions('my_company');
         const comp = companies.find(c => String(c.my_company_id) === String(authUser.company_id));
         if (comp) {
-          initialData.my_company = comp.company_shortname;
+          initialData.my_company = comp.my_company_id;
         }
       } catch (err) {
         console.warn('Error setting default expense company:', err);
@@ -10840,7 +10859,7 @@ async function openAddModal(moduleKey, initialData = null) {
         const companies = await getSelectOptions('my_company');
         const comp = companies.find(c => String(c.my_company_id) === String(authUser.company_id));
         if (comp) {
-          initialData.company_id = comp.company_shortname;
+          initialData.company_id = comp.my_company_id;
         }
       } catch (err) {
         console.warn('Error setting default request company:', err);
@@ -10855,7 +10874,7 @@ async function openAddModal(moduleKey, initialData = null) {
         const companies = await getSelectOptions('my_company');
         const comp = companies.find(c => String(c.my_company_id) === String(authUser.company_id));
         if (comp) {
-          initialData.my_company = comp.company_shortname;
+          initialData.my_company = comp.my_company_id;
         }
       } catch (err) {
         console.warn('Error setting default payment company:', err);
@@ -10864,7 +10883,7 @@ async function openAddModal(moduleKey, initialData = null) {
     if (!initialData.currency && initialData.my_company) {
       try {
         const companies = await getSelectOptions('my_company');
-        const comp = companies.find(c => c.company_shortname === initialData.my_company);
+        const comp = companies.find(c => String(c.my_company_id) === String(initialData.my_company) || c.company_shortname === initialData.my_company);
         if (comp && comp.base_currency) {
           initialData.currency = comp.base_currency;
         }
@@ -10884,7 +10903,7 @@ async function openAddModal(moduleKey, initialData = null) {
         const companies = await getSelectOptions('my_company');
         const comp = companies.find(c => String(c.my_company_id) === String(authUser.company_id));
         if (comp) {
-          initialData.my_company = comp.company_shortname;
+          initialData.my_company = comp.my_company_id;
         }
       } catch (err) {
         console.warn('Error setting default service company:', err);
@@ -10908,12 +10927,12 @@ async function openAddModal(moduleKey, initialData = null) {
           const companies = await getSelectOptions('my_company');
           const comp = companies.find(c => String(c.my_company_id) === String(authUser.company_id));
           if (comp) {
-            compShortname = comp.company_shortname;
+            compShortname = comp.my_company_id;
           }
         }
         if (compShortname) {
           const companies = await getSelectOptions('my_company');
-          const comp = companies.find(c => c.company_shortname === compShortname);
+          const comp = companies.find(c => String(c.my_company_id) === String(compShortname) || c.company_shortname === compShortname);
           if (comp && comp.base_currency) {
             initialData.currency = comp.base_currency;
           }
@@ -13371,12 +13390,10 @@ window.isChildTableActionAllowed = function (childKey, actionId, parentKey = cur
       : (currentRecord.sr_owner ? [currentRecord.sr_owner.toLowerCase()] : []);
     const policyLead = (currentRecord.policy_lead || '').toLowerCase();
 
-    // Draft / Rejected: requester or creator can add/duplicate child records
-    const isDraftOwner = (srStatus === 'draft' || srStatus === 'rejected') && (userEmpId === requester || userEmpId === creator);
     // Processing / Completed: SR Owner or Policy Lead can add/duplicate child records
     const isProcessHandler = (processStatus === 'processing' || processStatus === 'completed') && (srOwnerArr.includes(userEmpId) || userEmpId === policyLead);
 
-    if (isDraftOwner || isProcessHandler) {
+    if (isProcessHandler) {
       return isActionAllowedWithContext(childKey, actionId, normalizedParentKey);
     } else {
       return false;
@@ -15215,12 +15232,15 @@ window.handleRowCheckboxChange = async function (moduleKey) {
         }
 
         if (['contract', 'invoice', 'payment'].includes(moduleKey)) {
-          actionsHTML += `
-            <button class="btn btn-sm" style="background: #2563EB; color: white; border: none; display: inline-flex; align-items: center; gap: 4px; height: 32px; padding: 0 12px; border-radius: 6px; font-size: 12px; font-weight: 500; cursor: pointer; transition: opacity 0.2s;" onmouseover="this.style.opacity='0.85'" onmouseout="this.style.opacity='1'" onclick="openBulkAllocateProgramModal('${moduleKey}', ${JSON.stringify(ids).replace(/"/g, '&quot;')})">
-              <span class="material-symbols-rounded" style="font-size:15px; color: white;">bolt</span>
-              <span>Quick Allocate (${ids.length})</span>
-            </button>
-          `;
+          const allocateActionId = moduleKey === 'payment' ? 'split_payment' : `allocate_${moduleKey}`;
+          if (window.isActionAllowed(moduleKey, allocateActionId)) {
+            actionsHTML += `
+              <button class="btn btn-sm" style="background: #2563EB; color: white; border: none; display: inline-flex; align-items: center; gap: 4px; height: 32px; padding: 0 12px; border-radius: 6px; font-size: 12px; font-weight: 500; cursor: pointer; transition: opacity 0.2s;" onmouseover="this.style.opacity='0.85'" onmouseout="this.style.opacity='1'" onclick="openBulkAllocateProgramModal('${moduleKey}', ${JSON.stringify(ids).replace(/"/g, '&quot;')})">
+                <span class="material-symbols-rounded" style="font-size:15px; color: white;">bolt</span>
+                <span>Quick Allocate (${ids.length})</span>
+              </button>
+            `;
+          }
         }
 
         if (actionsHTML) {
