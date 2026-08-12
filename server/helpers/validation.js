@@ -119,7 +119,8 @@ const assetSchema = z.object({
   office_asset_id: z.string().optional().nullable(),
   request: z.string().optional().nullable(),
   identity_number: z.string().optional().nullable(),
-  value_in_base_currency: z.union([z.number(), z.string()]).optional().nullable()
+  value_in_base_currency: z.union([z.number(), z.string()]).optional().nullable(),
+  note: z.string().optional().nullable()
 }).passthrough();
 
 // Schema for Ticket validation
