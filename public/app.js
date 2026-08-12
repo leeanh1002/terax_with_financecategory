@@ -1693,7 +1693,12 @@ function resolveLookupValue(moduleKey, fieldKey, val) {
   if (fieldKey === 'counter_party') {
     let parsed = null;
     try {
-      parsed = typeof val === 'string' ? JSON.parse(val) : val;
+      let cleanVal = val;
+      if (typeof val === 'string') {
+        cleanVal = val.replace(/"type":"([^"]+)"\s*"id":/g, '"type":"$1","id":')
+                      .replace(/"id":"([^"]+)"\s*"type":/g, '"id":"$1","type":');
+      }
+      parsed = typeof cleanVal === 'string' ? JSON.parse(cleanVal) : cleanVal;
     } catch (e) {}
 
     if (parsed && parsed.type && parsed.id) {
@@ -1703,7 +1708,8 @@ function resolveLookupValue(moduleKey, fieldKey, val) {
       if (typeVal === 'employee') {
         if (selectCache['employee']) {
           const match = selectCache['employee'].find(x =>
-            x.employee_id && String(x.employee_id).trim().toLowerCase() === String(idVal).trim().toLowerCase()
+            (x.employee_id && String(x.employee_id).trim().toLowerCase() === String(idVal).trim().toLowerCase()) ||
+            (x.email && String(x.email).trim().toLowerCase() === String(idVal).trim().toLowerCase())
           );
           if (match) {
             return `Employee - ${match.full_name || match.email || idVal}`;
@@ -2867,6 +2873,7 @@ window.formatExchangeRate = function (val) {
 function isNumericFieldKey(key, type) {
   if (!key) return false;
   const k = String(key).toLowerCase();
+  if (k === 'counter_party') return false;
   if (
     k.includes('code') ||
     k.includes('type') ||
