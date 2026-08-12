@@ -29,7 +29,7 @@ function debounce(func, wait) {
   };
 }
 
-const SERVER_SEARCH_MODULES = new Set(['employee', 'employee_active', 'payment', 'expense', 'invoice', 'request', 'service', 'asset', 'mtr', 'account', 'request_activity_log', 'finance', 'contract']);
+const SERVER_SEARCH_MODULES = new Set(['employee', 'employee_active', 'payment', 'expense', 'invoice', 'request', 'service', 'asset', 'mtr', 'account', 'request_activity_log', 'finance', 'contract', 'action_rules']);
 
 function isServerSearchModule(moduleKey) {
   return SERVER_SEARCH_MODULES.has(moduleKey);
@@ -3567,7 +3567,7 @@ function buildDropdownFiltersHTML(moduleKey) {
   }
 
   // For client-side filtered modules, use original unfiltered data so sidebar counts don't disappear when a filter is active
-  const serverFilteredModulesForBuild = ['employee', 'employee_active', 'payment', 'expense', 'invoice', 'request', 'service', 'asset', 'mtr', 'account', 'request_activity_log', 'finance', 'contract'];
+  const serverFilteredModulesForBuild = ['employee', 'employee_active', 'payment', 'expense', 'invoice', 'request', 'service', 'asset', 'mtr', 'account', 'request_activity_log', 'finance', 'contract', 'action_rules'];
   const isClientSideModule = !serverFilteredModulesForBuild.includes(moduleKey);
   const data = (isClientSideModule && originalClientData[moduleKey]) ? originalClientData[moduleKey] : (currentData || []);
 
@@ -4488,7 +4488,7 @@ window.toggleTableFilter = function (moduleKey, filterKey, filterValue, checked)
   moduleStates[moduleKey].page = 1;
   moduleStates[moduleKey].scrollTop = 0;
 
-  const serverFilteredModules = ['employee', 'employee_active', 'payment', 'expense', 'invoice', 'request', 'service', 'asset', 'mtr', 'account', 'request_activity_log', 'finance', 'contract'];
+  const serverFilteredModules = ['employee', 'employee_active', 'payment', 'expense', 'invoice', 'request', 'service', 'asset', 'mtr', 'account', 'request_activity_log', 'finance', 'contract', 'action_rules'];
   if (serverFilteredModules.includes(moduleKey)) {
     renderTableView(moduleKey, 1, false);
   } else {
@@ -4514,7 +4514,7 @@ window.clearTableFilters = function (moduleKey) {
   // Manually uncheck to avoid full DOM redraw which resets faceted counts
   document.querySelectorAll(`#view-${moduleKey} .dv-filter-option input[type="checkbox"]`).forEach(cb => cb.checked = false);
 
-  const serverFilteredModules = ['employee', 'employee_active', 'payment', 'expense', 'invoice', 'request', 'service', 'asset', 'mtr', 'account', 'request_activity_log', 'finance', 'contract'];
+  const serverFilteredModules = ['employee', 'employee_active', 'payment', 'expense', 'invoice', 'request', 'service', 'asset', 'mtr', 'account', 'request_activity_log', 'finance', 'contract', 'action_rules'];
   if (serverFilteredModules.includes(moduleKey)) {
     renderTableView(moduleKey, 1, false);
   } else {
@@ -4869,7 +4869,7 @@ async function renderTableView(moduleKey, page = 1, skipFetch = false) {
           }
         }
         // Cache original unfiltered data for client-side filtered modules (preserves filter sidebar counts)
-        const serverFilteredModules = ['employee', 'employee_active', 'payment', 'expense', 'invoice', 'request', 'service', 'asset', 'mtr', 'account', 'request_activity_log', 'contract'];
+        const serverFilteredModules = ['employee', 'employee_active', 'payment', 'expense', 'invoice', 'request', 'service', 'asset', 'mtr', 'account', 'request_activity_log', 'contract', 'action_rules'];
         if (!serverFilteredModules.includes(moduleKey) && filterParams === '') {
           originalClientData[moduleKey] = [...data];
         }
@@ -5085,7 +5085,7 @@ window.changePage = function (moduleKey, page) {
   if (moduleStates[moduleKey]) moduleStates[moduleKey].scrollTop = 0;
 
   const dropdownFilters = activeDropdownFilters[moduleKey] || {};
-  const serverFilteredModules = ['employee', 'employee_active', 'payment', 'expense', 'invoice', 'request', 'service', 'asset', 'mtr', 'account', 'request_activity_log', 'contract'];
+  const serverFilteredModules = ['employee', 'employee_active', 'payment', 'expense', 'invoice', 'request', 'service', 'asset', 'mtr', 'account', 'request_activity_log', 'contract', 'action_rules'];
   const isGlobalFetch = !serverFilteredModules.includes(moduleKey) && Object.keys(dropdownFilters).length > 0;
 
   if (isGlobalFetch && currentData && currentData.length > 50) {
@@ -5694,7 +5694,7 @@ function applyAllFilters(moduleKey) {
   const countEl = document.getElementById(`count-${moduleKey}`);
   if (!tbody) return;
 
-  const serverFilteredModules = ['employee', 'employee_active', 'payment', 'expense', 'invoice', 'request', 'service', 'asset', 'mtr', 'account', 'request_activity_log', 'finance', 'contract'];
+  const serverFilteredModules = ['employee', 'employee_active', 'payment', 'expense', 'invoice', 'request', 'service', 'asset', 'mtr', 'account', 'request_activity_log', 'finance', 'contract', 'action_rules'];
   const mod = MODULES[moduleKey];
   const colFilters = activeColumnFilters[moduleKey] || {};
   const dropdownFilters = activeDropdownFilters[moduleKey] || {};
