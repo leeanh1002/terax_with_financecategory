@@ -344,7 +344,8 @@ const ALLOWED_TABLES = [
   'contact', 'permission_exceptions',
   'my_location', 'cms_tenant_info',
   'ticket', 'ticket_comment', 'ticket_type',
-  'v_finance', 'finance', 'finance_logs'
+  'v_finance', 'finance', 'finance_logs',
+  'v_department', 'v_department_select'
 ];
 
 // Validate dynamic table names to prevent SQL Injection and unauthorized table access
@@ -363,6 +364,7 @@ const getUserFromReq = (req) => {
 
 // Helper to determine primary key from table name
 function getPrimaryKey(tableName) {
+  if (tableName === 'v_department' || tableName === 'v_department_select' || tableName === 'department') return 'department_id';
   if (tableName === 'operation_program') return 'oper_id';
   if (tableName === 'employee' || tableName === 'employee_active') return 'employee_id';
   if (tableName === 'policy_and_program') return 'policy_id';

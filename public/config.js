@@ -16,8 +16,8 @@ const MODULES = {
       { key: 'status', label: 'Status', labelKey: 'col.status', badge: true },
       { key: 'department', label: 'Departments', type: 'child_count', icon: 'lan' },
       { key: 'employee', label: 'Employees', type: 'child_count', icon: 'groups' },
-      { key: 'policy', label: 'Process', type: 'child_count', icon: 'account_tree' },
-      { key: 'operation_program', label: 'Operation Programs', type: 'child_count', icon: 'event' },
+      { key: 'policy', label: 'Process', type: 'child_count', icon: 'account_tree', hidden: true },
+      { key: 'operation_program', label: 'Accounting Rules', type: 'child_count', icon: 'event' },
       { key: 'my_location', label: 'Locations', type: 'child_count', icon: 'location_on' },
       { key: 'account', label: 'Accounts', type: 'child_count', icon: 'account_balance' },
     ],
@@ -77,17 +77,29 @@ const MODULES = {
     icon: '🏗️',
     columns: [
       { key: 'department_id', label: 'ID', hidden: true },
+      { key: 'department_label', label: 'Department Label' },
+      { key: 'department_code', label: 'Department Code' },
       { key: 'department_name', label: 'Department Name' },
       { key: 'manager_email', label: 'Manager NAME', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name' },
       { key: 'company_shortname', label: 'My Company', labelKey: 'col.my_company', hidden: true },
     ],
     fields: [
+      { key: 'department_code', label: 'DEPARTMENT CODE', type: 'text' },
       { key: 'department_name', label: 'Department Name', type: 'text', required: true },
       { key: 'manager_email', label: 'Manager NAME', type: 'select', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name' },
       { key: 'company_id', label: 'MY COMPANY', labelKey: 'col.my_company', type: 'select', optionsFrom: 'my_company', optionValue: 'my_company_id', optionLabel: 'company_fullname', required: true },
       { key: 'company_shortname', label: 'Comp Name', hidden: true },
     ],
-    displayName: (r) => r.department_name || r.department_id,
+    displayName: (r) => {
+      if (r.department_label) return r.department_label;
+      const comp = r.company_shortname || '';
+      const code = r.department_code || '';
+      const name = r.department_name || '';
+      if (comp || name) {
+        return `${comp} -(${code})- ${name}`.trim();
+      }
+      return r.department_id || 'Department';
+    },
     groupBy: 'company_shortname',
     children: ['employee']
   },

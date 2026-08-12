@@ -7823,6 +7823,8 @@ function buildDetailViewHTML(moduleKey, record) {
       headerTitle = record.full_name || 'Employee';
     } else if (parentKeyNormalized === 'account') {
       headerTitle = record.account_name || record.account_number || 'Account';
+    } else if (parentKeyNormalized === 'department') {
+      headerTitle = record.department_label || displayName || 'Department';
     } else {
       headerTitle = displayName || 'Detail';
     }

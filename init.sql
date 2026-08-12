@@ -672,6 +672,7 @@ ALTER TABLE public.customize OWNER TO teraxadmin;
 
 CREATE TABLE public.department (
     department_id character varying NOT NULL,
+    department_code character varying,
     department_name character varying,
     manager_email character varying,
     company_id character varying,
@@ -683,8 +684,36 @@ CREATE TABLE public.department (
     deleted_at timestamp without time zone
 );
 
+CREATE OR REPLACE VIEW public.v_department AS
+SELECT
+    d.department_id,
+    d.department_name,
+    d.department_code,
+    d.manager_email,
+    d.company_id,
+    d.log,
+    d.deleted_at,
+    c.company_shortname,
+    c.company_fullname,
+    CONCAT(
+        c.company_shortname,
+        ' -(',
+        COALESCE(d.department_code, ''),
+        ')- ',
+        d.department_name
+    ) AS department_label
+FROM public.department d
+LEFT JOIN public.my_company c
+    ON c.my_company_id = d.company_id;
+
+CREATE OR REPLACE VIEW public.v_department_select AS
+SELECT * FROM public.v_department;
 
 ALTER TABLE public.department OWNER TO teraxadmin;
+ALTER VIEW public.v_department OWNER TO teraxadmin;
+ALTER VIEW public.v_department_select OWNER TO teraxadmin;
+
+
 
 --
 -- Name: employee; Type: TABLE; Schema: public; Owner: teraxadmin

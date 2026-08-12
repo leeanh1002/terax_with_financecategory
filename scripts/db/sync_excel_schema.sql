@@ -444,6 +444,17 @@ BEGIN
   END IF;
 END $$;
 
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_name = 'department' AND column_name = 'department_code') THEN
+    IF EXISTS (SELECT FROM information_schema.columns WHERE table_name = 'department' AND column_name = 'deparment_code') THEN
+      ALTER TABLE "department" RENAME COLUMN "deparment_code" TO "department_code";
+    ELSE
+      ALTER TABLE "department" ADD COLUMN "department_code" TEXT;
+    END IF;
+  END IF;
+END $$;
+
 -- Table: employee
 CREATE TABLE IF NOT EXISTS "employee" (
   "no" TEXT,
