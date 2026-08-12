@@ -5297,7 +5297,11 @@ function buildSingleRowHTML(moduleKey, row, parentGroupId = '', visibleCols = nu
       if (k.includes('rate')) {
         val = formatExchangeRate(val);
       } else {
-        val = formatNumber(val);
+        if (moduleKey === 'finance' && (val === 0 || val === '0' || parseFloat(val) === 0 || val === '')) {
+          val = '';
+        } else {
+          val = formatNumber(val);
+        }
       }
     }
 
@@ -8260,7 +8264,11 @@ function buildDetailViewHTML(moduleKey, record) {
           if (k.includes('rate')) {
             displayVal = formatExchangeRate(val);
           } else {
-            displayVal = formatNumber(val);
+            if (moduleKey === 'finance' && (val === 0 || val === '0' || parseFloat(val) === 0 || val === '')) {
+              displayVal = '';
+            } else {
+              displayVal = formatNumber(val);
+            }
           }
         }
 
@@ -11088,9 +11096,9 @@ async function renderFieldHTML(moduleKey, fieldOrig, record) {
   let disabledAttr = '';
   const isUnderContract = record && record.contract_id && (field.key === 'request' || field.key === 'contract_id' || field.key === 'source');
 
-  let isSellingContractPayment = false;
-  if (moduleKey === 'payment' && field.key === 'operation_program_id' && record && record.contract_id) {
-    let contractObj = (selectCache['contract'] || []).find(c => c.contract_id === record.contract_id);
+  let contractObj = null;
+  if (moduleKey === 'payment' && record && record.contract_id) {
+    contractObj = (selectCache['contract'] || []).find(c => c.contract_id === record.contract_id);
     if (!contractObj) {
       try {
         contractObj = await apiGet(`/table/contract/${record.contract_id}`);
@@ -11100,12 +11108,24 @@ async function renderFieldHTML(moduleKey, fieldOrig, record) {
         }
       } catch (e) {}
     }
-    if (contractObj && String(contractObj.type).toLowerCase() === 'selling') {
-      isSellingContractPayment = true;
+  }
+
+  let isSellingContractPayment = false;
+  let isPaymentTypeContract = false;
+  if (contractObj) {
+    if (field.key === 'operation_program_id') {
+      if (String(contractObj.type).toLowerCase() === 'selling') {
+        isSellingContractPayment = true;
+      }
+      field.hidden = true;
+    }
+    if (field.key === 'payment_type') {
+      isPaymentTypeContract = true;
+      val = String(contractObj.type).toLowerCase() === 'buying' ? 'Outgoing' : (String(contractObj.type).toLowerCase() === 'selling' ? 'Incoming' : val);
     }
   }
 
-  const isProtected = (!record && field.createReadonly) || (record && field.editReadonly) || isUnderContract || isSellingContractPayment || (record && record._lock_company && (field.key === 'company_id' || field.key === 'my_company' || field.key === 'company_entity' || field.optionsFrom === 'my_company' || field.optionsFrom === 'company'));
+  const isProtected = (!record && field.createReadonly) || (record && field.editReadonly) || isUnderContract || isSellingContractPayment || isPaymentTypeContract || (record && record._lock_company && (field.key === 'company_id' || field.key === 'my_company' || field.key === 'company_entity' || field.optionsFrom === 'my_company' || field.optionsFrom === 'company'));
   if (isProtected) {
     if (isSellingContractPayment) {
       val = '';
