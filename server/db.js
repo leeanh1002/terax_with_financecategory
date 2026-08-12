@@ -1503,6 +1503,11 @@ pool.query(`
     } catch (e) {
       console.error('Failed to run default permissions seed:', e);
     }
+    try {
+      await cleanLegacyEmails();
+    } catch (e) {
+      console.error('Failed to run cleanLegacyEmails migration:', e);
+    }
   })
   .catch(err => {
     console.error('Migration error properties:');
@@ -1513,6 +1518,96 @@ pool.query(`
     if (DEBUG_SQL) console.error('query:', err.query);
     console.error('stack:', err.stack);
   });
+}
+
+async function cleanLegacyEmails() {
+  const client = await pool.connect();
+  try {
+    console.log('[Migration] Starting cleanLegacyEmails to replace email -> employee_id...');
+    await client.query('BEGIN');
+
+    // 1. Update policy_and_program columns
+    const fields = ['tier1_approval', 'tier2_approval', 'tier3_approval', 'policy_lead', 'sr_owner'];
+    for (const f of fields) {
+      const res = await client.query(`
+        UPDATE policy_and_program p
+        SET "${f}" = e.employee_id
+        FROM employee e
+        WHERE p."${f}" LIKE '%@%'
+          AND (
+            LOWER(p."${f}") = LOWER(e.email)
+            OR LOWER(split_part(p."${f}", '@', 1)) = LOWER(e.username)
+            OR LOWER(split_part(p."${f}", '@', 1)) = LOWER(split_part(e.email, '@', 1))
+          )
+      `);
+      if (res.rowCount > 0) {
+        console.log(`[Migration] Updated policy_and_program.${f}: ${res.rowCount} rows`);
+      }
+    }
+
+    // 2. Update comment.tag column
+    const commentRes = await client.query(`
+      UPDATE comment c
+      SET tag = e.employee_id
+      FROM employee e
+      WHERE c.tag LIKE '%@%'
+        AND (
+          LOWER(c.tag) = LOWER(e.email)
+          OR LOWER(split_part(c.tag, '@', 1)) = LOWER(e.username)
+          OR LOWER(split_part(c.tag, '@', 1)) = LOWER(split_part(e.email, '@', 1))
+        )
+    `);
+    if (commentRes.rowCount > 0) {
+      console.log(`[Migration] Updated comment.tag: ${commentRes.rowCount} rows`);
+    }
+
+    // 3. Update request.sr_owner (text[] array)
+    const reqsRes = await client.query(`
+      SELECT request_id, sr_owner 
+      FROM request 
+      WHERE array_to_string(sr_owner, ',') LIKE '%@%'
+    `);
+    
+    if (reqsRes.rows.length > 0) {
+      console.log(`[Migration] Found ${reqsRes.rows.length} requests with emails in sr_owner.`);
+      const empRes = await client.query('SELECT employee_id, email, username FROM employee');
+      const employees = empRes.rows;
+      
+      const resolveEmail = (email) => {
+        const clean = email.trim().toLowerCase();
+        const prefix = clean.split('@')[0];
+        const match = employees.find(e => 
+          (e.email && e.email.trim().toLowerCase() === clean) ||
+          (e.username && e.username.trim().toLowerCase() === prefix) ||
+          (e.email && e.email.trim().toLowerCase().split('@')[0] === prefix)
+        );
+        return match ? match.employee_id : email;
+      };
+
+      for (const row of reqsRes.rows) {
+        const newOwner = row.sr_owner.map(o => {
+          if (o && o.includes('@')) {
+            return resolveEmail(o);
+          }
+          return o;
+        });
+        
+        await client.query(
+          'UPDATE request SET sr_owner = $1 WHERE request_id = $2',
+          [newOwner, row.request_id]
+        );
+      }
+      console.log(`[Migration] Updated request.sr_owner for ${reqsRes.rows.length} rows`);
+    }
+
+    await client.query('COMMIT');
+    console.log('[Migration] Finished cleanLegacyEmails successfully.');
+  } catch (err) {
+    await client.query('ROLLBACK');
+    console.error('[Migration] Error in cleanLegacyEmails:', err);
+  } finally {
+    client.release();
+  }
 }
 
 async function migrateCompanyData() {
