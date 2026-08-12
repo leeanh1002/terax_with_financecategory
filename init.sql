@@ -636,7 +636,8 @@ CREATE TABLE public.contract (
     updated_by character varying(50),
     updated_date timestamp without time zone,
     log jsonb DEFAULT '[]'::jsonb,
-    deleted_at timestamp without time zone
+    deleted_at timestamp without time zone,
+    department_id character varying
 );
 
 
