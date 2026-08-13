@@ -1057,7 +1057,8 @@ const MODULES = {
       { key: 'company_entity', label: 'My Company', labelKey: 'col.my_company', optionsFrom: 'my_company', optionValue: 'my_company_id', optionLabel: 'company_shortname', hidden: true },
       { key: 'transaction_managed_by', label: 'Transaction Managed By', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name' },
       { key: 'finance_control', label: 'Finance Control', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name' },
-      { key: 'account_infor', label: 'Account Info' }
+      { key: 'account_infor', label: 'Account Info' },
+      { key: 'id_request', label: 'Request ID' }
     ],
     fields: [
       { section: 'account summary' },
@@ -1074,6 +1075,7 @@ const MODULES = {
       { key: 'transaction_managed_by', label: 'TRANSACTION MANAGED BY', type: 'multiselect', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name', full: true },
       { key: 'finance_control', label: 'FINANCE CONTROL', type: 'multiselect', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name', full: true },
       { section: 'additional information' },
+      { key: 'id_request', label: 'REQUEST ID', type: 'text' },
       { key: 'account_infor', label: 'ACCOUNT INFOR', type: 'textarea', full: true }
     ],
     detailFields: [
@@ -1093,6 +1095,7 @@ const MODULES = {
       { key: 'transaction_managed_by', label: 'TRANSACTION MANAGED BY', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name' },
       { key: 'finance_control', label: 'FINANCE CONTROL', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name' },
       { section: 'additional information' },
+      { key: 'id_request', label: 'REQUEST ID' },
       { key: 'request', label: 'REQUEST', optionsFrom: 'request', optionValue: 'request_id', optionLabel: 'description', full: true },
       { key: 'account_infor', label: 'ACCOUNT INFOR' }
     ],
