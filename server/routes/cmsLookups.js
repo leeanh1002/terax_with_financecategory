@@ -4,7 +4,7 @@ const { Pool } = require('pg');
 const router = express.Router();
 
 const cmsPool = new Pool({
-  host: process.env.CMS_LOOKUP_DB_HOST || '10.91.1.100',
+  host: process.env.CMS_LOOKUP_DB_HOST || '10.91.1.51',
   port: parseInt(process.env.CMS_LOOKUP_DB_PORT || '30543', 10),
   user: process.env.CMS_LOOKUP_DB_USER || 'teraxadmin',
   password: process.env.CMS_LOOKUP_DB_PASSWORD || 'TeraX123!@#',

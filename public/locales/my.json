@@ -383,5 +383,19 @@
   "split_payment.cancel": "ပယ်ဖျက်ရန်",
   "split_payment.toast_saving": "ခွဲဝေမှုများကို သိမ်းဆည်းနေသည်...",
   "split_payment.toast_success": "ငွေပေးချေမှု ခွဲဝေမှု အောင်မြင်ပါသည်။",
-  "col.location_label": "တည်နေရာတံဆိပ်"
+  "col.location_label": "တည်နေရာတံဆိပ်",
+  "target_table.records_tab": "Target Records",
+  "target_table.records_title": "TARGET RECORDS TO MODIFY",
+  "target_table.loading_records": "Loading target records...",
+  "target_table.no_records": "No target records configured. Click Edit above to select records.",
+  "target_table.records_prefix": "Target records: ",
+  "target_table.col_detail": "Detailed Information",
+  "target_table.col_status": "Status",
+  "target_table.col_action": "Action",
+  "target_table.status_not_edited": "Not modified",
+  "target_table.status_edited": "Modified",
+  "target_table.status_deleted": "Deleted",
+  "target_table.locked_draft": "Locked (Awaiting Processing)",
+  "target_table.deleted_fallback": "Record ID {id} (Deleted)",
+  "target_table.general_fallback": "Record ID {id}"
 }

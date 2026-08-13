@@ -642,5 +642,19 @@
   "split_payment.save": "Lưu",
   "split_payment.cancel": "Đóng",
   "split_payment.toast_saving": "Đang lưu phân bổ...",
-  "split_payment.toast_success": "Phân bổ thanh toán thành công!"
+  "split_payment.toast_success": "Phân bổ thanh toán thành công!",
+  "target_table.records_tab": "Bản ghi mục tiêu",
+  "target_table.records_title": "BẢN GHI MỤC TIÊU CẦN THAO TÁC",
+  "target_table.loading_records": "Đang tải bản ghi mục tiêu...",
+  "target_table.no_records": "Chưa cấu hình bản ghi mục tiêu nào. Bấm Edit bên trên để chọn bản ghi.",
+  "target_table.records_prefix": "Bản ghi mục tiêu: ",
+  "target_table.col_detail": "Thông tin chi tiết",
+  "target_table.col_status": "Trạng thái",
+  "target_table.col_action": "Thao tác",
+  "target_table.status_not_edited": "Chưa chỉnh sửa",
+  "target_table.status_edited": "Đã chỉnh sửa",
+  "target_table.status_deleted": "Đã xóa",
+  "target_table.locked_draft": "Khóa (Chờ Processing)",
+  "target_table.deleted_fallback": "Bản ghi ID {id} (Đã xóa)",
+  "target_table.general_fallback": "Bản ghi ID {id}"
 }

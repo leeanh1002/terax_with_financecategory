@@ -869,6 +869,10 @@ pool.query(`
     ('edit_asset', 'request', NULL, 'Edit Asset', 'Edit asset records'),
     ('delete_asset', 'request', NULL, 'Delete Asset', 'Delete asset records'),
 
+    ('add_target_table', 'request', NULL, 'Add Target Table Config', 'Add target table config records'),
+    ('edit_target_table', 'request', NULL, 'Edit Target Table Config', 'Edit target table config records'),
+    ('delete_target_table', 'request', NULL, 'Delete Target Table Config', 'Delete target table config records'),
+
     ('add_mtr', 'request', NULL, 'Add Transaction', 'Add new money transaction records'),
     ('edit_mtr', 'request', NULL, 'Edit Transaction', 'Edit money transaction records'),
     ('delete_mtr', 'request', NULL, 'Delete Transaction', 'Delete money transaction records'),
@@ -1112,6 +1116,17 @@ pool.query(`
 
   CREATE INDEX IF NOT EXISTS idx_audit_logs_table_record ON audit_logs(table_name, record_id);
   CREATE INDEX IF NOT EXISTS idx_audit_logs_created_at ON audit_logs(created_at DESC);
+
+  -- Create target_table table if not exists
+  CREATE TABLE IF NOT EXISTS target_table (
+      target_table_id VARCHAR(50) PRIMARY KEY,
+      request VARCHAR(50),
+      type VARCHAR(50),
+      table_name VARCHAR(50),
+      record_ids TEXT[]
+  );
+
+
 
   -- Register / update the audit_log_trigger function and apply to all tables
   CREATE OR REPLACE FUNCTION audit_log_trigger()
@@ -1934,6 +1949,7 @@ async function seedDefaultPermissions() {
     'invoice', 'mtr', 'operation_program', 'account', 'service',
     'asset', 'exception_rules', 'action_rules', 'my_location',
     'request_activity_log', 'logs', 'finance', 'finance_logs',
+    'target_table',
     // Virtual dashboard views
     'my_request', 'my_approval', 'my_task', 'my_team',
     'cms_tenant_info', 'support',

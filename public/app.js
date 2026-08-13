@@ -879,7 +879,7 @@ function canUserEditRecord(moduleKey, record) {
   }
 
   // Child tables logic:
-  const childModules = ['payment', 'invoice', 'mtr', 'service', 'asset'];
+  const childModules = ['payment', 'invoice', 'mtr', 'service', 'asset', 'target_table'];
   if (childModules.includes(moduleKey)) {
     if (moduleKey === 'mtr') {
       const accountId = record.account;
@@ -910,13 +910,23 @@ function canUserEditRecord(moduleKey, record) {
       }
     }
 
-    if (authUser.role && authUser.role.toUpperCase() === 'SUPER ADMIN') return true;
-
-    // 1. Child-specific status constraints
     if (moduleKey === 'payment') {
       const payStatus = (record.payment_status || 'Draft').toLowerCase();
       if (payStatus !== 'draft') return false;
     }
+
+    if (moduleKey === 'target_table') {
+      const parentId = record.request || record.request_id;
+      if (parentId) {
+        const parentRequest = selectCache['request']?.find(r => String(r.request_id) === String(parentId));
+        if (parentRequest) {
+          const srStatus = (parentRequest.sr_status || '').toLowerCase();
+          if (srStatus !== 'draft' && srStatus !== 'rejected') return false;
+        }
+      }
+    }
+
+    if (authUser.role && authUser.role.toUpperCase() === 'SUPER ADMIN') return true;
 
     // 2. Parent request context checks
     const parentId = record.request || record.request_id;
@@ -996,7 +1006,7 @@ function canUserDeleteRecord(moduleKey, record) {
     return userEmail === creator || userEmail === requester;
   }
 
-  const childModules = ['payment', 'invoice', 'mtr', 'service', 'asset'];
+  const childModules = ['payment', 'invoice', 'mtr', 'service', 'asset', 'target_table'];
   if (childModules.includes(moduleKey)) {
     if (moduleKey === 'mtr') {
       const accountId = record.account;
@@ -1027,10 +1037,20 @@ function canUserDeleteRecord(moduleKey, record) {
       }
     }
 
-    // 1. Child-specific status constraints
     if (moduleKey === 'payment') {
       const payStatus = (record.payment_status || 'Draft').toLowerCase();
       if (payStatus !== 'draft') return false;
+    }
+
+    if (moduleKey === 'target_table') {
+      const parentId = record.request || record.request_id;
+      if (parentId) {
+        const parentRequest = selectCache['request']?.find(r => String(r.request_id) === String(parentId));
+        if (parentRequest) {
+          const srStatus = (parentRequest.sr_status || '').toLowerCase();
+          if (srStatus !== 'draft' && srStatus !== 'rejected') return false;
+        }
+      }
     }
 
     // 2. Parent request context checks
@@ -1551,6 +1571,47 @@ async function prefetchLookups(moduleKey, dataArr = typeof currentData !== 'unde
   const mod = MODULES[moduleKey];
   if (!mod) return;
   const promises = [];
+
+  if (moduleKey === 'target_table' && dataArr && Array.isArray(dataArr)) {
+    const tableGroups = {};
+    dataArr.forEach(row => {
+      const targetTable = row.table_name;
+      if (!targetTable) return;
+      const ids = Array.isArray(row.record_ids)
+        ? row.record_ids
+        : (typeof row.record_ids === 'string'
+            ? row.record_ids.split(',').map(s => s.trim().replace(/^\[|\]$/g, '')).filter(Boolean)
+            : []);
+      if (ids.length === 0) return;
+      if (!tableGroups[targetTable]) tableGroups[targetTable] = new Set();
+      ids.forEach(id => tableGroups[targetTable].add(id));
+    });
+
+    for (const [targetTable, idSet] of Object.entries(tableGroups)) {
+      const refMod = MODULES[targetTable];
+      if (!refMod) continue;
+      const pk = refMod.pk;
+      if (!pk) continue;
+
+      if (!selectCache[targetTable]) selectCache[targetTable] = [];
+      const existingVals = new Set(selectCache[targetTable].map(x => String(x[pk]).toLowerCase()));
+      const missingVals = Array.from(idSet).filter(id => !existingVals.has(String(id).toLowerCase()));
+
+      if (missingVals.length > 0) {
+        const endpoint = targetTable === 'policy' ? '/policies' : `/table/${targetTable}`;
+        const p = apiGet(`${endpoint}?${pk}=${missingVals.join(',')}&limit=500`).then(res => {
+          const records = res.data && Array.isArray(res.data) ? res.data : (Array.isArray(res) ? res : []);
+          records.forEach(r => {
+            if (!selectCache[targetTable].some(cached => String(cached[pk]) === String(r[pk]))) {
+              selectCache[targetTable].push(r);
+            }
+          });
+        }).catch(e => console.error(`Prefetch target table actual records error for ${targetTable}`, e));
+        promises.push(p);
+      }
+    }
+  }
+
   const smallTables = ['employee', 'department', 'my_company', 'policy', 'company', 'operation_program', 'account', 'v_finance', 'finance', 'cms_country', 'cms_province', 'cms_city', 'cms_currency'];
 
   const allFields = [...(mod.fields || []), ...(mod.columns || [])];
@@ -5159,6 +5220,48 @@ function renderGroupedRows(moduleKey, data, groupKeys, level, parentGroupId = ''
 }
 
 window.resolveVirtualColumn = function (moduleKey, colKey, row) {
+  if (moduleKey === 'target_table' && colKey === 'record_ids') {
+    const targetTable = row.table_name;
+    const recordIds = Array.isArray(row.record_ids)
+      ? row.record_ids
+      : (typeof row.record_ids === 'string'
+          ? row.record_ids.split(',').map(s => s.trim().replace(/^\[|\]$/g, '')).filter(Boolean)
+          : []);
+    
+    if (recordIds.length === 0) return '';
+
+    const getRecordLabel = (tbl, item) => {
+      if (tbl === 'employee') return item.full_name || '';
+      if (tbl === 'my_company') return item.company_shortname || '';
+      if (tbl === 'company') return item.company_shortname || '';
+      if (tbl === 'asset') return item.asset_name || '';
+      if (tbl === 'service') return item.service_name || '';
+      if (tbl === 'contact') return item.full_name || '';
+      if (tbl === 'policy') return item.policy_name || '';
+      return item.id || '';
+    };
+
+    const getPkName = (tbl) => {
+      if (tbl === 'employee') return 'employee_id';
+      if (tbl === 'my_company') return 'my_company_id';
+      if (tbl === 'company') return 'company_id';
+      if (tbl === 'asset') return 'office_asset_id';
+      if (tbl === 'service') return 'service_id';
+      if (tbl === 'contact') return 'contact_id';
+      if (tbl === 'policy') return 'policy_id';
+      return 'id';
+    };
+
+    const pkCol = getPkName(targetTable);
+    const cachedItems = selectCache[targetTable] || [];
+
+    const resolvedLabels = recordIds.map(id => {
+      const found = cachedItems.find(item => String(item[pkCol]) === String(id));
+      return found ? getRecordLabel(targetTable, found) : id;
+    });
+
+    return resolvedLabels.join(', ');
+  }
   if (moduleKey === 'my_location' && colKey === 'location_label') {
     const code = row.location_code || '';
     const empName = (typeof resolveSelectDisplayVal === 'function' ? resolveSelectDisplayVal('employee', row.responsible_employee) : '') || row.responsible_employee || '';
@@ -6079,6 +6182,9 @@ async function openDetailInternal(moduleKey, pkVal, force = false, silent = fals
         content.innerHTML = buildDetailViewHTML(moduleKey, record);
         if (moduleKey === 'cms_tenant_info') {
           loadTenantStatusStats();
+        }
+        if (moduleKey === 'target_table') {
+          window.loadTargetTableActualRecords(record);
         }
 
         // Restore tab buttons innerHTML/badges and active state
@@ -7917,6 +8023,9 @@ function buildDetailViewHTML(moduleKey, record) {
       ['processing', 'completed'].includes(detailProcessStatus);
 
     const allChildren = [];
+    if (moduleKey === 'target_table') {
+      allChildren.push('target_records');
+    }
     if (hasSidebar && pkVal !== 'VIRTUAL_OPPORTUNITY') {
       if (mod.children && mod.children.includes('ticket_comment')) allChildren.push('ticket_comment');
       else allChildren.push('comment');
@@ -7953,7 +8062,7 @@ function buildDetailViewHTML(moduleKey, record) {
 
       childrenToPush = childrenToPush.filter(childKey => {
         if (childKey === 'logs') return true;
-        if (!canShowDetailChildren) return false;
+        if (childKey !== 'target_table' && !canShowDetailChildren) return false;
 
         const isRequest = ['request', 'my_request', 'my_approval', 'my_task', 'my_team'].includes(moduleKey);
         if (isRequest) {
@@ -7963,6 +8072,7 @@ function buildDetailViewHTML(moduleKey, record) {
           if (childKey === 'contract') return activeElements.includes('CONTRACT');
           if (childKey === 'invoice') return activeElements.includes('CONTRACT');
           if (childKey === 'mtr') return activeElements.includes('CONTRACT');
+          if (childKey === 'target_table') return activeElements.includes('TARGET TABLE');
         }
         return true;
       });
@@ -8585,6 +8695,15 @@ function buildDetailViewHTML(moduleKey, record) {
           `;
 
       allChildren.forEach((childKey, idx) => {
+        if (childKey === 'target_records') {
+          const tabLabel = typeof t === 'function' ? t('target_table.records_tab', 'Target Records') : 'Target Records';
+          html += `
+            <button class="detail-tab ${idx === 0 ? 'active' : ''}" onclick="switchTab(this, '${childKey}')" id="tab-btn-${childKey}" style="display:inline-flex; align-items:center; gap:4px; white-space:nowrap;">
+              ${tabLabel} <span id="tab-count-${childKey}" style="font-size:11px; font-weight:700; color:#F97316;"></span>
+            </button>
+          `;
+          return;
+        }
         if (childKey === 'finance') {
           html += `
             <button class="detail-tab" onclick="switchTab(this, 'finance')" id="tab-btn-finance" style="display:inline-flex; align-items:center; gap:4px; white-space:nowrap;">Finance</button>
@@ -8618,6 +8737,18 @@ function buildDetailViewHTML(moduleKey, record) {
       `;
 
       for (const childKey of allChildren) {
+        if (childKey === 'target_records') {
+          const displayStyle = childKey === allChildren[0] ? 'flex' : 'none';
+          const loadingText = typeof t === 'function' ? t('target_table.loading_records', 'Loading target records...') : 'Loading target records...';
+          html += `
+            <div class="tab-pane" id="tab-pane-target_records" style="display:${displayStyle}; flex-direction:column; height:100%; width:100%; min-height:0; overflow-y:auto; padding: 4px;">
+              <div id="target-table-actual-records-container" style="flex:1; width:100%;">
+                <div style="padding:20px; text-align:center; color:#94A3B8; font-size:12px;">${loadingText}</div>
+              </div>
+            </div>
+          `;
+          continue;
+        }
         // Finance summary pane — rendered separately
         if (childKey === 'finance') {
           const displayStyle = allChildren[0] === 'finance' ? 'flex' : 'none';
@@ -8679,9 +8810,9 @@ function buildDetailViewHTML(moduleKey, record) {
         const initialDataStr = encodeURI(JSON.stringify(initialObj));
         const displayStyle = childKey === allChildren[0] ? 'flex' : 'none';
         const hideAddInMyApprovalChildren = moduleKey === 'my_approval'
-          && ['payment', 'invoice', 'mtr', 'service', 'asset'].includes(childKey);
+          && ['payment', 'invoice', 'mtr', 'service', 'asset', 'target_table'].includes(childKey);
         const hideAddInEmployeeChildren = (moduleKey === 'employee' || moduleKey === 'employee_active')
-          && ['asset', 'service', 'payment'].includes(childKey);
+          && ['asset', 'service', 'payment', 'target_table'].includes(childKey);
         let showChildAddButton = !hideAddInMyApprovalChildren
           && !hideAddInEmployeeChildren
           && isChildTableActionAllowed(childKey, 'add', moduleKey);
@@ -9321,6 +9452,8 @@ async function loadChildTable(childKey, parentKey, parentPkVal, customData) {
     }
     return;
   }
+
+
 
   if (childKey === 'logs') {
     if (!selectCache['employee']) {
@@ -11254,6 +11387,33 @@ async function renderFieldHTML(moduleKey, fieldOrig, record) {
         <input type="hidden" id="f-${field.key}" name="${field.key}" value="${escapeHTML(typeof val === 'string' ? val : JSON.stringify(val || []))}" />
       </div>
     `;
+  } else if (field.type === 'target_record_multiselect') {
+    let currentSelection = [];
+    if (record && record[field.key]) {
+      const rawVal = record[field.key];
+      if (Array.isArray(rawVal)) {
+        currentSelection = rawVal;
+      } else if (typeof rawVal === 'string') {
+        currentSelection = rawVal.split(',').map(s => s.trim().replace(/^\[|\]$/g, '')).filter(Boolean);
+      }
+    }
+    const checkboxes = currentSelection.map(val => {
+      return `<input type="checkbox" name="multi-${field.key}" value="${escapeHTML(val)}" checked style="display: none;" />`;
+    }).join('');
+    const selStr = currentSelection.length ? escapeHTML(JSON.stringify(currentSelection)) : '[]';
+
+    html += `
+      <div class="searchable-multiselect-container target-record-multiselect" id="container-${field.key}" data-field-key="${field.key}" data-selected="${selStr}" style="position: relative; width: 100%;">
+        <div class="checkbox-store" style="display: none;">${checkboxes}</div>
+        <div class="multiselect-trigger" style="display: flex; flex-wrap: wrap; gap: 6px; align-items: center; min-height: 40px; padding: 6px 12px; cursor: pointer; background: #ffffff; border: 1px solid #E5E7EB; border-radius: 8px; box-sizing: border-box;">
+          <div class="selected-pills" style="display: flex; flex-wrap: wrap; gap: 6px;"></div>
+          <input type="text" class="multiselect-search-input" placeholder="Search and select..." style="border: none; outline: none; background: transparent; flex: 1; min-width: 120px; font-size: 13px; padding: 0; margin: 0; height: 28px; color: #111827; font-family: inherit;" autocomplete="off" ${disabledAttr} />
+          <span class="material-symbols-rounded" style="color: #6B7280; margin-left: auto; font-size: 20px; pointer-events: none;">arrow_drop_down</span>
+        </div>
+        <div class="multiselect-dropdown-list" style="display: none; position: absolute; top: 100%; left: 0; right: 0; background: #ffffff; border: 1px solid #c1c5cb; border-radius: 8px; margin-top: 4px; max-height: 200px; overflow-y: auto; z-index: 9999; box-shadow: 0 10px 25px -3px rgba(0, 0, 0, 0.15); box-sizing: border-box; text-align: left;">
+        </div>
+      </div>
+    `;
   } else if (field.type === 'counter_party') {
     // Parse current value
     let currentType = 'company';
@@ -12161,14 +12321,14 @@ function collectFormData(moduleKey) {
     if (field.virtual) continue;
     const isSrOwner = field.key === 'sr_owner';
     const el = document.getElementById(`f-${field.key}`);
-    if (!el && field.type !== 'multiselect' && !isSrOwner) continue;
+    if (!el && field.type !== 'multiselect' && field.type !== 'target_record_multiselect' && !isSrOwner) continue;
     if (field.arrayField) {
       // Convert comma-separated string to array
       data[field.key] = el.value.split(',').map(s => s.trim()).filter(Boolean);
-    } else if (field.type === 'multiselect' || isSrOwner) {
+    } else if (field.type === 'multiselect' || field.type === 'target_record_multiselect' || isSrOwner) {
       const checkboxes = document.querySelectorAll(`input[name="multi-${field.key}"]:checked`);
       const selectedVals = Array.from(checkboxes).map(cb => cb.value);
-      if (moduleKey === 'permissions') {
+      if (moduleKey === 'permissions' || field.type === 'target_record_multiselect') {
         data[field.key] = selectedVals;
       } else {
         if (moduleKey === 'account' && ['transaction_managed_by', 'finance_control'].includes(field.key)) {
@@ -13568,8 +13728,8 @@ window.isChildTableActionAllowed = function (childKey, actionId, parentKey = cur
     || noChildAddDetailViews.includes(normalizedParentKey)
     || noChildAddDetailViews.includes(currentModule);
 
-  // These detail views never show child table add buttons, regardless of role.
-  if (actionId === 'add' && isNoChildAddDetailView) {
+  // These detail views never show child table add buttons, regardless of role (except target_table).
+  if (actionId === 'add' && isNoChildAddDetailView && childKey !== 'target_table') {
     return false;
   }
 
@@ -13586,7 +13746,7 @@ window.isChildTableActionAllowed = function (childKey, actionId, parentKey = cur
     return isActionAllowedWithContext(childKey, actionId, normalizedParentKey);
   }
 
-  const requestChildren = ['payment', 'invoice', 'mtr', 'service', 'asset', 'contract'];
+  const requestChildren = ['payment', 'invoice', 'mtr', 'service', 'asset', 'contract', 'target_table'];
   if (!requestChildren.includes(childKey)) {
     return isActionAllowedWithContext(childKey, actionId, normalizedParentKey);
   }
@@ -13640,7 +13800,12 @@ window.isChildTableActionAllowed = function (childKey, actionId, parentKey = cur
     // Processing / Completed: SR Owner or Policy Lead can add/duplicate child records
     const isProcessHandler = (processStatus === 'processing' || processStatus === 'completed') && (srOwnerArr.includes(userEmpId) || userEmpId === policyLead);
 
-    if (isProcessHandler) {
+    // Draft / Pending Approval: allowed to configure target_table
+    const isTargetTableConfigurePhase = childKey === 'target_table' &&
+      (['draft', 'not started yet', 'pending approval', 'pending'].includes(processStatus)) &&
+      (userEmpId === requester || userEmpId === creator || srOwnerArr.includes(userEmpId) || userEmpId === policyLead);
+
+    if (isProcessHandler || isTargetTableConfigurePhase) {
       return isActionAllowedWithContext(childKey, actionId, normalizedParentKey);
     } else {
       return false;
@@ -16154,6 +16319,205 @@ window.initializeSearchableDropdowns = function (container = document) {
     const pillsContainer = msContainer.querySelector('.selected-pills');
     const checkboxStore = msContainer.querySelector('.checkbox-store');
 
+    const isTargetMultiselect = msContainer.classList.contains('target-record-multiselect');
+    if (isTargetMultiselect) {
+      const getSelectedSet = () => {
+        const selected = new Set();
+        checkboxStore.querySelectorAll('input[type="checkbox"]:checked').forEach(cb => {
+          selected.add(cb.value);
+        });
+        return selected;
+      };
+
+      const getPkName = (tbl) => {
+        if (tbl === 'employee') return 'employee_id';
+        if (tbl === 'my_company') return 'my_company_id';
+        if (tbl === 'company') return 'company_id';
+        if (tbl === 'asset') return 'office_asset_id';
+        if (tbl === 'service') return 'service_id';
+        if (tbl === 'contact') return 'contact_id';
+        if (tbl === 'policy') return 'policy_id';
+        return 'id';
+      };
+
+      const getRecordLabel = (tbl, item) => {
+        if (tbl === 'employee') return `${item.full_name || ''} (${item.email || ''})`.trim();
+        if (tbl === 'my_company') return item.company_shortname || item.company_fullname || '';
+        if (tbl === 'company') return item.company_shortname || item.company_fullname || '';
+        if (tbl === 'asset') return `${item.asset_name || ''} [${item.office_asset_id || ''}]`.trim();
+        if (tbl === 'service') return item.service_name || item.service_id || '';
+        if (tbl === 'contact') return `${item.full_name || ''} (${item.email || ''})`.trim();
+        if (tbl === 'policy') return item.policy_name || item.policy_id || '';
+        return item.id || '';
+      };
+
+      const selectedIds = JSON.parse(msContainer.dataset.selected || '[]');
+      const currentTableEl = document.getElementById('f-table_name');
+      const currentTable = currentTableEl ? currentTableEl.value : '';
+
+      let localOptions = [];
+      const renderPills = () => {
+        pillsContainer.innerHTML = '';
+        const selected = getSelectedSet();
+        selected.forEach(val => {
+          const opt = localOptions.find(o => o.value === val);
+          const label = opt ? opt.label : val;
+          const pill = document.createElement('span');
+          pill.className = 'multiselect-pill';
+          pill.innerHTML = `
+            <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${escapeHTML(label)}</span>
+            <span class="remove-pill-btn">✕</span>
+          `;
+          pill.querySelector('.remove-pill-btn').addEventListener('click', (e) => {
+            e.stopPropagation();
+            const cb = checkboxStore.querySelector(`input[type="checkbox"][value="${val}"]`);
+            if (cb) {
+              cb.remove();
+            }
+            renderPills();
+          });
+          pillsContainer.appendChild(pill);
+        });
+        searchInput.placeholder = selected.size > 0 ? '' : 'Search and select...';
+      };
+
+      if (currentTable && selectedIds.length > 0) {
+        const pk = getPkName(currentTable);
+        const endpoint = currentTable === 'policy' ? '/policies' : `/table/${currentTable}`;
+        apiGet(`${endpoint}?${pk}=${selectedIds.join(',')}&limit=1000`).then(res => {
+          const rows = res.data && Array.isArray(res.data) ? res.data : (Array.isArray(res) ? res : []);
+          checkboxStore.innerHTML = '';
+          localOptions = rows.map(item => {
+            const val = String(item[pk]);
+            const lbl = getRecordLabel(currentTable, item);
+            const cb = document.createElement('input');
+            cb.type = 'checkbox';
+            cb.name = `multi-${fieldKey}`;
+            cb.value = val;
+            cb.checked = true;
+            cb.style.display = 'none';
+            checkboxStore.appendChild(cb);
+            return { value: val, label: lbl };
+          });
+          renderPills();
+        }).catch(err => console.warn('Failed to resolve target record labels:', err));
+      }
+
+      let searchTimeout = null;
+      const renderDropdownItems = async (query = '') => {
+        dropdownList.innerHTML = '';
+        const selectedTableEl = document.getElementById('f-table_name');
+        const selectedTable = selectedTableEl ? selectedTableEl.value : '';
+        if (!selectedTable) {
+          dropdownList.innerHTML = `<div class="searchable-dropdown-no-results">Vui lòng chọn bảng mục tiêu trước</div>`;
+          return;
+        }
+
+        dropdownList.innerHTML = `<div class="searchable-dropdown-no-results">Đang tìm kiếm...</div>`;
+        try {
+          const pk = getPkName(selectedTable);
+          const endpoint = selectedTable === 'policy' ? '/policies' : `/table/${selectedTable}`;
+          const res = await apiGet(`${endpoint}?search=${encodeURIComponent(query)}&limit=50`);
+          const rows = res.data && Array.isArray(res.data) ? res.data : (Array.isArray(res) ? res : []);
+
+          dropdownList.innerHTML = '';
+          if (rows.length === 0) {
+            dropdownList.innerHTML = `<div class="searchable-dropdown-no-results">No results found</div>`;
+            return;
+          }
+
+          const selected = getSelectedSet();
+          rows.forEach(item => {
+            const val = String(item[pk]);
+            const lbl = getRecordLabel(selectedTable, item);
+            const isChecked = selected.has(val);
+
+            if (!localOptions.some(o => o.value === val)) {
+              localOptions.push({ value: val, label: lbl });
+            }
+
+            const div = document.createElement('div');
+            div.className = 'searchable-dropdown-item';
+            div.style.cssText = `
+              display: flex;
+              align-items: center;
+              gap: 8px;
+              padding: 8px 12px;
+              font-size: 13px;
+              color: #1f2937;
+              cursor: pointer;
+              transition: background 0.15s ease;
+              text-align: left;
+            `;
+            div.innerHTML = `
+              <input type="checkbox" style="cursor: pointer; pointer-events: none;" ${isChecked ? 'checked' : ''} />
+              <span style="pointer-events: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${escapeHTML(lbl)}</span>
+            `;
+
+            div.addEventListener('click', (e) => {
+              e.stopPropagation();
+              let cb = checkboxStore.querySelector(`input[type="checkbox"][value="${val}"]`);
+              if (!cb) {
+                cb = document.createElement('input');
+                cb.type = 'checkbox';
+                cb.name = `multi-${fieldKey}`;
+                cb.value = val;
+                cb.style.display = 'none';
+                checkboxStore.appendChild(cb);
+              }
+              cb.checked = !cb.checked;
+              cb.dispatchEvent(new Event('change', { bubbles: true }));
+
+              renderPills();
+              const chk = div.querySelector('input[type="checkbox"]');
+              if (chk) chk.checked = cb.checked;
+            });
+
+            dropdownList.appendChild(div);
+          });
+        } catch (err) {
+          console.error('Search target records error:', err);
+          dropdownList.innerHTML = `<div class="searchable-dropdown-no-results" style="color:red;">Lỗi tải dữ liệu</div>`;
+        }
+      };
+
+      trigger.addEventListener('click', (e) => {
+        if (e.target !== searchInput) {
+          searchInput.focus();
+        }
+      });
+
+      searchInput.addEventListener('focus', () => {
+        dropdownList.style.display = 'block';
+        renderDropdownItems(searchInput.value.trim());
+      });
+
+      searchInput.addEventListener('input', () => {
+        dropdownList.style.display = 'block';
+        clearTimeout(searchTimeout);
+        searchTimeout = setTimeout(() => {
+          renderDropdownItems(searchInput.value.trim());
+        }, 300);
+      });
+
+      const clickOutsideHandler = (e) => {
+        if (!document.body.contains(msContainer)) {
+          document.removeEventListener('click', clickOutsideHandler);
+          return;
+        }
+        if (!msContainer.contains(e.target)) {
+          dropdownList.style.display = 'none';
+          searchInput.value = '';
+        }
+      };
+      document.addEventListener('click', clickOutsideHandler);
+
+      renderPills();
+      return;
+    }
+
+
+
     // Build the list of options from checkboxes
     const checkboxes = Array.from(checkboxStore.querySelectorAll('input[type="checkbox"]'));
     const optionsFrom = msContainer.dataset.optionsFrom;
@@ -16535,6 +16899,22 @@ window.initializeSearchableDropdowns = function (container = document) {
 
     morphToSearchable();
   });
+};
+
+window.handleTargetTableChange = function () {
+  const multiselectContainer = document.querySelector('.target-record-multiselect');
+  if (!multiselectContainer) return;
+  const checkboxStore = multiselectContainer.querySelector('.checkbox-store');
+  const pillsContainer = multiselectContainer.querySelector('.selected-pills');
+  const searchInput = multiselectContainer.querySelector('.multiselect-search-input');
+  
+  if (checkboxStore) checkboxStore.innerHTML = '';
+  if (pillsContainer) pillsContainer.innerHTML = '';
+  if (searchInput) {
+    searchInput.value = '';
+    searchInput.placeholder = 'Search and select...';
+  }
+  multiselectContainer.dataset.selected = '[]';
 };
 
 // Close any open suggestion list when clicking outside
@@ -17531,4 +17911,183 @@ window.openBulkAllocateProgramModal = function (moduleKey, ids) {
       resolve(true);
     };
   });
+};
+
+window.loadTargetTableActualRecords = async function (configRecord) {
+  const container = document.getElementById('target-table-actual-records-container');
+  if (!container) return;
+
+  container.innerHTML = `<div style="padding:20px;text-align:center;color:#64748B;font-size:12px;">Loading target records...</div>`;
+  
+  try {
+    const parentRequestVal = configRecord.request;
+    let processStatus = 'Draft';
+    if (parentRequestVal) {
+      try {
+        const reqRes = await apiGet(`/table/request/${parentRequestVal}`);
+        if (reqRes && reqRes.process_status) {
+          processStatus = reqRes.process_status;
+        }
+      } catch (e) {
+        console.warn('Failed to load parent request process status:', e);
+      }
+    }
+
+    const isProcessing = processStatus === 'Processing';
+    const isClosed = ['completed', 'closed'].includes(String(processStatus).toLowerCase());
+
+    const targetTable = configRecord.table_name;
+    const actionType = configRecord.type || 'Edit';
+    const recordIds = Array.isArray(configRecord.record_ids)
+      ? configRecord.record_ids
+      : (typeof configRecord.record_ids === 'string'
+          ? configRecord.record_ids.split(',').map(s => s.trim().replace(/^\[|\]$/g, '')).filter(Boolean)
+          : []);
+
+    // Update tab badge count
+    const countBadge = document.getElementById('tab-count-target_records');
+    if (countBadge) {
+      countBadge.textContent = recordIds.length > 0 ? recordIds.length : '';
+    }
+
+    if (recordIds.length === 0) {
+      const noRecordsMsg = typeof t === 'function' ? t('target_table.no_records', 'Chưa cấu hình bản ghi mục tiêu nào. Bấm Edit bên trên để chọn bản ghi.') : 'Chưa cấu hình bản ghi mục tiêu nào. Bấm Edit bên trên để chọn bản ghi.';
+      container.innerHTML = `
+        <div style="padding:16px; border:1px dashed #CBD5E1; border-radius:8px; text-align:center; color:#64748B; font-size:12.5px;">
+          ${noRecordsMsg}
+        </div>
+      `;
+      return;
+    }
+
+    const getPkName = (tbl) => {
+      if (tbl === 'employee') return 'employee_id';
+      if (tbl === 'my_company') return 'my_company_id';
+      if (tbl === 'company') return 'company_id';
+      if (tbl === 'asset') return 'office_asset_id';
+      if (tbl === 'service') return 'service_id';
+      if (tbl === 'contact') return 'contact_id';
+      if (tbl === 'policy') return 'policy_id';
+      return 'id';
+    };
+
+    const getRecordLabel = (tbl, item) => {
+      if (tbl === 'employee') return `${item.full_name || ''} (${item.email || ''})`.trim();
+      if (tbl === 'my_company') return item.company_shortname || item.company_fullname || '';
+      if (tbl === 'company') return item.company_shortname || item.company_fullname || '';
+      if (tbl === 'asset') return `${item.asset_name || ''} [${item.office_asset_id || ''}]`.trim();
+      if (tbl === 'service') return item.service_name || item.service_id || '';
+      if (tbl === 'contact') return `${item.full_name || ''} (${item.email || ''})`.trim();
+      if (tbl === 'policy') return item.policy_name || item.policy_id || '';
+      return item.id || '';
+    };
+
+    const pk = getPkName(targetTable);
+    const endpoint = targetTable === 'policy' ? '/policies' : `/table/${targetTable}`;
+    
+    let records = [];
+    try {
+      const recordsRes = await apiGet(`${endpoint}?${pk}=${recordIds.join(',')}&limit=1000`);
+      records = recordsRes.data && Array.isArray(recordsRes.data) ? recordsRes.data : (Array.isArray(recordsRes) ? recordsRes : []);
+    } catch (err) {
+      console.warn(`Failed to load target records for table ${targetTable}:`, err);
+    }
+
+    const displayTableName = targetTable.toUpperCase().replace(/_/g, ' ');
+    const badgeColor = actionType === 'Edit' ? '#2563EB' : '#DC2626';
+    const recordsPrefix = typeof t === 'function' ? t('target_table.records_prefix', 'Bản ghi mục tiêu: ') : 'Bản ghi mục tiêu: ';
+    const colDetail = typeof t === 'function' ? t('target_table.col_detail', 'Thông tin chi tiết') : 'Thông tin chi tiết';
+    const colStatus = typeof t === 'function' ? t('target_table.col_status', 'Trạng thái') : 'Trạng thái';
+    const colAction = typeof t === 'function' ? t('target_table.col_action', 'Thao tác') : 'Thao tác';
+
+    let htmlBlock = `
+      <div style="background:#FFF; border:1px solid #E2E8F0; border-radius:12px; box-shadow:0 1px 3px rgba(0,0,0,0.05); overflow:hidden;">
+        <div style="padding:14px 18px; background:#F8FAFC; border-bottom:1px solid #E2E8F0; display:flex; justify-content:space-between; align-items:center;">
+          <div style="display:flex; align-items:center; gap:8px;">
+            <span class="badge" style="background:${badgeColor}; color:#FFF; font-weight:600; padding:3px 8px; border-radius:6px; font-size:11px;">${actionType}</span>
+            <span style="font-weight:700; font-size:13px; color:#1E293B;">${recordsPrefix}${escapeHTML(displayTableName)}</span>
+          </div>
+        </div>
+        
+        <div style="overflow-x:auto;">
+          <table style="width:100%; border-collapse:collapse; font-size:12.5px; text-align:left;">
+            <thead>
+              <tr style="background:#FFF; border-bottom:1px solid #F1F5F9; color:#475569;">
+                <th style="padding:10px 18px; font-weight:600;">ID</th>
+                <th style="padding:10px 18px; font-weight:600;">${colDetail}</th>
+                <th style="padding:10px 18px; font-weight:600;">${colStatus}</th>
+                <th style="padding:10px 18px; font-weight:600; text-align:right;">${colAction}</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${recordIds.map(rowId => {
+                const row = records.find(r => String(r[pk]) === String(rowId));
+                
+                // Tracing edit/delete status
+                const logs = Array.isArray(configRecord.log) ? configRecord.log : [];
+                const logEntry = logs.find(l => String(l.record_id) === String(rowId));
+                
+                let statusText = typeof t === 'function' ? t('target_table.status_not_edited', 'Chưa chỉnh sửa') : 'Chưa chỉnh sửa';
+                let statusStyle = 'color: #64748B; font-style: italic;';
+                if (logEntry) {
+                  if (logEntry.action === 'Delete') {
+                    statusText = typeof t === 'function' ? t('target_table.status_deleted', 'Đã xóa') : 'Đã xóa';
+                    statusStyle = 'color: #EF4444; font-weight: 600;';
+                  } else {
+                    statusText = typeof t === 'function' ? t('target_table.status_edited', 'Đã chỉnh sửa') : 'Đã chỉnh sửa';
+                    statusStyle = 'color: #10B981; font-weight: 600;';
+                  }
+                }
+
+                const isDeletedState = logEntry && logEntry.action === 'Delete';
+                const rowLabel = isDeletedState
+                  ? (typeof t === 'function' ? t('target_table.deleted_fallback', 'Bản ghi ID {id} (Đã xóa)').replace('{id}', rowId) : `Bản ghi ID ${rowId} (Đã xóa)`)
+                  : (row ? getRecordLabel(targetTable, row) : (typeof t === 'function' ? t('target_table.general_fallback', 'Bản ghi ID {id}').replace('{id}', rowId) : `Bản ghi ID ${rowId}`));
+
+                let actionBtn = '';
+                if (isProcessing) {
+                  if (isDeletedState) {
+                    actionBtn = `<span style="font-size:11px; color:#EF4444; font-style:italic;">${typeof t === 'function' ? t('target_table.status_deleted', 'Đã xóa') : 'Đã xóa'}</span>`;
+                  } else {
+                    if (actionType === 'Edit') {
+                      actionBtn = `
+                        <button class="btn" onclick="openEditModal('${targetTable}', '${rowId}')" style="background:#2563EB; color:#FFF; border:none; padding:4px 10px; font-size:11.5px; font-weight:600; border-radius:6px; height:28px; cursor:pointer; display:inline-flex; align-items:center; gap:4px;">
+                          <span class="material-symbols-rounded" style="font-size:14px;">edit</span> Edit Record
+                        </button>
+                      `;
+                    } else {
+                      actionBtn = `
+                        <button class="btn" onclick="confirmDelete('${targetTable}', '${rowId}', '${escapeHTML(rowLabel)}')" style="background:#DC2626; color:#FFF; border:none; padding:4px 10px; font-size:11.5px; font-weight:600; border-radius:6px; height:28px; cursor:pointer; display:inline-flex; align-items:center; gap:4px;">
+                          <span class="material-symbols-rounded" style="font-size:14px;">delete</span> Delete Record
+                        </button>
+                      `;
+                    }
+                  }
+                } else {
+                  const lockedText = typeof t === 'function' ? t('target_table.locked_draft', 'Khóa (Chờ Processing)') : 'Khóa (Chờ Processing)';
+                  actionBtn = `
+                    <span style="font-size:11px; color:#94A3B8; font-style:italic;">${lockedText}</span>
+                  `;
+                }
+
+                return `
+                  <tr style="border-bottom:1px solid #F1F5F9; transition:background 0.1s;" onmouseover="this.style.background='#F8FAFC'" onmouseout="this.style.background='none'">
+                    <td style="padding:10px 18px; font-family:monospace; color:#64748B;">${escapeHTML(rowId)}</td>
+                    <td style="padding:10px 18px; font-weight:600; color:#1E293B;">${escapeHTML(rowLabel)}</td>
+                    <td style="padding:10px 18px; font-size:12px; ${statusStyle}">${escapeHTML(statusText)}</td>
+                    <td style="padding:10px 18px; text-align:right;">${actionBtn}</td>
+                  </tr>
+                `;
+              }).join('')}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+
+    container.innerHTML = htmlBlock;
+  } catch (err) {
+    console.error('Error rendering target table actual records:', err);
+    container.innerHTML = `<div style="padding:16px; color:#DC2626; font-size:12.5px;">Lỗi tải bản ghi thực tế: ${err.message}</div>`;
+  }
 };

@@ -345,7 +345,7 @@ const ALLOWED_TABLES = [
   'my_location', 'cms_tenant_info',
   'ticket', 'ticket_comment', 'ticket_type',
   'v_finance', 'finance', 'finance_logs',
-  'v_department', 'v_department_select'
+  'v_department', 'v_department_select', 'target_table'
 ];
 
 // Validate dynamic table names to prevent SQL Injection and unauthorized table access
@@ -1644,6 +1644,16 @@ router.post('/:tableName', async (req, res) => {
   try {
     await client.query('BEGIN');
 
+    if (tableName === 'target_table') {
+      if (data.record_ids !== undefined && data.record_ids !== null) {
+        if (Array.isArray(data.record_ids)) {
+          data.record_ids = data.record_ids.map(s => s.trim().replace(/^\[|\]$/g, '')).filter(Boolean);
+        } else if (typeof data.record_ids === 'string') {
+          data.record_ids = data.record_ids.split(',').map(s => s.trim().replace(/^\[|\]$/g, '')).filter(Boolean);
+        }
+      }
+    }
+
     if (tableName === 'request') {
       if (!data.requester) data.requester = userEmployeeId;
       if (!data.sr_creater) data.sr_creater = userEmployeeId;
@@ -1651,6 +1661,17 @@ router.post('/:tableName', async (req, res) => {
 
       // Validate request type restrictions
       await validateRequestTypeRestrictions(data.requester, data.request_type, client);
+
+      if ((!data.elements || data.elements.length === 0) && data.request_type) {
+        try {
+          const pRes = await client.query('SELECT elements FROM policy_and_program WHERE policy_id::text = $1', [data.request_type]);
+          if (pRes.rows.length > 0 && pRes.rows[0].elements) {
+            data.elements = pRes.rows[0].elements;
+          }
+        } catch (errPolicy) {
+          console.error('Error fetching policy elements in POST request creation:', errPolicy);
+        }
+      }
 
       // Default statuses like AppSheet
       if (['Submit', 'Submitted'].includes(data.sr_status)) data.sr_status = 'Pending Approval';
@@ -1798,7 +1819,7 @@ router.post('/:tableName', async (req, res) => {
           }
         }
       }
-  const requestChildren = ['payment', 'invoice', 'mtr', 'service', 'asset'];
+  const requestChildren = ['payment', 'invoice', 'mtr', 'service', 'asset', 'target_table'];
       if (requestChildren.includes(tableName)) {
         const userRole = req.user && req.user.role ? req.user.role : '';
         const reqId = data.request;
@@ -1953,9 +1974,54 @@ router.put('/:tableName/:id', async (req, res) => {
   }
   const user = getUserFromReq(req);
   const viewName = req.query.view || tableName;
-  const isAllowed = await checkPermission('action_rules', `edit_${tableName}`, user, viewName);
+  let isAllowed = await checkPermission('action_rules', `edit_${tableName}`, user, viewName);
   if (!isAllowed) {
-    return res.status(403).json({ error: 'Access denied: You do not have permission to edit records.' });
+    const targetTablesToCheck = ['employee', 'my_company', 'company', 'asset', 'service', 'contact', 'policy_and_program'];
+    const checkTable = tableName === 'policy' ? 'policy_and_program' : tableName;
+    if (targetTablesToCheck.includes(checkTable)) {
+      try {
+        const activeRequestsRes = await pool.query(
+          `SELECT t.request FROM target_table t
+           JOIN request r ON t.request = r.request_id
+           WHERE t.table_name = $1 AND $2 = ANY(t.record_ids) AND t.type = 'Edit' AND r.process_status = 'Processing'`,
+          [tableName, id]
+        );
+        let foundAuthorizedRequest = false;
+        for (const row of activeRequestsRes.rows) {
+          const reqId = row.request;
+          const reqRes = await pool.query(
+            `SELECT requester, sr_creater, policy_lead, sr_owner FROM request WHERE request_id = $1`,
+            [reqId]
+          );
+          if (reqRes.rows.length > 0) {
+            const request = reqRes.rows[0];
+            const requester = (request.requester || '').toLowerCase();
+            const srCreater = (request.sr_creater || '').toLowerCase();
+            const policyLead = (request.policy_lead || '').toLowerCase();
+            const uId = (user.employee_id || '').toLowerCase();
+            const uEmail = (user.email || '').toLowerCase();
+            const srOwnerArr = Array.isArray(request.sr_owner)
+              ? request.sr_owner.map(s => s.toLowerCase())
+              : (request.sr_owner ? [request.sr_owner.toLowerCase()] : []);
+            if (requester === uId || requester === uEmail ||
+                srCreater === uId || srCreater === uEmail ||
+                policyLead === uId || policyLead === uEmail ||
+                srOwnerArr.includes(uId) || srOwnerArr.includes(uEmail)) {
+              foundAuthorizedRequest = true;
+              break;
+            }
+          }
+        }
+        if (foundAuthorizedRequest) {
+          isAllowed = true;
+        }
+      } catch (err) {
+        console.error('[target_table authorization check error]', err);
+      }
+    }
+    if (!isAllowed) {
+      return res.status(403).json({ error: 'Access denied: You do not have permission to edit records.' });
+    }
   }
 
   const { pk: queryPk } = req.query;
@@ -1985,7 +2051,7 @@ router.put('/:tableName/:id', async (req, res) => {
   // Fetch old record for logging and permission check
   let oldRecord = null;
   let oldLog = '';
-  const requestChildren = ['payment', 'invoice', 'mtr', 'service', 'asset'];
+  const requestChildren = ['payment', 'invoice', 'mtr', 'service', 'asset', 'target_table'];
   if (colLog || colUpdatedBy || requestChildren.includes(tableName) || tableName === 'request') {
     try {
       let query = `SELECT * FROM "${tableName}" WHERE (${pk} = $1`;
@@ -2277,7 +2343,6 @@ router.put('/:tableName/:id', async (req, res) => {
     }
   }
 
-  // Normalize elements and sr_owner to array if present
   if (tableName === 'request') {
     if (data.elements !== undefined && data.elements !== null) {
       if (Array.isArray(data.elements)) {
@@ -2291,6 +2356,16 @@ router.put('/:tableName/:id', async (req, res) => {
         data.sr_owner = data.sr_owner.map(s => s.trim().replace(/^\[|\]$/g, '').toLowerCase()).filter(Boolean);
       } else if (typeof data.sr_owner === 'string') {
         data.sr_owner = data.sr_owner.split(',').map(s => s.trim().replace(/^\[|\]$/g, '').toLowerCase()).filter(Boolean);
+      }
+    }
+  }
+
+  if (tableName === 'target_table') {
+    if (data.record_ids !== undefined && data.record_ids !== null) {
+      if (Array.isArray(data.record_ids)) {
+        data.record_ids = data.record_ids.map(s => s.trim().replace(/^\[|\]$/g, '')).filter(Boolean);
+      } else if (typeof data.record_ids === 'string') {
+        data.record_ids = data.record_ids.split(',').map(s => s.trim().replace(/^\[|\]$/g, '')).filter(Boolean);
       }
     }
   }
@@ -2370,6 +2445,38 @@ router.put('/:tableName/:id', async (req, res) => {
       values
     );
     if (result.rows.length === 0) return res.status(404).json({ error: 'Record not found' });
+
+    // Update target_table configuration log if this record is a target of an active request
+    try {
+      const activeConfigs = await pool.query(
+        `SELECT t.target_table_id, t.log FROM target_table t
+         JOIN request r ON t.request = r.request_id
+         WHERE t.table_name = $1 AND $2 = ANY(t.record_ids) AND t.type = 'Edit' AND r.process_status = 'Processing'`,
+        [tableName, id]
+      );
+      for (const row of activeConfigs.rows) {
+        let currentLogs = [];
+        try {
+          currentLogs = typeof row.log === 'string' ? JSON.parse(row.log) : (Array.isArray(row.log) ? row.log : []);
+        } catch (e) {
+          currentLogs = [];
+        }
+        // Avoid duplicates: remove previous log entry for this record if exists
+        currentLogs = currentLogs.filter(l => String(l.record_id) !== String(id));
+        currentLogs.push({
+          record_id: id,
+          action: 'Edit',
+          user: userEmployeeId,
+          timestamp: new Date().toISOString()
+        });
+        await pool.query(
+          `UPDATE target_table SET log = $1 WHERE target_table_id = $2`,
+          [JSON.stringify(currentLogs), row.target_table_id]
+        );
+      }
+    } catch (logErr) {
+      console.error('[target_table edit logging error]', logErr);
+    }
 
     // Handle finance splits logging for payment, contract, and invoice
     if (tableName === 'payment') {
@@ -2649,9 +2756,54 @@ router.delete('/:tableName/:id', async (req, res) => {
   }
 
   const viewName = req.query.view || tableName;
-  const isAllowed = await checkPermission('action_rules', `delete_${tableName}`, user, viewName);
+  let isAllowed = await checkPermission('action_rules', `delete_${tableName}`, user, viewName);
   if (!isAllowed) {
-    return res.status(403).json({ error: 'Access denied: You do not have permission to delete records.' });
+    const targetTablesToCheck = ['employee', 'my_company', 'company', 'asset', 'service', 'contact', 'policy_and_program'];
+    const checkTable = tableName === 'policy' ? 'policy_and_program' : tableName;
+    if (targetTablesToCheck.includes(checkTable)) {
+      try {
+        const activeRequestsRes = await pool.query(
+          `SELECT t.request FROM target_table t
+           JOIN request r ON t.request = r.request_id
+           WHERE t.table_name = $1 AND $2 = ANY(t.record_ids) AND t.type = 'Delete' AND r.process_status = 'Processing'`,
+          [tableName, id]
+        );
+        let foundAuthorizedRequest = false;
+        for (const row of activeRequestsRes.rows) {
+          const reqId = row.request;
+          const reqRes = await pool.query(
+            `SELECT requester, sr_creater, policy_lead, sr_owner FROM request WHERE request_id = $1`,
+            [reqId]
+          );
+          if (reqRes.rows.length > 0) {
+            const request = reqRes.rows[0];
+            const requester = (request.requester || '').toLowerCase();
+            const srCreater = (request.sr_creater || '').toLowerCase();
+            const policyLead = (request.policy_lead || '').toLowerCase();
+            const uId = (user.employee_id || '').toLowerCase();
+            const uEmail = (user.email || '').toLowerCase();
+            const srOwnerArr = Array.isArray(request.sr_owner)
+              ? request.sr_owner.map(s => s.toLowerCase())
+              : (request.sr_owner ? [request.sr_owner.toLowerCase()] : []);
+            if (requester === uId || requester === uEmail ||
+                srCreater === uId || srCreater === uEmail ||
+                policyLead === uId || policyLead === uEmail ||
+                srOwnerArr.includes(uId) || srOwnerArr.includes(uEmail)) {
+              foundAuthorizedRequest = true;
+              break;
+            }
+          }
+        }
+        if (foundAuthorizedRequest) {
+          isAllowed = true;
+        }
+      } catch (err) {
+        console.error('[target_table delete authorization check error]', err);
+      }
+    }
+    if (!isAllowed) {
+      return res.status(403).json({ error: 'Access denied: You do not have permission to delete records.' });
+    }
   }
 
   const pk = getPrimaryKey(tableName);
@@ -2750,7 +2902,7 @@ router.delete('/:tableName/:id', async (req, res) => {
         }
       }
     }
-    const requestChildren = ['payment', 'invoice', 'mtr', 'service', 'asset'];
+    const requestChildren = ['payment', 'invoice', 'mtr', 'service', 'asset', 'target_table'];
     if (requestChildren.includes(tableName)) {
       let selectQuery = `SELECT request FROM "${tableName}" WHERE (${pk} = $1`;
       if (hasIdCol && pk !== 'id') {
@@ -2797,6 +2949,40 @@ router.delete('/:tableName/:id', async (req, res) => {
       }
     }
     const result = await getPoolForTable(tableName).query(query, [id]);
+
+    // Update target_table configuration log if this record is deleted under an active request
+    if (result.rows.length > 0) {
+      try {
+        const activeConfigs = await pool.query(
+          `SELECT t.target_table_id, t.log FROM target_table t
+           JOIN request r ON t.request = r.request_id
+           WHERE t.table_name = $1 AND $2 = ANY(t.record_ids) AND t.type = 'Delete' AND r.process_status = 'Processing'`,
+          [tableName, id]
+        );
+        for (const row of activeConfigs.rows) {
+          let currentLogs = [];
+          try {
+            currentLogs = typeof row.log === 'string' ? JSON.parse(row.log) : (Array.isArray(row.log) ? row.log : []);
+          } catch (e) {
+            currentLogs = [];
+          }
+          // Avoid duplicates
+          currentLogs = currentLogs.filter(l => String(l.record_id) !== String(id));
+          currentLogs.push({
+            record_id: id,
+            action: 'Delete',
+            user: userEmployeeId,
+            timestamp: new Date().toISOString()
+          });
+          await pool.query(
+            `UPDATE target_table SET log = $1 WHERE target_table_id = $2`,
+            [JSON.stringify(currentLogs), row.target_table_id]
+          );
+        }
+      } catch (logErr) {
+        console.error('[target_table delete logging error]', logErr);
+      }
+    }
     if (tableName === 'payment' || tableName === 'invoice') {
       const source = tableName.charAt(0).toUpperCase() + tableName.slice(1);
       await getPoolForTable(tableName).query(
@@ -2943,7 +3129,7 @@ async function validateRequestTypeRestrictions(requesterEmail, requestType, clie
 }
 
 async function validateRequestChildPermissions(tableName, requestId, userEmployeeId, userRole, client = pool) {
-  const requestChildren = ['payment', 'invoice', 'mtr', 'service', 'asset'];
+  const requestChildren = ['payment', 'invoice', 'mtr', 'service', 'asset', 'target_table'];
   if (!requestChildren.includes(tableName)) return;
 
   if (userRole && userRole.toUpperCase() === 'SUPER ADMIN') return;
@@ -2964,6 +3150,12 @@ async function validateRequestChildPermissions(tableName, requestId, userEmploye
   const srStatus = (req.sr_status || '').toLowerCase();
   const processStatus = (req.process_status || '').toLowerCase();
   const email = (userEmployeeId || '').toLowerCase();
+
+  if (tableName === 'target_table') {
+    if (srStatus !== 'draft' && srStatus !== 'rejected') {
+      throw new Error('Cấu hình Target Table chỉ được phép chỉnh sửa hoặc xóa khi Yêu cầu ở trạng thái Draft hoặc Rejected.');
+    }
+  }
 
   const srOwnerArr = Array.isArray(req.sr_owner)
     ? req.sr_owner.map(s => s.toLowerCase())

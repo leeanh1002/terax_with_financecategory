@@ -23,7 +23,7 @@ const ALLOWED_TABLES = [
   'my_location', 'ticket',
   'ticket_type', 'ticket_comment',
   'v_finance', 'finance', 'finance_logs',
-  'v_department', 'v_department_select'
+  'v_department', 'v_department_select', 'target_table'
 ];
 
 function isValidTable(tableName) {

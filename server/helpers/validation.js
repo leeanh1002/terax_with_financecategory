@@ -134,6 +134,14 @@ const myCompanySchema = z.object({
   status: z.enum(['Active', 'Inactive']).default('Active')
 }).passthrough();
 
+// Schema for Target Table validation
+const targetTableSchema = z.object({
+  type: z.enum(['Edit', 'Delete']),
+  table_name: z.string().min(1, 'Table name là bắt buộc'),
+  record_ids: z.union([z.array(z.string()), z.string()]).optional().nullable(),
+  request: z.string().optional().nullable()
+}).passthrough();
+
 // Table Schemas Mapping
 const tableSchemas = {
   employee: employeeSchema,
@@ -144,7 +152,8 @@ const tableSchemas = {
   asset: assetSchema,
   ticket: ticketSchema,
   support: ticketSchema,
-  my_company: myCompanySchema
+  my_company: myCompanySchema,
+  target_table: targetTableSchema
 };
 
 function validateTableData(tableName, data, isUpdate = false) {
@@ -174,5 +183,6 @@ module.exports = {
   paymentSchema,
   serviceSchema,
   assetSchema,
-  myCompanySchema
+  myCompanySchema,
+  targetTableSchema
 };

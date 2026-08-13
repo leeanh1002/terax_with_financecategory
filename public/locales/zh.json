@@ -383,5 +383,19 @@
   "split_payment.cancel": "取消",
   "split_payment.toast_saving": "正在保存分摊...",
   "split_payment.toast_success": "付款分摊成功！",
-  "col.location_label": "地点标签"
+  "col.location_label": "地点标签",
+  "target_table.records_tab": "目标记录",
+  "target_table.records_title": "待修改目标记录",
+  "target_table.loading_records": "正在加载目标记录...",
+  "target_table.no_records": "尚未配置目标记录。请点击上方的编辑以选择记录。",
+  "target_table.records_prefix": "目标记录：",
+  "target_table.col_detail": "详细信息",
+  "target_table.col_status": "状态",
+  "target_table.col_action": "操作",
+  "target_table.status_not_edited": "未修改",
+  "target_table.status_edited": "已修改",
+  "target_table.status_deleted": "已删除",
+  "target_table.locked_draft": "已锁定（等待处理）",
+  "target_table.deleted_fallback": "记录 ID {id} （已删除）",
+  "target_table.general_fallback": "记录 ID {id}"
 }

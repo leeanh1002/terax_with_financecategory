@@ -423,7 +423,7 @@ const MODULES = {
       { key: 'department_id', label: 'Restrict to Department', type: 'select', optionsFrom: 'department', optionValue: 'department_id', optionLabel: 'department_name', required: true },
       { key: 'procedure_link', label: 'Procedure Link', type: 'text', full: true },
       { key: 'procedure_file', label: 'Procedure File', type: 'text', full: true },
-      { key: 'elements', label: 'Elements', type: 'multiselect', options: ['CONTRACT', 'PAYMENT', 'SERVICE', 'ASSET'], full: true, required: true },
+      { key: 'elements', label: 'Elements', type: 'multiselect', options: ['CONTRACT', 'PAYMENT', 'SERVICE', 'ASSET', 'INVOICE', 'TARGET TABLE'], full: true, required: true },
       
       // Hidden logic fields
       { key: 'tier1_name', label: 'T1 Name', hidden: true },
@@ -503,7 +503,7 @@ const MODULES = {
     endpoint: '/table/request',
     pk: 'request_id',
     icon: '🛠️',
-    children: ['comment', 'payment', 'invoice', 'mtr', 'service', 'asset', 'contract', 'logs'],
+    children: ['comment', 'payment', 'invoice', 'mtr', 'service', 'asset', 'contract', 'target_table', 'logs'],
     columns: [
       { key: 'request_id', label: 'ID', hidden: true },
       { key: 'description', label: 'Description' },
@@ -536,7 +536,7 @@ const MODULES = {
       { key: 'process_type_description', label: 'PROCESS TYPE DESCRIPTION', type: 'textarea', createReadonly: true, editReadonly: true, full: true },
       { key: 'description', label: 'DESCRIPTION', type: 'textarea', full: true, required: true },
       { section: 'request detail' },
-      { key: 'elements', label: 'ELEMENTS', type: 'multiselect', options: ['Payment', 'Invoice', 'MTR', 'Service', 'Asset', 'Contract'], createHidden: true, editReadonly: true, full: true },
+      { key: 'elements', label: 'ELEMENTS', type: 'multiselect', options: ['Payment', 'Invoice', 'MTR', 'Service', 'Asset', 'Contract', 'Target table'], createHidden: true, editReadonly: true, full: true },
       { key: 'comment', label: 'COMMENT', type: 'textarea', full: true },
       { key: 'file', label: 'FILE', type: 'file', full: true },
           ],
@@ -1121,6 +1121,47 @@ const MODULES = {
     children: ['mtr']
   },
 
+  target_table: {
+    label: 'Target table',
+    subtitle: 'Manage target records to Edit/Delete',
+    endpoint: '/table/target_table',
+    pk: 'target_table_id',
+    icon: '🎯',
+    columns: [
+      { key: 'target_table_id', label: 'ID', hidden: true },
+      { key: 'type', label: 'Type' },
+      { key: 'table_name', label: 'Table' },
+      { key: 'record_ids', label: 'Record IDs' }
+    ],
+    fields: [
+      { key: 'type', label: 'TYPE', type: 'segmented', options: ['Edit', 'Delete'], defaultValue: 'Edit', required: true },
+      { 
+        key: 'table_name', 
+        label: 'TABLE', 
+        type: 'select', 
+        options: [
+          { value: 'employee', label: 'Employee' },
+          { value: 'my_company', label: 'My Company' },
+          { value: 'company', label: 'Customer' },
+          { value: 'asset', label: 'Asset' },
+          { value: 'service', label: 'Service' },
+          { value: 'contact', label: 'Contact' },
+          { value: 'policy', label: 'Process' }
+        ], 
+        required: true, 
+        onchange: 'handleTargetTableChange()' 
+      },
+      { key: 'record_ids', label: 'RECORD IDS', type: 'target_record_multiselect', full: true, required: true },
+      { key: 'request', label: 'REQUEST', type: 'select', optionsFrom: 'request', optionValue: 'request_id', optionLabel: 'description', hidden: true }
+    ],
+    detailFields: [
+      { key: 'type', label: 'Type' },
+      { key: 'table_name', label: 'Table' },
+      { key: 'record_ids', label: 'Record IDs' }
+    ],
+    displayName: (r) => `${r.type} ${r.table_name}: ${Array.isArray(r.record_ids) ? r.record_ids.join(', ') : r.record_ids || ''}`
+  },
+
   service: {
     label: 'Services',
     subtitle: 'Manage company services',
@@ -1280,7 +1321,7 @@ const MODULES = {
         // My Views
         'my_request', 'my_approval', 'my_task', 'my_team',
         // Request process tables
-        'request', 'comment', 'payment', 'invoice', 'mtr', 'service', 'asset',
+        'request', 'comment', 'payment', 'invoice', 'mtr', 'service', 'asset', 'target_table',
         // Organization
         'my_company', 'department', 'employee', 'employee_active',
         // Process & configuration
