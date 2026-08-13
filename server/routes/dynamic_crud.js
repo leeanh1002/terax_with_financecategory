@@ -990,7 +990,8 @@ router.get('/:tableName', async (req, res) => {
       ) as "${tableName}"`;
     } else if (tableName === 'asset') {
       baseTableOrCTE = `(
-        SELECT a.*, COALESCE(mc_owner.company_shortname, mc_req.company_shortname) as company_id, e.full_name as current_owner_name
+        SELECT a.*, COALESCE(mc_owner.company_shortname, mc_req.company_shortname) as company_id, 
+               (CASE WHEN LOWER(COALESCE(e.status, '')) = 'inactive' THEN COALESCE(e.email, e.username, e.full_name) ELSE CASE WHEN e.email IS NOT NULL AND e.email <> '' THEN e.full_name || ' (' || e.email || ')' ELSE e.full_name END END) as current_owner_name
         FROM "asset" a
         LEFT JOIN "employee" e ON a.current_owner = e.employee_id
         LEFT JOIN "my_company" mc_owner ON e.company_id = mc_owner.my_company_id
@@ -1000,7 +1001,8 @@ router.get('/:tableName', async (req, res) => {
       ) as "${tableName}"`;
     } else if (tableName === 'service') {
       baseTableOrCTE = `(
-        SELECT s.*, COALESCE(s.my_company, mc.company_shortname) as company_id, e.full_name as requester,
+        SELECT s.*, COALESCE(s.my_company, mc.company_shortname) as company_id, 
+               (CASE WHEN LOWER(COALESCE(e.status, '')) = 'inactive' THEN COALESCE(e.email, e.username, e.full_name) ELSE CASE WHEN e.email IS NOT NULL AND e.email <> '' THEN e.full_name || ' (' || e.email || ')' ELSE e.full_name END END) as requester,
           0::numeric as value,
           null::text as currency,
           0::numeric as value_in_base_currency
@@ -1021,8 +1023,9 @@ router.get('/:tableName', async (req, res) => {
       ) as "${tableName}"`;
     } else if (tableName === 'payment') {
       baseTableOrCTE = `(
-        SELECT p.*, mc.company_shortname as company_id, p.counter_party as company, e.full_name as requester,
-          ROUND(COALESCE(p.total_value, COALESCE(p.value, 0) + COALESCE(p.vat, 0)) * COALESCE(p.exchange_rate, 1)) as value_in_vnd
+        SELECT p.*, mc.company_shortname as company_id, p.counter_party as company, 
+               (CASE WHEN LOWER(COALESCE(e.status, '')) = 'inactive' THEN COALESCE(e.email, e.username, e.full_name) ELSE CASE WHEN e.email IS NOT NULL AND e.email <> '' THEN e.full_name || ' (' || e.email || ')' ELSE e.full_name END END) as requester,
+          ROUND(COALESCE(p.value, 0) * COALESCE(p.exchange_rate, 1)) as value_in_vnd
         FROM "payment" p
         LEFT JOIN "request" r ON p.request = r.request_id
         LEFT JOIN "employee" e ON r.requester = e.employee_id
@@ -1032,9 +1035,11 @@ router.get('/:tableName', async (req, res) => {
     } else if (tableName === 'request') {
       baseTableOrCTE = `(
         SELECT r.*, mc.company_shortname as company_id, p.policy_name, p.approval_level as policy_approval_level, p.elements as policy_elements,
-          e.full_name as requester_name, e2.full_name as sr_creater_name, e6.full_name as policy_lead_name,
+          (CASE WHEN LOWER(COALESCE(e.status, '')) = 'inactive' THEN COALESCE(e.email, e.username, e.full_name) ELSE CASE WHEN e.email IS NOT NULL AND e.email <> '' THEN e.full_name || ' (' || e.email || ')' ELSE e.full_name END END) as requester_name, 
+          (CASE WHEN LOWER(COALESCE(e2.status, '')) = 'inactive' THEN COALESCE(e2.email, e2.username, e2.full_name) ELSE CASE WHEN e2.email IS NOT NULL AND e2.email <> '' THEN e2.full_name || ' (' || e2.email || ')' ELSE e2.full_name END END) as sr_creater_name, 
+          (CASE WHEN LOWER(COALESCE(e6.status, '')) = 'inactive' THEN COALESCE(e6.email, e6.username, e6.full_name) ELSE CASE WHEN e6.email IS NOT NULL AND e6.email <> '' THEN e6.full_name || ' (' || e6.email || ')' ELSE e6.full_name END END) as policy_lead_name,
           (
-            SELECT array_agg(COALESCE(e7.full_name, owner_id)) 
+            SELECT array_agg(CASE WHEN LOWER(COALESCE(e7.status, '')) = 'inactive' THEN COALESCE(e7.email, e7.username, e7.full_name, owner_id) ELSE CASE WHEN e7.email IS NOT NULL AND e7.email <> '' THEN e7.full_name || ' (' || e7.email || ')' ELSE COALESCE(e7.full_name, owner_id) END END) 
             FROM unnest(r.sr_owner) AS owner_id 
             LEFT JOIN employee e7 ON LOWER(e7.employee_id) = LOWER(owner_id) OR LOWER(e7.email) = LOWER(owner_id)
           ) as sr_owner_name
