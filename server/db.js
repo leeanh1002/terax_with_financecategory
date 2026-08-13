@@ -1512,6 +1512,11 @@ pool.query(`
     } catch (e) {
       console.error('Failed to run cleanLegacyEmails migration:', e);
     }
+    try {
+      await migrateEmptyEmployeeRoles();
+    } catch (e) {
+      console.error('Failed to run migrateEmptyEmployeeRoles migration:', e);
+    }
   })
   .catch(err => {
     console.error('Migration error properties:');
@@ -1746,6 +1751,27 @@ async function cleanLegacyEmails() {
   } catch (err) {
     await client.query('ROLLBACK');
     console.error('[Migration] Error in cleanLegacyEmails:', err);
+  } finally {
+    client.release();
+  }
+}
+
+async function migrateEmptyEmployeeRoles() {
+  const client = await pool.connect();
+  try {
+    console.log('[Migration] Starting migrateEmptyEmployeeRoles...');
+    const res = await client.query(`
+      UPDATE employee
+      SET role = 'staff'
+      WHERE role IS NULL OR TRIM(role) = '';
+    `);
+    if (res.rowCount > 0) {
+      console.log(`[Migration] Updated ${res.rowCount} employee records to role='staff'.`);
+    } else {
+      console.log('[Migration] No employee records with empty role found.');
+    }
+  } catch (e) {
+    console.error('[Migration] Error in migrateEmptyEmployeeRoles:', e);
   } finally {
     client.release();
   }
