@@ -22,7 +22,8 @@ const ALLOWED_TABLES = [
   'contact', 'permission_exceptions',
   'my_location', 'ticket',
   'ticket_type', 'ticket_comment',
-  'v_finance', 'finance', 'finance_logs'
+  'v_finance', 'finance', 'finance_logs',
+  'v_department', 'v_department_select'
 ];
 
 function isValidTable(tableName) {

@@ -22,13 +22,15 @@ router.get('/', async (req, res) => {
       valIdx++;
     }
 
-    let orderBy = 'd.department_name';
+    let orderBy = `CASE WHEN d.department_id ~ '^[0-9]+$' THEN d.department_id::numeric ELSE 0 END DESC, d.department_id DESC`;
     if (sort_by) {
-      const allowedCols = ['department_id', 'department_name', 'company_shortname'];
+      const allowedCols = ['department_id', 'department_code', 'deparment_code', 'department_name', 'company_shortname', 'department_label', 'manager_email'];
       if (allowedCols.includes(sort_by)) {
         const dir = (sort_dir && sort_dir.toUpperCase() === 'ASC') ? 'ASC' : 'DESC';
         if (sort_by === 'company_shortname') {
-          orderBy = `mc.company_shortname ${dir}`;
+          orderBy = `d.company_shortname ${dir}`;
+        } else if (sort_by === 'department_id') {
+          orderBy = `CASE WHEN d.department_id ~ '^[0-9]+$' THEN d.department_id::numeric ELSE 0 END ${dir}, d.department_id ${dir}`;
         } else {
           orderBy = `d."${sort_by}" ${dir}`;
         }
@@ -36,7 +38,7 @@ router.get('/', async (req, res) => {
     }
 
     if (search) {
-      whereClauses.push(`"DEPARTMENT"::text ILIKE $${valIdx}`);
+      whereClauses.push(`(d.department_name ILIKE $${valIdx} OR d.department_code ILIKE $${valIdx} OR d.department_label ILIKE $${valIdx})`);
       values.push(`%${search}%`);
       valIdx++;
     }
@@ -44,9 +46,8 @@ router.get('/', async (req, res) => {
     const whereStr = whereClauses.length > 0 ? `WHERE ${whereClauses.join(' AND ')}` : '';
 
     const query = `
-      SELECT d.*, mc.company_shortname 
-      FROM DEPARTMENT d
-      LEFT JOIN MY_COMPANY mc ON d.company_id = mc.my_company_id
+      SELECT d.* 
+      FROM v_department d
       ${whereStr}
       ORDER BY ${orderBy}
     `;
@@ -63,9 +64,8 @@ router.get('/:id', async (req, res) => {
   const isSuperAdmin = req.user && req.user.role && req.user.role.toUpperCase() === 'SUPER ADMIN';
   try {
     let query = `
-      SELECT d.*, mc.company_shortname 
-      FROM DEPARTMENT d
-      LEFT JOIN MY_COMPANY mc ON d.company_id = mc.my_company_id
+      SELECT d.* 
+      FROM v_department d
       WHERE d.department_id = $1
     `;
     if (!isSuperAdmin) {
@@ -82,18 +82,21 @@ router.get('/:id', async (req, res) => {
 // POST create
 router.post('/', async (req, res) => {
   const { department_name, manager_email, company_id } = req.body;
+  const department_code = req.body.department_code || req.body.deparment_code || null;
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
     const id = await generateSequentialId('department', client);
-    const result = await client.query(
-      `INSERT INTO DEPARTMENT (department_id, department_name, manager_email, company_id)
-       VALUES ($1,$2,$3,$4) RETURNING *`,
-      [id, department_name, manager_email, company_id]
+    await client.query(
+      `INSERT INTO department (department_id, department_name, manager_email, company_id, department_code)
+       VALUES ($1,$2,$3,$4,$5)`,
+      [id, department_name, manager_email, company_id, department_code]
     );
+    const viewRes = await client.query('SELECT * FROM v_department WHERE department_id = $1', [id]);
+    const finalRecord = viewRes.rows[0] || { department_id: id, department_name, manager_email, company_id, department_code };
     await client.query('COMMIT');
-    broadcastSSE('db_change', { action: 'insert', table: 'department', record: result.rows[0] });
-    res.status(201).json(result.rows[0]);
+    broadcastSSE('db_change', { action: 'insert', table: 'department', record: finalRecord });
+    res.status(201).json(finalRecord);
   } catch (err) {
     await client.query('ROLLBACK');
     res.status(500).json({ error: err.message });
@@ -105,21 +108,24 @@ router.post('/', async (req, res) => {
 // PUT update
 router.put('/:id', async (req, res) => {
   const { department_name, manager_email, company_id } = req.body;
+  const department_code = req.body.department_code || req.body.deparment_code || null;
   const isSuperAdmin = req.user && req.user.role && req.user.role.toUpperCase() === 'SUPER ADMIN';
   try {
-    let query = `UPDATE DEPARTMENT SET department_name=$1, manager_email=$2, company_id=$3
-       WHERE department_id=$4`;
+    let query = `UPDATE department SET department_name=$1, manager_email=$2, company_id=$3, department_code=$4
+       WHERE department_id=$5`;
     if (!isSuperAdmin) {
       query += ' AND deleted_at IS NULL';
     }
     query += ' RETURNING *';
     const result = await pool.query(
       query,
-      [department_name, manager_email, company_id, req.params.id]
+      [department_name, manager_email, company_id, department_code, req.params.id]
     );
     if (result.rows.length === 0) return res.status(404).json({ error: 'Not found' });
-    broadcastSSE('db_change', { action: 'update', table: 'department', record: result.rows[0] });
-    res.json(result.rows[0]);
+    const viewRes = await pool.query('SELECT * FROM v_department WHERE department_id = $1', [req.params.id]);
+    const finalRecord = viewRes.rows[0] || result.rows[0];
+    broadcastSSE('db_change', { action: 'update', table: 'department', record: finalRecord });
+    res.json(finalRecord);
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
