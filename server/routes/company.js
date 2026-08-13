@@ -12,12 +12,26 @@ router.get('/', async (req, res) => {
     let whereClauses = isSuperAdmin ? [] : ['deleted_at IS NULL'];
     let values = [];
     let valIdx = 1;
+    const facetWhereClauses = [...whereClauses];
+    const facetValues = [];
+    let facetValIdx = 1;
 
     for (const [key, value] of Object.entries(filters)) {
       if (['slice', 'summary'].includes(key)) continue;
-      whereClauses.push(`"${key}" = $${valIdx}`);
-      values.push(value);
+      const isTypeFilter = key === 'type';
+      whereClauses.push(isTypeFilter
+        ? `COALESCE(NULLIF(TRIM("${key}"), ''), 'Unassigned') = ANY($${valIdx}::text[])`
+        : `"${key}" = $${valIdx}`);
+      values.push(isTypeFilter ? String(value).split(',').filter(Boolean) : value);
       valIdx++;
+
+      // The type badge list must always show the complete breakdown, even when
+      // one of its own badges is selected.
+      if (key !== 'type') {
+        facetWhereClauses.push(`"${key}" = $${facetValIdx}`);
+        facetValues.push(value);
+        facetValIdx++;
+      }
     }
 
     let orderBy = 'company_shortname';
@@ -32,10 +46,14 @@ router.get('/', async (req, res) => {
     if (search) {
       whereClauses.push(`"COMPANY"::text ILIKE $${valIdx}`);
       values.push(`%${search}%`);
+      facetWhereClauses.push(`"COMPANY"::text ILIKE $${facetValIdx}`);
+      facetValues.push(`%${search}%`);
       valIdx++;
+      facetValIdx++;
     }
 
     const whereStr = whereClauses.length > 0 ? `WHERE ${whereClauses.join(' AND ')}` : '';
+    const facetWhereStr = facetWhereClauses.length > 0 ? `WHERE ${facetWhereClauses.join(' AND ')}` : '';
 
     if (page || limit) {
       const p = parseInt(page) || 1;
@@ -44,6 +62,14 @@ router.get('/', async (req, res) => {
 
       const countResult = await pool.query(`SELECT COUNT(*) FROM COMPANY ${whereStr}`, values);
       const totalCount = parseInt(countResult.rows[0].count);
+      const typeCountResult = await pool.query(
+        `SELECT COALESCE(NULLIF(TRIM(type), ''), 'Unassigned') AS type, COUNT(*)::int AS count
+         FROM COMPANY ${facetWhereStr}
+         GROUP BY COALESCE(NULLIF(TRIM(type), ''), 'Unassigned')
+         ORDER BY type`,
+        facetValues
+      );
+      const type_counts = Object.fromEntries(typeCountResult.rows.map(row => [row.type, row.count]));
 
       const queryParams = [...values, l, offset];
       const result = await pool.query(`SELECT * FROM COMPANY ${whereStr} ORDER BY ${orderBy} LIMIT $${valIdx} OFFSET $${valIdx + 1}`, queryParams);
@@ -54,7 +80,8 @@ router.get('/', async (req, res) => {
           total: totalCount,
           page: p,
           limit: l,
-          totalPages: Math.ceil(totalCount / l)
+          totalPages: Math.ceil(totalCount / l),
+          type_counts
         }
       });
     }

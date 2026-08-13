@@ -286,6 +286,7 @@ let currentFacetedSummary = null;
 let originalFacetedSummary = {}; // cache for full unfiltered faceted summary
 let originalClientData = {};   // cache for full unfiltered client-side data (for filter count preservation)
 let moduleStates = {};
+let companyTypeCounts = {};
 
 // --- Active Base Currency Helper for Dynamic labels (with memoized caching) ---
 let lastCurrencyCache = { key: null, value: 'VND' };
@@ -1703,10 +1704,10 @@ function resolveLookupValue(moduleKey, fieldKey, val) {
       let cleanVal = val;
       if (typeof val === 'string') {
         cleanVal = val.replace(/"type":"([^"]+)"\s*"id":/g, '"type":"$1","id":')
-                      .replace(/"id":"([^"]+)"\s*"type":/g, '"id":"$1","type":');
+          .replace(/"id":"([^"]+)"\s*"type":/g, '"id":"$1","type":');
       }
       parsed = typeof cleanVal === 'string' ? JSON.parse(cleanVal) : cleanVal;
-    } catch (e) {}
+    } catch (e) { }
 
     if (parsed && parsed.type && parsed.id) {
       const typeVal = parsed.type;
@@ -1753,7 +1754,7 @@ function resolveLookupValue(moduleKey, fieldKey, val) {
     let mappings = [];
     try {
       mappings = typeof val === 'string' ? JSON.parse(val) : val;
-    } catch (e) {}
+    } catch (e) { }
     if (!Array.isArray(mappings)) return '';
 
     const debits = [];
@@ -1765,7 +1766,7 @@ function resolveLookupValue(moduleKey, fieldKey, val) {
         if (acc) accNum = acc.finance_account_number;
       }
       if (!accNum) accNum = m.finance_category_id || '';
-      
+
       const label = `${accNum} (${m.value === 'WO VAT' ? 'WO VAT' : m.value === 'VAT' ? 'VAT' : 'Total'})`;
       if (m.nature === 'Debit') {
         debits.push(label);
@@ -1828,7 +1829,7 @@ function resolveLookupValue(moduleKey, fieldKey, val) {
           lookupVal = parsed.id;
           typeVal = parsed.type || 'company';
         }
-      } catch (e) {}
+      } catch (e) { }
     }
 
     if (typeVal === 'employee') {
@@ -3174,6 +3175,47 @@ window.updateGlobalStatusCards = function (html) {
 };
 
 function buildTableStatusCards(moduleKey, data) {
+  if (moduleKey === 'company') {
+    const selectedTypes = activeDropdownFilters.company?.type;
+    const currentTypeFilter = selectedTypes instanceof Set && selectedTypes.size === 1 ? [...selectedTypes][0] : '';
+    const iconByType = { customer: 'person', partner: 'handshake', supplier: 'local_shipping' };
+    const orderedTypes = ['Customer', 'Partner', 'Supplier'];
+    const hasType = type => Object.prototype.hasOwnProperty.call(companyTypeCounts, type) && Number(companyTypeCounts[type] || 0) > 0;
+    const types = [
+      ...orderedTypes.filter(hasType),
+      ...Object.keys(companyTypeCounts).filter(type => !orderedTypes.includes(type) && Number(companyTypeCounts[type] || 0) > 0)
+    ];
+
+    const cardConfig = {
+      '': { label: 'Total Companies', color: '#f97316', bg: '#fff1e8', icon: 'domain' },
+      'customer': { label: 'Customers', color: '#3b82f6', bg: '#eff6ff', icon: 'person' },
+      'partner': { label: 'Partners', color: '#7c3aed', bg: '#f5f3ff', icon: 'handshake' },
+      'supplier': { label: 'Suppliers', color: '#10b981', bg: '#ecfdf5', icon: 'local_shipping' }
+    };
+
+    const cards = [
+      { key: '', count: Object.values(companyTypeCounts).reduce((total, count) => total + Number(count || 0), 0) },
+      ...types.map(type => ({ key: type, count: Number(companyTypeCounts[type] || 0) }))
+    ];
+
+    return `<div class="dv-status-cards company-type-cards" style="display:flex; gap:12px; width:100%; overflow-x:auto; padding-bottom:2px;">${cards.map(card => {
+      const config = cardConfig[card.key.toLowerCase()] || { label: card.key, color: '#64748b', bg: '#f3f4f6', icon: iconByType[card.key.toLowerCase()] || 'business' };
+
+      return `
+        <div class="dv-status-card"
+             style="flex:1; min-width:150px; height:64px; border-radius:12px; padding:10px 12px; display:flex; align-items:center; gap:12px; box-shadow:0 1px 2px rgba(16,24,40,0.04); border:1px solid #E5E7EB; border-bottom:3px solid ${config.color}; background:#ffffff;">
+          <div style="width:28px; height:28px; border-radius:50%; display:flex; align-items:center; justify-content:center; background:${config.bg}; color:${config.color}; flex-shrink:0;">
+            <span class="material-symbols-rounded" style="font-size:14px;">${config.icon}</span>
+          </div>
+          <div style="display:flex; flex-direction:column; gap:2px; min-width:0;">
+            <div style="font-size:16px; font-weight:700; color:#111827; line-height:1; font-family:Inter,sans-serif;">${formatNumber(card.count)}</div>
+            <div style="font-size:11px; font-weight:500; color:#6B7280; font-family:Inter,sans-serif; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;" title="${escapeHTML(config.label)}">${escapeHTML(config.label)}</div>
+          </div>
+        </div>
+      `;
+    }).join('')}</div>`;
+  }
+
   // Employee dashboard: show headcount by company. The signed-in user's
   // company is displayed first so a company manager sees their own headcount
   // immediately, followed by the remaining companies.
@@ -4745,9 +4787,9 @@ async function renderTableView(moduleKey, page = 1, skipFetch = false) {
   }
 
   if (moduleKey === 'finance_logs') {
-    getSelectOptions('contract').catch(()=>{});
-    getSelectOptions('payment').catch(()=>{});
-    getSelectOptions('invoice').catch(()=>{});
+    getSelectOptions('contract').catch(() => { });
+    getSelectOptions('payment').catch(() => { });
+    getSelectOptions('invoice').catch(() => { });
   }
 
   try {
@@ -4788,6 +4830,9 @@ async function renderTableView(moduleKey, page = 1, skipFetch = false) {
 
       const data = res.data && Array.isArray(res.data) ? res.data : (Array.isArray(res) ? res : []);
       currentData = data;
+      if (moduleKey === 'company') {
+        companyTypeCounts = res.meta?.type_counts || {};
+      }
 
       // FIRE AND FORGET PREFETCH: Do not block the initial render!
       const fireAndForgetPromises = [prefetchLookups(moduleKey)];
@@ -4835,7 +4880,7 @@ async function renderTableView(moduleKey, page = 1, skipFetch = false) {
           }
         }
         // Cache original unfiltered data for client-side filtered modules (preserves filter sidebar counts)
-        const serverFilteredModules = ['employee', 'employee_active', 'payment', 'invoice', 'request', 'service', 'asset', 'mtr', 'account', 'request_activity_log', 'contract', 'action_rules'];
+        const serverFilteredModules = ['employee', 'employee_active', 'payment', 'invoice', 'request', 'service', 'asset', 'mtr', 'account', 'request_activity_log', 'contract', 'action_rules', 'company'];
         if (!serverFilteredModules.includes(moduleKey) && filterParams === '') {
           originalClientData[moduleKey] = [...data];
         }
@@ -5051,7 +5096,7 @@ window.changePage = function (moduleKey, page) {
   if (moduleStates[moduleKey]) moduleStates[moduleKey].scrollTop = 0;
 
   const dropdownFilters = activeDropdownFilters[moduleKey] || {};
-  const serverFilteredModules = ['employee', 'employee_active', 'payment', 'invoice', 'request', 'service', 'asset', 'mtr', 'account', 'request_activity_log', 'contract', 'action_rules'];
+  const serverFilteredModules = ['employee', 'employee_active', 'payment', 'invoice', 'request', 'service', 'asset', 'mtr', 'account', 'request_activity_log', 'contract', 'action_rules', 'company'];
   const isGlobalFetch = !serverFilteredModules.includes(moduleKey) && Object.keys(dropdownFilters).length > 0;
 
   if (isGlobalFetch && currentData && currentData.length > 50) {
@@ -5197,7 +5242,7 @@ function buildSingleRowHTML(moduleKey, row, parentGroupId = '', visibleCols = nu
       if (source === 'Contract') targetModule = 'contract';
       else if (source === 'Payment') targetModule = 'payment';
       else if (source === 'Invoice') targetModule = 'invoice';
-      
+
       let linkIcon = '';
       if (targetModule && refId) {
         linkIcon = `<span class="material-symbols-rounded" style="cursor:pointer; color:#2563EB; font-size:16px; margin-left:6px; vertical-align:middle; transition: opacity 0.2s;" onmouseover="this.style.opacity=0.8" onmouseout="this.style.opacity=1" onclick="openDetailView('${targetModule}', '${refId}')" title="View Details">chevron_right</span>`;
@@ -5264,7 +5309,7 @@ function buildSingleRowHTML(moduleKey, row, parentGroupId = '', visibleCols = nu
       return `<td class="col-${col.key}" data-label="${escapeHTML(col.label)}" style="font-size:10px; line-height:1.5; max-width:250px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; vertical-align:middle;" title="${escapeHTML(formattedLog)}">${formattedLog}</td>`;
     }
 
-    if (col.key === 'due_date' || col.key === 'payment_date') {
+    if (['due_date', 'payment_date', 'start_date', 'end_date', 'purchase_date', 'contract_signed_date', 'transaction_date'].includes(col.key)) {
       val = formatDateMON(val);
     } else if (k.endsWith('_date') || l.includes('date') || (typeof val === 'string' && val.match(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/))) {
       val = formatDateTime(val);
@@ -5690,7 +5735,7 @@ function applyAllFilters(moduleKey) {
   const countEl = document.getElementById(`count-${moduleKey}`);
   if (!tbody) return;
 
-  const serverFilteredModules = ['employee', 'employee_active', 'payment', 'invoice', 'request', 'service', 'asset', 'mtr', 'account', 'request_activity_log', 'finance', 'contract', 'action_rules'];
+  const serverFilteredModules = ['employee', 'employee_active', 'payment', 'invoice', 'request', 'service', 'asset', 'mtr', 'account', 'request_activity_log', 'finance', 'contract', 'action_rules', 'company'];
   const mod = MODULES[moduleKey];
   const colFilters = activeColumnFilters[moduleKey] || {};
   const dropdownFilters = activeDropdownFilters[moduleKey] || {};
@@ -6436,7 +6481,7 @@ function showCustomPrompt(title, label, defaultValue = '', placeholder = '', fie
 
           const item = document.createElement('div');
           item.className = 'searchable-dropdown-item';
-          
+
           if (isDisabled) {
             item.style.cssText = `
               display: flex;
@@ -7079,7 +7124,7 @@ function showSplitPaymentModal(paymentRecordOrId) {
       if (selectedFinance) selectEl.value = selectedFinance;
 
       tr.querySelector('.row-nature').addEventListener('change', updateSums);
-      
+
       const valInput = tr.querySelector('.row-value');
       valInput.addEventListener('input', () => {
         if (window.formatInputAsNumber) {
@@ -7395,7 +7440,7 @@ function buildCmsTenantInfoDetailHTML(record) {
   const unknownLabel = typeof t === 'function' ? t('val.unknown', 'Không xác định') : 'Không xác định';
   const billingCycleLabel = typeof t === 'function' ? t('col.billing_cycle', 'Chu kỳ thanh toán') : 'Chu kỳ thanh toán';
   const loadingLabel = typeof t === 'function' ? t('detail.loading', 'Đang tính toán...') : 'Đang tính toán...';
-  
+
   const userSeatsLabel = typeof t === 'function' ? t('seat.user_seats_title', 'Tài khoản đăng nhập (Seats)') : 'Tài khoản đăng nhập (Seats)';
   const empScaleLabel = typeof t === 'function' ? t('module.employee.title', 'Quy mô nhân sự tối đa') : 'Quy mô nhân sự tối đa';
   const storageLabel = typeof t === 'function' ? t('nav.request_activity_log', 'Dung lượng lưu trữ') : 'Dung lượng lưu trữ';
@@ -7501,7 +7546,7 @@ function buildCmsTenantInfoDetailHTML(record) {
 async function loadTenantStatusStats() {
   try {
     const status = await apiGet('/system-status');
-    
+
     // 1. Update Seats
     const seatsCount = status.activeUsers.count;
     const seatsLimit = status.activeUsers.limit;
@@ -7666,7 +7711,7 @@ async function loadTenantStatusStats() {
           <div style="font-size: 10px; color: #991B1B; font-style: italic;">${cleanupNote}</div>
         </div>
       `;
-      
+
       if (storageLimitGb > 0 && storageUsed >= storageLimit) {
         const warnFull = typeof t === 'function' ? t('storage.full_warning', '⚠️ Bộ nhớ đã đầy ({{percent}}%). Vui lòng dọn dẹp hoặc nâng cấp gói.').replace('{{percent}}', storagePercent.toFixed(0)) : `⚠️ Bộ nhớ đã đầy (${storagePercent.toFixed(0)}%). Vui lòng dọn dẹp hoặc nâng cấp gói.`;
         storageWarn.innerHTML = `
@@ -8287,7 +8332,7 @@ function buildDetailViewHTML(moduleKey, record) {
 
         if (fieldCfg && fieldCfg.type === 'password') {
           displayVal = '••••••••';
-        } else if (row.key === 'due_date' || row.key === 'payment_date') {
+        } else if (['due_date', 'payment_date', 'start_date', 'end_date', 'purchase_date', 'contract_signed_date', 'transaction_date'].includes(row.key)) {
           displayVal = formatDateMON(val);
         } else if (k.endsWith('_date') || l.includes('date') || (typeof val === 'string' && val.match(/^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}/))) {
           displayVal = formatDateTime(val);
@@ -8930,7 +8975,7 @@ function renderChildCardHTML(childKey, row, displayName, pkVal, visibleCols, mod
     if (val === null || val === undefined) return '';
     const l = String(col.label).toLowerCase();
     const k = String(col.key).toLowerCase();
-    if (col.key === 'due_date' || col.key === 'payment_date') {
+    if (['due_date', 'payment_date', 'start_date', 'end_date', 'purchase_date', 'contract_signed_date', 'transaction_date'].includes(col.key)) {
       return formatDateMON(val);
     } else if (l.includes('date') || k.endsWith('_date')) {
       return formatDateTime(val);
@@ -9207,9 +9252,9 @@ async function loadChildTable(childKey, parentKey, parentPkVal, customData) {
   if (!container) return;
 
   if (childKey === 'finance_splits' || childKey === 'finance_logs') {
-    getSelectOptions('contract').catch(()=>{});
-    getSelectOptions('payment').catch(()=>{});
-    getSelectOptions('invoice').catch(()=>{});
+    getSelectOptions('contract').catch(() => { });
+    getSelectOptions('payment').catch(() => { });
+    getSelectOptions('invoice').catch(() => { });
   }
 
   if (childKey === 'finance_splits') {
@@ -9984,7 +10029,7 @@ async function loadChildTable(childKey, parentKey, parentPkVal, customData) {
         data.forEach(cmt => {
           const createdByKey = (cmt.created_by || '').toLowerCase();
           const commentByKey = (cmt.comment_by || '').toLowerCase();
-          const empObj = empOpts.find(o => 
+          const empObj = empOpts.find(o =>
             (o.email && o.email.toLowerCase() === createdByKey) ||
             (o.employee_id && o.employee_id.toLowerCase() === createdByKey) ||
             (o.email && o.email.toLowerCase() === commentByKey) ||
@@ -10179,31 +10224,31 @@ async function loadChildTable(childKey, parentKey, parentPkVal, customData) {
                      <thead>
                        <tr style="border-bottom: 1px solid #E2E8F0; background: #F8FAFC;">
                          ${(
-                            ['payment', 'contract', 'invoice'].includes(childKey) ||
-                            (childKey === 'mtr' && parentKey === 'account') ||
-                            (['request', 'my_request', 'my_approval', 'my_task', 'my_team', 'my_company'].includes(parentKey) && isChildTableActionAllowed(childKey, 'add', parentKey))
-                          ) ? `<th style="padding: 12px 14px; text-align: center; font-size:11px; font-weight: 600; text-transform: uppercase; color: #64748B; letter-spacing: 0.5px; white-space: nowrap; width: 50px;">Actions</th>` : ''}
+              ['payment', 'contract', 'invoice'].includes(childKey) ||
+              (childKey === 'mtr' && parentKey === 'account') ||
+              (['request', 'my_request', 'my_approval', 'my_task', 'my_team', 'my_company'].includes(parentKey) && isChildTableActionAllowed(childKey, 'add', parentKey))
+            ) ? `<th style="padding: 12px 14px; text-align: center; font-size:11px; font-weight: 600; text-transform: uppercase; color: #64748B; letter-spacing: 0.5px; white-space: nowrap; width: 50px;">Actions</th>` : ''}
                          ${cols.map(c => `<th style="padding: 12px 14px; text-align: left; font-size:11px; font-weight: 600; text-transform: uppercase; color: #64748B; letter-spacing: 0.5px; white-space: nowrap;">${escapeHTML(t(c.labelKey || ('col.' + c.key), c.label))}</th>`).join('')}
                        </tr>
                      </thead>
                      <tbody>
                        ${data.map(row => {
-            const pkVal = row[mod.pk];
-            const resolvedRow = { ...row };
-            if (childKey === 'contract') {
-              resolvedRow.total_value = (parseFloat(row.value_before_vat) || 0) + (parseFloat(row.vat_value) || 0);
-            }
-            cols.forEach(c => {
-              const virtualVal = typeof resolveVirtualColumn === 'function' ? resolveVirtualColumn(childKey, c.key, row) : undefined;
-              if (virtualVal !== undefined) {
-                resolvedRow[c.key] = virtualVal;
-              } else {
-                resolvedRow[c.key] = resolveLookupValue(childKey, c.key, resolvedRow[c.key]);
+              const pkVal = row[mod.pk];
+              const resolvedRow = { ...row };
+              if (childKey === 'contract') {
+                resolvedRow.total_value = (parseFloat(row.value_before_vat) || 0) + (parseFloat(row.vat_value) || 0);
               }
-            });
+              cols.forEach(c => {
+                const virtualVal = typeof resolveVirtualColumn === 'function' ? resolveVirtualColumn(childKey, c.key, row) : undefined;
+                if (virtualVal !== undefined) {
+                  resolvedRow[c.key] = virtualVal;
+                } else {
+                  resolvedRow[c.key] = resolveLookupValue(childKey, c.key, resolvedRow[c.key]);
+                }
+              });
 
-            const rowClickTarget = childKey === 'opportunity_list' ? 'policy' : childKey;
-            return `
+              const rowClickTarget = childKey === 'opportunity_list' ? 'policy' : childKey;
+              return `
                            <tr onclick="window.location.hash = '${rowClickTarget}/${pkVal}'" style="cursor: pointer; border-bottom: 1px solid #F1F5F9; transition: background 0.15s;" class="child-table-row">
                              ${['payment', 'contract', 'invoice'].includes(childKey) ? `
                                 <td style="padding: 6px 14px; text-align: center;" onclick="event.stopPropagation();">
@@ -10225,44 +10270,44 @@ async function loadChildTable(childKey, parentKey, parentPkVal, customData) {
                                </td>
                              ` : ''}
                              ${cols.map((c, colIdx) => {
-              let val = resolvedRow[c.key];
-              if (val === null || val === undefined) val = '';
-              const k = String(c.key).toLowerCase();
-              const l = String(c.label).toLowerCase();
-              let displayVal = String(val);
+                let val = resolvedRow[c.key];
+                if (val === null || val === undefined) val = '';
+                const k = String(c.key).toLowerCase();
+                const l = String(c.label).toLowerCase();
+                let displayVal = String(val);
 
-              if (c.key === 'due_date' || c.key === 'payment_date') {
-                displayVal = formatDateMON(val);
-              } else if (c.key === 'log_time' || c.key === 'created_date' || c.key === 'updated_date') {
-                displayVal = formatDateTime(val);
-              } else if (k.endsWith('_date') || l.includes('date') || (typeof val === 'string' && val.match(/^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}/))) {
-                displayVal = formatDateTime(val);
-              } else if (k.includes('rate')) {
-                displayVal = formatExchangeRate(val);
-              } else if ((k.includes('amount') || k.includes('price') || k.includes('cost') || k.includes('total') || k.includes('budget') || k.includes('tax') || k.includes('value') || k.includes('balance')) && !k.includes('type')) {
-                displayVal = formatNumber(val);
-              }
+                if (['due_date', 'payment_date', 'start_date', 'end_date', 'purchase_date', 'contract_signed_date', 'transaction_date'].includes(c.key)) {
+                  displayVal = formatDateMON(val);
+                } else if (c.key === 'log_time' || c.key === 'created_date' || c.key === 'updated_date') {
+                  displayVal = formatDateTime(val);
+                } else if (k.endsWith('_date') || l.includes('date') || (typeof val === 'string' && val.match(/^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}/))) {
+                  displayVal = formatDateTime(val);
+                } else if (k.includes('rate')) {
+                  displayVal = formatExchangeRate(val);
+                } else if ((k.includes('amount') || k.includes('price') || k.includes('cost') || k.includes('total') || k.includes('budget') || k.includes('tax') || k.includes('value') || k.includes('balance')) && !k.includes('type')) {
+                  displayVal = formatNumber(val);
+                }
 
-              let cellContentHTML = '';
-              if (c.badge && val) {
-                const valLower = String(val).toLowerCase();
-                const cls = valLower === 'active' || valLower === 'approved' || valLower === 'completed' || valLower === 'open' || valLower === 'true' || valLower === 'yes' ? 'badge-active' :
-                  ['inactive', 'resigned', 'rejected', 'cancelled', 'closed', 'false', 'no'].includes(valLower) ? 'badge-inactive' : 'badge-blue';
-                cellContentHTML = `<span class="badge ${cls}" style="font-size: 11px; padding: 4px 8px; border-radius: 6px;">${escapeHTML(t_val(displayVal))}</span>`;
-              } else {
-                const display = displayVal.length > 80 ? displayVal.substring(0, 78) + '…' : displayVal;
-                cellContentHTML = escapeHTML(display);
-              }
+                let cellContentHTML = '';
+                if (c.badge && val) {
+                  const valLower = String(val).toLowerCase();
+                  const cls = valLower === 'active' || valLower === 'approved' || valLower === 'completed' || valLower === 'open' || valLower === 'true' || valLower === 'yes' ? 'badge-active' :
+                    ['inactive', 'resigned', 'rejected', 'cancelled', 'closed', 'false', 'no'].includes(valLower) ? 'badge-inactive' : 'badge-blue';
+                  cellContentHTML = `<span class="badge ${cls}" style="font-size: 11px; padding: 4px 8px; border-radius: 6px;">${escapeHTML(t_val(displayVal))}</span>`;
+                } else {
+                  const display = displayVal.length > 80 ? displayVal.substring(0, 78) + '…' : displayVal;
+                  cellContentHTML = escapeHTML(display);
+                }
 
-              if (colIdx === 0) {
-                cellContentHTML = `<span style="font-weight: 600; color: #1E293B;">${cellContentHTML}</span>`;
-              }
+                if (colIdx === 0) {
+                  cellContentHTML = `<span style="font-weight: 600; color: #1E293B;">${cellContentHTML}</span>`;
+                }
 
-              return `<td style="padding: 12px 14px; font-size: 13px; color: #334155; white-space: nowrap;" title="${escapeHTML(displayVal)}">${cellContentHTML}</td>`;
-            }).join('')}
+                return `<td style="padding: 12px 14px; font-size: 13px; color: #334155; white-space: nowrap;" title="${escapeHTML(displayVal)}">${cellContentHTML}</td>`;
+              }).join('')}
                            </tr>
                          `;
-          }).join('')}
+            }).join('')}
                      </tbody>
                    </table>
                  </div>
@@ -11149,7 +11194,7 @@ async function renderFieldHTML(moduleKey, fieldOrig, record) {
   const fullClass = isFull ? ' full' : '';
   let disabledAttr = '';
   const isUnderContract = record && record.contract_id && (field.key === 'request' || field.key === 'contract_id' || field.key === 'source');
-  
+
   let contractObj = null;
   if (moduleKey === 'payment' && record && record.contract_id) {
     contractObj = (selectCache['contract'] || []).find(c => c.contract_id === record.contract_id);
@@ -11160,7 +11205,7 @@ async function renderFieldHTML(moduleKey, fieldOrig, record) {
           if (!selectCache['contract']) selectCache['contract'] = [];
           selectCache['contract'].push(contractObj);
         }
-      } catch (e) {}
+      } catch (e) { }
     }
   }
 
@@ -11921,7 +11966,7 @@ window.toggleMultiselectPill = function (input) {
     const val = String(input.value).toUpperCase();
     const container = input.closest('.form-multiselect-container') || document;
     const checkboxes = Array.from(container.querySelectorAll('input[name="multi-elements"]'));
-    
+
     const contractCheckbox = checkboxes.find(c => String(c.value).toUpperCase() === 'CONTRACT');
     const paymentCheckbox = checkboxes.find(c => String(c.value).toUpperCase() === 'PAYMENT');
     const invoiceCheckbox = checkboxes.find(c => String(c.value).toUpperCase() === 'INVOICE');
@@ -12076,7 +12121,7 @@ function initFormNumericFormatting(moduleKey) {
   const mod = MODULES[moduleKey];
   if (!mod || !mod.fields) return;
 
-window.formatInputAsNumber = function (inputEl) {
+  window.formatInputAsNumber = function (inputEl) {
     const cursorPosition = inputEl.selectionStart;
     const originalLength = inputEl.value.length;
 
@@ -13537,7 +13582,7 @@ window.isChildTableActionAllowed = function (childKey, actionId, parentKey = cur
             const policy = selectCache['policy'].find(p => String(p.policy_id) === String(currentRecord.request_type));
             if (policy) elementsVal = policy.elements;
           }
-        } catch (e) {}
+        } catch (e) { }
       }
       let activeElements = [];
       if (elementsVal) {
@@ -15390,7 +15435,7 @@ window.toggleSelectAllRows = function (moduleKey, selectAllCb) {
 window.handleRowCheckboxChange = async function (moduleKey) {
   const checkboxes = document.querySelectorAll('#tbody-' + moduleKey + ' .row-bulk-checkbox:checked');
   const ids = Array.from(checkboxes).map(cb => cb.dataset.pk);
-  
+
   // 1. Bulk edit button handling (legacy)
   const bulkEditBtn = document.getElementById('bulk-edit-btn');
   if (bulkEditBtn) {
@@ -15424,7 +15469,7 @@ window.handleRowCheckboxChange = async function (moduleKey) {
         <span class="material-symbols-rounded" style="font-size:14px; animation:spin 0.8s linear infinite; color: var(--text-muted);">sync</span>
         <span style="font-size: 11px; color: var(--text-muted);">Loading actions...</span>
       `;
-      
+
       try {
         const resolvedTable = ['my_request', 'my_approval', 'my_task', 'my_team'].includes(moduleKey) ? 'request' : moduleKey;
         const promises = ids.map(id => apiGet(`/actions/${resolvedTable}/${id}?view=${moduleKey}`).catch(() => []));
@@ -15490,7 +15535,7 @@ window.executeBulkAction = async function (moduleKey, actionId, ids) {
     'Thực hiện',
     async () => {
       showToast(`Đang thực hiện hành động cho ${ids.length} dòng...`, 'info');
-      
+
       const resolvedTable = ['my_request', 'my_approval', 'my_task', 'my_team'].includes(moduleKey) ? 'request' : moduleKey;
       let successCount = 0;
       let failCount = 0;
@@ -16823,7 +16868,7 @@ window.renderFinanceMappingsEditorUI = function () {
   mappings.forEach((m, idx) => {
     const matchedCategory = financeOpts.find(o => String(o.fcid) === String(m.finance_category_id));
     const financeType = matchedCategory ? String(matchedCategory.finance_type || '').trim() : '';
-    
+
     // Resolve fallback nature but always allow manual selection
     const resolvedNature = m.nature || (['dư nợ', 'debit'].includes(financeType.toLowerCase()) ? 'Debit' : (['dư có', 'credit'].includes(financeType.toLowerCase()) ? 'Credit' : 'Debit'));
 
@@ -16991,7 +17036,7 @@ window.openAllocateProgramModal = function (moduleKey, pkVal) {
     if (!selectCache || !selectCache['finance']) {
       try {
         await getSelectOptions('finance');
-      } catch (e) {}
+      } catch (e) { }
     }
     const financeList = (selectCache && selectCache['finance']) || [];
 
@@ -17087,7 +17132,7 @@ window.openAllocateProgramModal = function (moduleKey, pkVal) {
       let mappings = [];
       try {
         mappings = typeof prog.finance_mappings === 'string' ? JSON.parse(prog.finance_mappings) : prog.finance_mappings;
-      } catch (e) {}
+      } catch (e) { }
 
       activeSplits = mappings.map(m => {
         const factor = m.value === 'WO VAT' ? valAmt : m.value === 'VAT' ? vatAmt : totAmt;
@@ -17245,7 +17290,7 @@ window.openAllocateProgramModal = function (moduleKey, pkVal) {
       if (record.finance_splits) {
         try {
           currentSplits = typeof record.finance_splits === 'string' ? JSON.parse(record.finance_splits) : record.finance_splits;
-        } catch (e) {}
+        } catch (e) { }
       }
       if (Array.isArray(currentSplits) && currentSplits.length > 0) {
         activeSplits = currentSplits.map(s => ({
@@ -17298,7 +17343,7 @@ window.openAllocateProgramModal = function (moduleKey, pkVal) {
 
         showToast('Operation program allocated successfully!', 'success');
         cleanUp();
-        
+
         // Refresh active views
         if (typeof currentView !== 'undefined') {
           await loadView(currentView);
@@ -17361,7 +17406,7 @@ window.openBulkAllocateProgramModal = function (moduleKey, ids) {
     // Find intersection of compatible programs
     let compatiblePrograms = [];
     if (programSets.length > 0) {
-      compatiblePrograms = programSets[0].filter(op => 
+      compatiblePrograms = programSets[0].filter(op =>
         programSets.every(set => set.some(s => String(s.oper_id) === String(op.oper_id)))
       );
     }
@@ -17469,7 +17514,7 @@ window.openBulkAllocateProgramModal = function (moduleKey, ids) {
       let mappings = [];
       try {
         mappings = typeof prog.finance_mappings === 'string' ? JSON.parse(prog.finance_mappings) : prog.finance_mappings;
-      } catch (e) {}
+      } catch (e) { }
 
       showToast(`Allocating program to ${records.length} records...`, 'info');
       cleanUp();
@@ -17532,3 +17577,5 @@ window.openBulkAllocateProgramModal = function (moduleKey, ids) {
     };
   });
 };
+
+

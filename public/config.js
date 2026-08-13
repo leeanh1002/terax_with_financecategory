@@ -278,7 +278,7 @@ const MODULES = {
     columns: [
       { key: 'company_shortname', label: 'Company shortname' },
       { key: 'company_fullname', label: 'Company fullname' }, // Logo merged here via buildSingleRowHTML
-      { key: 'type', label: 'Type' },
+      { key: 'type', label: 'Type', badge: true },
       { key: 'website', label: 'Website' },
       { key: 'country', label: 'Country' },
       { key: 'city', label: 'City' },
