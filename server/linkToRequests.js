@@ -12,7 +12,7 @@ async function run() {
       return pool.end();
     }
 
-    const tables = ['expense', 'contract', 'payment', 'invoice', 'mtr'];
+    const tables = ['contract', 'payment', 'invoice', 'mtr'];
     
     for (let table of tables) {
       console.log(`Linking ${table}...`);

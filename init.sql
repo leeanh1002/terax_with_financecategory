@@ -672,6 +672,7 @@ ALTER TABLE public.customize OWNER TO teraxadmin;
 
 CREATE TABLE public.department (
     department_id character varying NOT NULL,
+    department_code character varying,
     department_name character varying,
     manager_email character varying,
     company_id character varying,
@@ -683,8 +684,30 @@ CREATE TABLE public.department (
     deleted_at timestamp without time zone
 );
 
+CREATE OR REPLACE VIEW public.v_department AS
+SELECT
+    d.department_id,
+    d.department_name,
+    d.department_code,
+    d.manager_email,
+    d.company_id,
+    d.log,
+    d.deleted_at,
+    CONCAT(
+        c.company_shortname,
+        ' -(',
+        COALESCE(d.department_code, ''),
+        ')- ',
+        d.department_name
+    ) AS department_label
+FROM public.department d
+LEFT JOIN public.my_company c
+    ON c.my_company_id = d.company_id;
 
 ALTER TABLE public.department OWNER TO teraxadmin;
+ALTER VIEW public.v_department OWNER TO teraxadmin;
+
+
 
 --
 -- Name: employee; Type: TABLE; Schema: public; Owner: teraxadmin
@@ -692,6 +715,7 @@ ALTER TABLE public.department OWNER TO teraxadmin;
 
 CREATE TABLE public.employee (
     full_name character varying,
+    nick_name character varying,
     picture bytea,
     gen character varying,
     "position" character varying,
@@ -881,6 +905,8 @@ CREATE TABLE public.invoice (
     updated_date timestamp without time zone,
     log jsonb DEFAULT '[]'::jsonb,
     invoice_request text,
+    value_before_vat_in_vnd numeric(20,6),
+    request_date date,
     deleted_at timestamp without time zone
 );
 
@@ -906,6 +932,7 @@ CREATE TABLE public.mtr (
     updated_by character varying(50),
     updated_date timestamp without time zone,
     request text,
+    amount_in_vnd numeric(20,6),
     log jsonb DEFAULT '[]'::jsonb,
     deleted_at timestamp without time zone
 );
@@ -1097,13 +1124,14 @@ CREATE TABLE public.payment (
     due_date date,
     value numeric,
     currency text,
-    exchange_rate integer,
+    exchange_rate numeric(20,6),
     payment_method text,
     bank_info text,
     payment_status character varying(100),
     payment_date date,
     transaction_id character varying(50),
     payment_request text,
+    payment_term character varying(500),
     created_by character varying(50),
     created_date timestamp without time zone DEFAULT now(),
     updated_by character varying(50),

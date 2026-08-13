@@ -19,6 +19,7 @@
   "nav.payment": "ငွေပေးချေမှု",
   "nav.invoice": "ပြေစာ",
   "nav.mtr": "MTR ငွေလွှဲမှု",
+  "nav.operation_program": "စာရင်းကိုင်စည်းမျဉ်းများ",
   "nav.my_company": "ကျွန်ုပ်၏ကုမ္ပဏီ",
   "nav.department": "ဌာန",
   "nav.employee": "ဝန်ထမ်း",
@@ -43,6 +44,8 @@
   "module.contact.subtitle": "ဆက်သွယ်သူစီမံ",
   "module.policy.title": "မူဝါဒ",
   "module.policy.subtitle": "မူဝါဒစီမံ",
+  "module.operation_program.title": "စာရင်းကိုင်စည်းမျဉ်းများ",
+  "module.operation_program.subtitle": "စာရင်းကိုင်စည်းမျဉ်းများစီမံ (ငွေပေးချေမှုအမည်များ)",
   "module.request.title": "တောင်းဆိုမှု",
   "module.request.subtitle": "တောင်းဆိုမှုစီမံ",
   "module.expense.title": "ကုန်ကျစရိတ်",
@@ -175,6 +178,7 @@
   "section.approval_tiers___status": "ခွင့်ပြုချက်အဆင့်",
   "section.operational_status": "လည်ပတ်မှုအခြေအနေ",
   "col.full_name": "အမည်",
+  "col.nick_name": "အမည်ပြောင်",
   "col.email": "အီးမေးလ်",
   "col.phone": "ဖုန်း",
   "col.address": "လိပ်စာ",
@@ -216,6 +220,7 @@
   "col.updated_by": "ပြင်ဆင်သူ",
   "col.updated_date": "ပြင်ဆင်ရက်",
   "col.department_id": "ဌာန ID",
+  "col.department": "ဌာန",
   "col.company_id": "ကုမ္ပဏီ ID",
   "col.sow": "SOW",
   "col.avatar": "ကိုယ်ပွား",
@@ -377,5 +382,6 @@
   "split_payment.save": "သိမ်းဆည်းရန်",
   "split_payment.cancel": "ပယ်ဖျက်ရန်",
   "split_payment.toast_saving": "ခွဲဝေမှုများကို သိမ်းဆည်းနေသည်...",
-  "split_payment.toast_success": "ငွေပေးချေမှု ခွဲဝေမှု အောင်မြင်ပါသည်။"
+  "split_payment.toast_success": "ငွေပေးချေမှု ခွဲဝေမှု အောင်မြင်ပါသည်။",
+  "col.location_label": "တည်နေရာတံဆိပ်"
 }

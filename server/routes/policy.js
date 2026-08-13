@@ -47,10 +47,10 @@ router.get('/', async (req, res) => {
 
     const query = `
       SELECT p.*,
-        t1.full_name AS tier1_name,
-        t2.full_name AS tier2_name,
-        t3.full_name AS tier3_name,
-        sr.full_name AS sr_owner_name,
+        (CASE WHEN LOWER(COALESCE(t1.status, '')) = 'inactive' THEN COALESCE(t1.email, t1.username, t1.full_name) ELSE CASE WHEN t1.email IS NOT NULL AND t1.email <> '' THEN t1.full_name || ' (' || t1.email || ')' ELSE t1.full_name END END) AS tier1_name,
+        (CASE WHEN LOWER(COALESCE(t2.status, '')) = 'inactive' THEN COALESCE(t2.email, t2.username, t2.full_name) ELSE CASE WHEN t2.email IS NOT NULL AND t2.email <> '' THEN t2.full_name || ' (' || t2.email || ')' ELSE t2.full_name END END) AS tier2_name,
+        (CASE WHEN LOWER(COALESCE(t3.status, '')) = 'inactive' THEN COALESCE(t3.email, t3.username, t3.full_name) ELSE CASE WHEN t3.email IS NOT NULL AND t3.email <> '' THEN t3.full_name || ' (' || t3.email || ')' ELSE t3.full_name END END) AS tier3_name,
+        (CASE WHEN LOWER(COALESCE(sr.status, '')) = 'inactive' THEN COALESCE(sr.email, sr.username, sr.full_name) ELSE CASE WHEN sr.email IS NOT NULL AND sr.email <> '' THEN sr.full_name || ' (' || sr.email || ')' ELSE sr.full_name END END) AS sr_owner_name,
         mc.company_shortname,
         d.department_name,
         (SELECT COUNT(*)::int FROM request r WHERE r.request_type = p.policy_id AND r.deleted_at IS NULL) AS request_count
@@ -77,10 +77,10 @@ router.get('/:id', async (req, res) => {
   try {
     let query = `
       SELECT p.*,
-        t1.full_name AS tier1_name,
-        t2.full_name AS tier2_name,
-        t3.full_name AS tier3_name,
-        sr.full_name AS sr_owner_name,
+        (CASE WHEN LOWER(COALESCE(t1.status, '')) = 'inactive' THEN COALESCE(t1.email, t1.username, t1.full_name) ELSE CASE WHEN t1.email IS NOT NULL AND t1.email <> '' THEN t1.full_name || ' (' || t1.email || ')' ELSE t1.full_name END END) AS tier1_name,
+        (CASE WHEN LOWER(COALESCE(t2.status, '')) = 'inactive' THEN COALESCE(t2.email, t2.username, t2.full_name) ELSE CASE WHEN t2.email IS NOT NULL AND t2.email <> '' THEN t2.full_name || ' (' || t2.email || ')' ELSE t2.full_name END END) AS tier2_name,
+        (CASE WHEN LOWER(COALESCE(t3.status, '')) = 'inactive' THEN COALESCE(t3.email, t3.username, t3.full_name) ELSE CASE WHEN t3.email IS NOT NULL AND t3.email <> '' THEN t3.full_name || ' (' || t3.email || ')' ELSE t3.full_name END END) AS tier3_name,
+        (CASE WHEN LOWER(COALESCE(sr.status, '')) = 'inactive' THEN COALESCE(sr.email, sr.username, sr.full_name) ELSE CASE WHEN sr.email IS NOT NULL AND sr.email <> '' THEN sr.full_name || ' (' || sr.email || ')' ELSE sr.full_name END END) AS sr_owner_name,
         mc.company_shortname,
         d.department_name,
         (SELECT COUNT(*)::int FROM request r WHERE r.request_type = p.policy_id AND r.deleted_at IS NULL) AS request_count

@@ -160,7 +160,7 @@ router.get('/', async (req, res) => {
 
       const queryStr = `
         SELECT e.*, e.full_name || ' (' || e.username || ' - ' || e.email || ')' AS display_label, d.department_name, mc.company_shortname,
-               m.full_name AS manager_name
+               (CASE WHEN LOWER(COALESCE(m.status, '')) = 'inactive' THEN COALESCE(m.email, m.username, m.full_name) ELSE CASE WHEN m.email IS NOT NULL AND m.email <> '' THEN m.full_name || ' (' || m.email || ')' ELSE m.full_name END END) AS manager_name
         FROM EMPLOYEE e
         LEFT JOIN DEPARTMENT d ON e.department_id = d.department_id
         LEFT JOIN MY_COMPANY mc ON e.company_id = mc.my_company_id
@@ -229,7 +229,7 @@ router.get('/', async (req, res) => {
 
     const queryStr = `
       SELECT e.*, e.full_name || ' (' || e.username || ' - ' || e.email || ')' AS display_label, d.department_name, mc.company_shortname,
-             m.full_name AS manager_name
+             (CASE WHEN LOWER(COALESCE(m.status, '')) = 'inactive' THEN COALESCE(m.email, m.username, m.full_name) ELSE CASE WHEN m.email IS NOT NULL AND m.email <> '' THEN m.full_name || ' (' || m.email || ')' ELSE m.full_name END END) AS manager_name
       FROM EMPLOYEE e
       LEFT JOIN DEPARTMENT d ON e.department_id = d.department_id
       LEFT JOIN MY_COMPANY mc ON e.company_id = mc.my_company_id
@@ -276,7 +276,7 @@ router.get('/:id', async (req, res) => {
   try {
     let query = `
       SELECT e.*, e.full_name || ' (' || e.username || ' - ' || e.email || ')' AS display_label, d.department_name, mc.company_shortname,
-             m.full_name AS manager_name
+             (CASE WHEN LOWER(COALESCE(m.status, '')) = 'inactive' THEN COALESCE(m.email, m.username, m.full_name) ELSE CASE WHEN m.email IS NOT NULL AND m.email <> '' THEN m.full_name || ' (' || m.email || ')' ELSE m.full_name END END) AS manager_name
       FROM EMPLOYEE e
       LEFT JOIN DEPARTMENT d ON e.department_id = d.department_id
       LEFT JOIN MY_COMPANY mc ON e.company_id = mc.my_company_id
@@ -305,7 +305,7 @@ router.post('/', async (req, res) => {
   }
 
   let {
-    employee_id, username, password, full_name, avatar, gen, position, employee_level, company_id, department_id,
+    employee_id, username, password, full_name, nick_name, avatar, gen, position, employee_level, company_id, department_id,
     status, direct_manager, role, location_base, email, phone, address,
     emergency_contact_name, emergency_contact_phone, social_insurance_code,
     pit_code, start_date, end_date, bank_account, bank_name, bank_city, sow,
@@ -325,6 +325,12 @@ router.post('/', async (req, res) => {
     } finally {
       client.release();
     }
+  }
+
+  // Check duplicate employee_id before insert
+  const dupCheck = await pool.query('SELECT 1 FROM employee WHERE LOWER(employee_id) = LOWER($1)', [employee_id]);
+  if (dupCheck.rows.length > 0) {
+    return res.status(400).json({ error: `Mã nhân viên "${employee_id}" đã tồn tại. Vui lòng nhập mã khác.` });
   }
 
   // Enforce employee_scale limit (total active employees)
@@ -401,14 +407,14 @@ router.post('/', async (req, res) => {
   try {
     const result = await pool.query(
       `INSERT INTO EMPLOYEE (
-        employee_id, username, password, full_name, avatar, gen, position, employee_level, company_id, department_id,
+        employee_id, username, password, full_name, nick_name, avatar, gen, position, employee_level, company_id, department_id,
         status, direct_manager, role, location_base, email, phone, address,
         emergency_contact_name, emergency_contact_phone, social_insurance_code,
         pit_code, start_date, end_date, bank_account, bank_name, bank_city, sow,
         created_by, log, app_user_enabled
-      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29::jsonb,$30)
+      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30::jsonb,$31)
       RETURNING *`,
-      [employee_id, username, passwordHash, full_name, avatar, gen, position, employee_level, company_id, department_id,
+      [employee_id, username, passwordHash, full_name, nick_name, avatar, gen, position, employee_level, company_id, department_id,
        status, direct_manager, resolvedRole, location_base, email, phone, address,
        emergency_contact_name, emergency_contact_phone, social_insurance_code,
        pit_code, start_date, end_date, bank_account, bank_name, bank_city, sow,
@@ -445,7 +451,7 @@ router.put('/:id', async (req, res) => {
   }
 
   let {
-    employee_id, username, password, full_name, avatar, gen, position, employee_level, company_id, department_id,
+    employee_id, username, password, full_name, nick_name, avatar, gen, position, employee_level, company_id, department_id,
     status, direct_manager, role, location_base, email, phone, address,
     emergency_contact_name, emergency_contact_phone, social_insurance_code,
     pit_code, start_date, end_date, bank_account, bank_name, bank_city, sow,
@@ -500,19 +506,19 @@ router.put('/:id', async (req, res) => {
         employee_id=COALESCE($1, employee_id),
         username=COALESCE($2, username),
         password=COALESCE($3, password),
-        full_name=$4, avatar=$5, gen=$6, position=$7, employee_level=$8, company_id=$9, department_id=$10,
-        status=$11, direct_manager=$12, role=$13, location_base=$14, email=$15, phone=$16, address=$17,
-        emergency_contact_name=$18, emergency_contact_phone=$19, social_insurance_code=$20, pit_code=$21, start_date=$22, end_date=$23, bank_account=$24, bank_name=$25, bank_city=$26, sow=$27,
-        log=COALESCE(log, '[]'::jsonb) || $28::jsonb,
-        app_user_enabled=COALESCE($30, app_user_enabled)
-       WHERE (employee_id=$29 OR email=$29 OR username=$29)`;
+        full_name=$4, nick_name=$5, avatar=$6, gen=$7, position=$8, employee_level=$9, company_id=$10, department_id=$11,
+        status=$12, direct_manager=$13, role=$14, location_base=$15, email=$16, phone=$17, address=$18,
+        emergency_contact_name=$19, emergency_contact_phone=$20, social_insurance_code=$21, pit_code=$22, start_date=$23, end_date=$24, bank_account=$25, bank_name=$26, bank_city=$27, sow=$28,
+        log=COALESCE(log, '[]'::jsonb) || $29::jsonb,
+        app_user_enabled=COALESCE($31, app_user_enabled)
+       WHERE (employee_id=$30 OR email=$30 OR username=$30)`;
     if (!isSuperAdmin) {
       query += ' AND deleted_at IS NULL';
     }
     query += ' RETURNING *';
     const result = await pool.query(
       query,
-      [employee_id, username, passwordHash, full_name, avatar, gen, position, employee_level, company_id, department_id,
+      [employee_id, username, passwordHash, full_name, nick_name, avatar, gen, position, employee_level, company_id, department_id,
        status, direct_manager, resolvedRole, location_base, email, phone, address,
        emergency_contact_name, emergency_contact_phone, social_insurance_code,
        pit_code, start_date, end_date, bank_account, bank_name, bank_city, sow,
