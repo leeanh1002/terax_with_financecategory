@@ -1429,6 +1429,10 @@ pool.query(`
   ALTER TABLE public.invoice ADD COLUMN IF NOT EXISTS value_in_vnd numeric;
   ALTER TABLE public.invoice ADD COLUMN IF NOT EXISTS vat_value_in_vnd numeric;
 
+  -- Add columns to payment table for VAT and Total Value calculations
+  ALTER TABLE public.payment ADD COLUMN IF NOT EXISTS vat numeric DEFAULT 0;
+  ALTER TABLE public.payment ADD COLUMN IF NOT EXISTS total_value numeric;
+
   -- Backfill contract_id in payment table
   UPDATE public.payment p
   SET contract_id = c.contract_id, source = 'Contract'
@@ -1443,6 +1447,9 @@ pool.query(`
   -- Set default source for remaining payments & invoices
   UPDATE public.payment SET source = 'Request' WHERE source IS NULL;
   UPDATE public.invoice SET source = 'Request' WHERE source IS NULL;
+
+  -- Backfill total_value in payment table
+  UPDATE public.payment SET total_value = COALESCE(value, 0) + COALESCE(vat, 0) WHERE total_value IS NULL;
 
   -- Create or replace function to sync request from contract
   CREATE OR REPLACE FUNCTION public.sync_request_and_source_from_contract()
@@ -1521,80 +1528,217 @@ async function cleanLegacyEmails() {
   const client = await pool.connect();
   try {
     console.log('[Migration] Starting cleanLegacyEmails to replace email -> employee_id...');
+    
+    // Fetch all employees for mapping
+    const empRes = await client.query('SELECT employee_id, email, username FROM employee');
+    const employees = empRes.rows.filter(e => e.employee_id);
+    
+    if (employees.length === 0) {
+      console.log('[Migration] No employee records found, skipping cleanLegacyEmails.');
+      return;
+    }
+
     await client.query('BEGIN');
 
-    // 1. Update policy_and_program columns
-    const fields = ['tier1_approval', 'tier2_approval', 'tier3_approval', 'policy_lead', 'sr_owner'];
-    for (const f of fields) {
-      const res = await client.query(`
-        UPDATE policy_and_program p
-        SET "${f}" = e.employee_id
-        FROM employee e
-        WHERE p."${f}" LIKE '%@%'
-          AND (
-            LOWER(p."${f}") = LOWER(e.email)
-            OR LOWER(split_part(p."${f}", '@', 1)) = LOWER(e.username)
-            OR LOWER(split_part(p."${f}", '@', 1)) = LOWER(split_part(e.email, '@', 1))
-          )
-      `);
-      if (res.rowCount > 0) {
-        console.log(`[Migration] Updated policy_and_program.${f}: ${res.rowCount} rows`);
+    const resolveEmailOrUsername = (val) => {
+      if (typeof val !== 'string' || !val.includes('@')) {
+        return val;
       }
+      const clean = val.trim().toLowerCase();
+      const prefix = clean.split('@')[0];
+      const match = employees.find(e => 
+        (e.email && e.email.trim().toLowerCase() === clean) ||
+        (e.username && e.username.trim().toLowerCase() === prefix) ||
+        (e.email && e.email.trim().toLowerCase().split('@')[0] === prefix)
+      );
+      return match ? match.employee_id : val;
+    };
+
+    const resolveTextValue = (val) => {
+      if (typeof val !== 'string') return val;
+      if (val.includes(',')) {
+        return val.split(',').map(item => resolveEmailOrUsername(item.trim())).join(',');
+      }
+      return resolveEmailOrUsername(val);
+    };
+
+    const resolveArray = (arr) => {
+      if (!Array.isArray(arr)) return arr;
+      return arr.map(item => resolveTextValue(item));
+    };
+
+    const resolveJson = (obj) => {
+      if (obj === null || obj === undefined) return obj;
+      if (typeof obj === 'string') {
+        return resolveTextValue(obj);
+      }
+      if (Array.isArray(obj)) {
+        return obj.map(item => resolveJson(item));
+      }
+      if (typeof obj === 'object') {
+        const newObj = {};
+        for (const [k, v] of Object.entries(obj)) {
+          newObj[k] = resolveJson(v);
+        }
+        return newObj;
+      }
+      return obj;
+    };
+
+    // 1. policy_and_program
+    const papRes = await client.query(`
+      SELECT policy_id, tier1_approval, tier2_approval, tier3_approval, policy_lead, sr_owner
+      FROM policy_and_program
+      WHERE tier1_approval LIKE '%@%'
+         OR tier2_approval LIKE '%@%'
+         OR tier3_approval LIKE '%@%'
+         OR policy_lead LIKE '%@%'
+         OR sr_owner LIKE '%@%'
+    `);
+    let papCount = 0;
+    for (const row of papRes.rows) {
+      const uTier1 = resolveTextValue(row.tier1_approval);
+      const uTier2 = resolveTextValue(row.tier2_approval);
+      const uTier3 = resolveTextValue(row.tier3_approval);
+      const uLead = resolveTextValue(row.policy_lead);
+      const uOwner = resolveTextValue(row.sr_owner);
+      await client.query(`
+        UPDATE policy_and_program
+        SET tier1_approval = $1, tier2_approval = $2, tier3_approval = $3, policy_lead = $4, sr_owner = $5
+        WHERE policy_id = $6
+      `, [uTier1, uTier2, uTier3, uLead, uOwner, row.policy_id]);
+      papCount++;
+    }
+    if (papCount > 0) {
+      console.log(`[Migration] Updated policy_and_program: ${papCount} rows`);
     }
 
-    // 2. Update comment.tag column
+    // 2. comment
     const commentRes = await client.query(`
-      UPDATE comment c
-      SET tag = e.employee_id
-      FROM employee e
-      WHERE c.tag LIKE '%@%'
-        AND (
-          LOWER(c.tag) = LOWER(e.email)
-          OR LOWER(split_part(c.tag, '@', 1)) = LOWER(e.username)
-          OR LOWER(split_part(c.tag, '@', 1)) = LOWER(split_part(e.email, '@', 1))
-        )
+      SELECT comment_id, tag
+      FROM comment
+      WHERE tag LIKE '%@%'
     `);
-    if (commentRes.rowCount > 0) {
-      console.log(`[Migration] Updated comment.tag: ${commentRes.rowCount} rows`);
+    let commentCount = 0;
+    for (const row of commentRes.rows) {
+      const uTag = resolveTextValue(row.tag);
+      await client.query(`
+        UPDATE comment
+        SET tag = $1
+        WHERE comment_id = $2
+      `, [uTag, row.comment_id]);
+      commentCount++;
+    }
+    if (commentCount > 0) {
+      console.log(`[Migration] Updated comment: ${commentCount} rows`);
     }
 
-    // 3. Update request.sr_owner (text[] array)
-    const reqsRes = await client.query(`
-      SELECT request_id, sr_owner 
-      FROM request 
-      WHERE array_to_string(sr_owner, ',') LIKE '%@%'
+    // 3. request
+    const requestRes = await client.query(`
+      SELECT request_id, sr_creater, requester, policy_lead, sr_owner, approval_flow
+      FROM request
+      WHERE sr_creater LIKE '%@%'
+         OR requester LIKE '%@%'
+         OR policy_lead LIKE '%@%'
+         OR array_to_string(sr_owner, ',') LIKE '%@%'
+         OR approval_flow::text LIKE '%@%'
     `);
-    
-    if (reqsRes.rows.length > 0) {
-      console.log(`[Migration] Found ${reqsRes.rows.length} requests with emails in sr_owner.`);
-      const empRes = await client.query('SELECT employee_id, email, username FROM employee');
-      const employees = empRes.rows;
-      
-      const resolveEmail = (email) => {
-        const clean = email.trim().toLowerCase();
-        const prefix = clean.split('@')[0];
-        const match = employees.find(e => 
-          (e.email && e.email.trim().toLowerCase() === clean) ||
-          (e.username && e.username.trim().toLowerCase() === prefix) ||
-          (e.email && e.email.trim().toLowerCase().split('@')[0] === prefix)
-        );
-        return match ? match.employee_id : email;
-      };
+    let requestCount = 0;
+    for (const row of requestRes.rows) {
+      const uCreater = resolveTextValue(row.sr_creater);
+      const uRequester = resolveTextValue(row.requester);
+      const uLead = resolveTextValue(row.policy_lead);
+      const uOwner = resolveArray(row.sr_owner);
+      const uFlow = resolveJson(row.approval_flow);
+      await client.query(`
+        UPDATE request
+        SET sr_creater = $1, requester = $2, policy_lead = $3, sr_owner = $4, approval_flow = $5
+        WHERE request_id = $6
+      `, [uCreater, uRequester, uLead, uOwner, uFlow, row.request_id]);
+      requestCount++;
+    }
+    if (requestCount > 0) {
+      console.log(`[Migration] Updated request: ${requestCount} rows`);
+    }
 
-      for (const row of reqsRes.rows) {
-        const newOwner = row.sr_owner.map(o => {
-          if (o && o.includes('@')) {
-            return resolveEmail(o);
-          }
-          return o;
-        });
-        
-        await client.query(
-          'UPDATE request SET sr_owner = $1 WHERE request_id = $2',
-          [newOwner, row.request_id]
-        );
-      }
-      console.log(`[Migration] Updated request.sr_owner for ${reqsRes.rows.length} rows`);
+    // 4. ticket
+    const ticketRes = await client.query(`
+      SELECT ticket_id, sr_creater, requester, policy_lead, sr_coordinator, processing_flow
+      FROM ticket
+      WHERE sr_creater LIKE '%@%'
+         OR requester LIKE '%@%'
+         OR policy_lead LIKE '%@%'
+         OR array_to_string(sr_coordinator, ',') LIKE '%@%'
+         OR processing_flow::text LIKE '%@%'
+    `);
+    let ticketCount = 0;
+    for (const row of ticketRes.rows) {
+      const uCreater = resolveTextValue(row.sr_creater);
+      const uRequester = resolveTextValue(row.requester);
+      const uLead = resolveTextValue(row.policy_lead);
+      const uCoordinator = resolveArray(row.sr_coordinator);
+      const uFlow = resolveJson(row.processing_flow);
+      await client.query(`
+        UPDATE ticket
+        SET sr_creater = $1, requester = $2, policy_lead = $3, sr_coordinator = $4, processing_flow = $5
+        WHERE ticket_id = $6
+      `, [uCreater, uRequester, uLead, uCoordinator, uFlow, row.ticket_id]);
+      ticketCount++;
+    }
+    if (ticketCount > 0) {
+      console.log(`[Migration] Updated ticket: ${ticketCount} rows`);
+    }
+
+    // 5. ticket_comment
+    const tcRes = await client.query(`
+      SELECT comment_id, tag, comment_by
+      FROM ticket_comment
+      WHERE tag LIKE '%@%'
+         OR comment_by LIKE '%@%'
+    `);
+    let tcCount = 0;
+    for (const row of tcRes.rows) {
+      const uTag = resolveTextValue(row.tag);
+      const uCommentBy = resolveTextValue(row.comment_by);
+      await client.query(`
+        UPDATE ticket_comment
+        SET tag = $1, comment_by = $2
+        WHERE comment_id = $3
+      `, [uTag, uCommentBy, row.comment_id]);
+      tcCount++;
+    }
+    if (tcCount > 0) {
+      console.log(`[Migration] Updated ticket_comment: ${tcCount} rows`);
+    }
+
+    // 6. ticket_type
+    const ttRes = await client.query(`
+      SELECT ticket_type_id, ticket_lead, sr_owner, coordinator, tier_1_engineer, tier_2_engineer, tier_3_engineer
+      FROM ticket_type
+      WHERE ticket_lead LIKE '%@%'
+         OR sr_owner LIKE '%@%'
+         OR coordinator LIKE '%@%'
+         OR tier_1_engineer LIKE '%@%'
+         OR tier_2_engineer LIKE '%@%'
+         OR tier_3_engineer LIKE '%@%'
+    `);
+    let ttCount = 0;
+    for (const row of ttRes.rows) {
+      const uLead = resolveTextValue(row.ticket_lead);
+      const uOwner = resolveTextValue(row.sr_owner);
+      const uCoord = resolveTextValue(row.coordinator);
+      const uT1 = resolveTextValue(row.tier_1_engineer);
+      const uT2 = resolveTextValue(row.tier_2_engineer);
+      const uT3 = resolveTextValue(row.tier_3_engineer);
+      await client.query(`
+        UPDATE ticket_type
+        SET ticket_lead = $1, sr_owner = $2, coordinator = $3, tier_1_engineer = $4, tier_2_engineer = $5, tier_3_engineer = $6
+        WHERE ticket_type_id = $7
+      `, [uLead, uOwner, uCoord, uT1, uT2, uT3, row.ticket_type_id]);
+      ttCount++;
+    }
+    if (ttCount > 0) {
+      console.log(`[Migration] Updated ticket_type: ${ttCount} rows`);
     }
 
     await client.query('COMMIT');

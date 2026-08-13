@@ -102,7 +102,7 @@ const ACTION_LOGIC = {
   'withdraw_request': {
     label: 'Withdraw', color: 'var(--accent-red)',
     icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle;"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>`,
-    when: (r) => (r.sr_status && ['pending approval', 'submitted'].includes(r.sr_status.toLowerCase())) || (r.process_status && r.process_status.toLowerCase() === 'canceled')
+    when: (r) => (r.sr_status && ['pending approval', 'submitted', 'rejected'].includes(r.sr_status.toLowerCase())) || (r.process_status && r.process_status.toLowerCase() === 'canceled')
   },
   'approve_request': {
     label: 'Approve', color: 'var(--accent-green)',
@@ -899,6 +899,29 @@ router.post('/execute', async (req, res) => {
       } else {
         logEntry = { timestamp: new Date().toISOString(), user: user.employee_id, action: 'withdrew request' };
       }
+      let policyLead = record.policy_lead;
+      let srOwner = record.sr_owner;
+      let t1App = record.tier_1_approval;
+      let t2App = record.tier_2_approval;
+      let t3App = record.tier_3_approval;
+      let appLvl = record.approval_level;
+
+      if (record.request_type) {
+        const polRes = await client.query(
+          `SELECT * FROM policy_and_program WHERE policy_id::text = $1 OR policy_name = $1`,
+          [record.request_type]
+        );
+        if (polRes.rows.length > 0) {
+          const policy = polRes.rows[0];
+          policyLead = policy.policy_lead || record.policy_lead;
+          srOwner = policy.sr_owner ? [policy.sr_owner] : record.sr_owner;
+          t1App = policy.tier1_approval || record.tier_1_approval;
+          t2App = policy.tier2_approval || record.tier_2_approval;
+          t3App = policy.tier3_approval || record.tier_3_approval;
+          appLvl = policy.approval_level || record.approval_level;
+        }
+      }
+
       await client.query(
         `UPDATE request SET 
            sr_status = 'Draft', 
@@ -907,10 +930,29 @@ router.post('/execute', async (req, res) => {
            process_end_date = NULL,
            sr_close_date = NULL,
            rating = NULL,
+           policy_lead = $4,
+           sr_owner = $5,
+           tier_1_approval = $6,
+           tier_2_approval = $7,
+           tier_3_approval = $8,
+           approval_level = $9,
+           tier_1_status = 'Not started yet',
+           tier_2_status = 'Not started yet',
+           tier_3_status = 'Not started yet',
            approval_flow = $2, 
            log = COALESCE(log, '[]'::jsonb) || $3::jsonb 
          WHERE request_id = $1`,
-        [record_id, flow ? JSON.stringify(flow) : record.approval_flow, JSON.stringify([logEntry])]
+        [
+          record_id, 
+          flow ? JSON.stringify(flow) : record.approval_flow, 
+          JSON.stringify([logEntry]),
+          policyLead,
+          srOwner,
+          t1App,
+          t2App,
+          t3App,
+          appLvl
+        ]
       );
     } else if (action_id === 'approve_request' || action_id === 'reject_request') {
       let flow = null;
