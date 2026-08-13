@@ -216,6 +216,10 @@ class RequestModel {
     if (record.policy_approval_level && !record.approval_level) {
       record.approval_level = record.policy_approval_level;
     }
+    // Default process_status to 'Not started yet' if null/empty
+    if (!record.process_status) {
+      record.process_status = 'Not started yet';
+    }
     return record;
   }
 }
