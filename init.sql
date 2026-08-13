@@ -693,8 +693,6 @@ SELECT
     d.company_id,
     d.log,
     d.deleted_at,
-    c.company_shortname,
-    c.company_fullname,
     CONCAT(
         c.company_shortname,
         ' -(',
@@ -706,12 +704,8 @@ FROM public.department d
 LEFT JOIN public.my_company c
     ON c.my_company_id = d.company_id;
 
-CREATE OR REPLACE VIEW public.v_department_select AS
-SELECT * FROM public.v_department;
-
 ALTER TABLE public.department OWNER TO teraxadmin;
 ALTER VIEW public.v_department OWNER TO teraxadmin;
-ALTER VIEW public.v_department_select OWNER TO teraxadmin;
 
 
 
@@ -721,6 +715,7 @@ ALTER VIEW public.v_department_select OWNER TO teraxadmin;
 
 CREATE TABLE public.employee (
     full_name character varying,
+    nick_name character varying,
     picture bytea,
     gen character varying,
     "position" character varying,
@@ -910,6 +905,8 @@ CREATE TABLE public.invoice (
     updated_date timestamp without time zone,
     log jsonb DEFAULT '[]'::jsonb,
     invoice_request text,
+    value_before_vat_in_vnd numeric(20,6),
+    request_date date,
     deleted_at timestamp without time zone
 );
 
@@ -935,6 +932,7 @@ CREATE TABLE public.mtr (
     updated_by character varying(50),
     updated_date timestamp without time zone,
     request text,
+    amount_in_vnd numeric(20,6),
     log jsonb DEFAULT '[]'::jsonb,
     deleted_at timestamp without time zone
 );
@@ -1126,13 +1124,14 @@ CREATE TABLE public.payment (
     due_date date,
     value numeric,
     currency text,
-    exchange_rate integer,
+    exchange_rate numeric(20,6),
     payment_method text,
     bank_info text,
     payment_status character varying(100),
     payment_date date,
     transaction_id character varying(50),
     payment_request text,
+    payment_term character varying(500),
     created_by character varying(50),
     created_date timestamp without time zone DEFAULT now(),
     updated_by character varying(50),

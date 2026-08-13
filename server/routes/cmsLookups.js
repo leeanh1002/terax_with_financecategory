@@ -17,7 +17,14 @@ const cmsPool = new Pool({
 router.get('/countries', async (req, res) => {
   try {
     const result = await cmsPool.query(`
-      SELECT id::text AS id, name, code
+      SELECT
+        id::text AS id,
+        name,
+        code,
+        CASE
+          WHEN code IS NULL OR BTRIM(code) = '' THEN name
+          ELSE code || '-' || name
+        END AS display_name
       FROM country
       WHERE name IS NOT NULL AND BTRIM(name) <> ''
       ORDER BY name ASC

@@ -114,6 +114,50 @@ pool.query(`
       EXECUTE 'ALTER TABLE "payment" ADD COLUMN payment_request TEXT';
     END IF;
 
+    -- Add payment_term to payment table
+    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'payment' AND column_name = 'payment_term') THEN
+      EXECUTE 'ALTER TABLE "payment" ADD COLUMN payment_term character varying(500)';
+    END IF;
+
+    -- Alter exchange_rate column type to numeric(20,6) in payment table
+    IF EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'payment' AND column_name = 'exchange_rate') THEN
+      BEGIN
+        EXECUTE 'ALTER TABLE "payment" ALTER COLUMN exchange_rate TYPE numeric(20,6)';
+      EXCEPTION WHEN OTHERS THEN
+        NULL;
+      END;
+    END IF;
+
+    -- Add columns to invoice table
+    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'invoice' AND column_name = 'value_before_vat_in_vnd') THEN
+      EXECUTE 'ALTER TABLE "invoice" ADD COLUMN value_before_vat_in_vnd numeric(20,6)';
+    END IF;
+
+    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'invoice' AND column_name = 'request_date') THEN
+      EXECUTE 'ALTER TABLE "invoice" ADD COLUMN request_date date';
+    END IF;
+
+    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'invoice' AND column_name = 'created_by') THEN
+      EXECUTE 'ALTER TABLE "invoice" ADD COLUMN created_by character varying(50)';
+    END IF;
+
+    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'invoice' AND column_name = 'created_date') THEN
+      EXECUTE 'ALTER TABLE "invoice" ADD COLUMN created_date timestamp without time zone DEFAULT now()';
+    END IF;
+
+    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'invoice' AND column_name = 'updated_by') THEN
+      EXECUTE 'ALTER TABLE "invoice" ADD COLUMN updated_by character varying(50)';
+    END IF;
+
+    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'invoice' AND column_name = 'updated_date') THEN
+      EXECUTE 'ALTER TABLE "invoice" ADD COLUMN updated_date timestamp without time zone';
+    END IF;
+
+    -- Add amount_in_vnd to mtr table
+    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'mtr' AND column_name = 'amount_in_vnd') THEN
+      EXECUTE 'ALTER TABLE "mtr" ADD COLUMN amount_in_vnd numeric(20,6)';
+    END IF;
+
     -- Add company_id and department_id to policy_and_program table
     IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'policy_and_program' AND column_name = 'company_id') THEN
       EXECUTE 'ALTER TABLE "policy_and_program" ADD COLUMN company_id TEXT DEFAULT ''1''';
@@ -633,7 +677,7 @@ pool.query(`
     END IF;
   END $$;
 
-  -- Create or replace v_department and v_department_select views
+  -- Create or replace v_department view
   DO $$
   BEGIN
     EXECUTE 'DROP VIEW IF EXISTS public.v_department_select CASCADE';
@@ -648,8 +692,6 @@ pool.query(`
         d.company_id,
         d.log,
         d.deleted_at,
-        c.company_shortname,
-        c.company_fullname,
         CONCAT(
           c.company_shortname,
           '' -('',
@@ -660,9 +702,6 @@ pool.query(`
       FROM public.department d
       LEFT JOIN public.my_company c
         ON c.my_company_id = d.company_id';
-
-    EXECUTE 'CREATE VIEW public.v_department_select AS
-      SELECT * FROM public.v_department';
   END $$;
 
   -- Migrate action_rules constraint to UNIQUE (action_id)

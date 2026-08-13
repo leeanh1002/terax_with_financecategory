@@ -19,6 +19,7 @@
   "nav.payment": "付款",
   "nav.invoice": "发票",
   "nav.mtr": "MTR交易",
+  "nav.operation_program": "会计规则",
   "nav.my_company": "我的公司",
   "nav.department": "部门",
   "nav.employee": "员工",
@@ -43,6 +44,8 @@
   "module.contact.subtitle": "管理联系人",
   "module.policy.title": "政策与计划",
   "module.policy.subtitle": "管理政策",
+  "module.operation_program.title": "会计规则",
+  "module.operation_program.subtitle": "管理会计规则 (付款名称)",
   "module.request.title": "请求",
   "module.request.subtitle": "管理内部请求",
   "module.expense.title": "费用",
@@ -175,6 +178,7 @@
   "section.approval_tiers___status": "审批层级与状态",
   "section.operational_status": "运营状态",
   "col.full_name": "姓名",
+  "col.nick_name": "昵称",
   "col.email": "邮箱",
   "col.phone": "电话",
   "col.address": "地址",
@@ -247,6 +251,7 @@
   "col.updated_by": "更新者",
   "col.updated_date": "更新日期",
   "col.department_id": "部门 ID",
+  "col.department": "部门",
   "col.company_id": "公司 ID",
   "col.avatar": "头像",
   "col.logo": "标志",
@@ -377,5 +382,6 @@
   "split_payment.save": "保存",
   "split_payment.cancel": "取消",
   "split_payment.toast_saving": "正在保存分摊...",
-  "split_payment.toast_success": "付款分摊成功！"
+  "split_payment.toast_success": "付款分摊成功！",
+  "col.location_label": "地点标签"
 }

@@ -19,6 +19,7 @@
   "nav.payment": "ការទូទាត់",
   "nav.invoice": "វិក្កយបត្រ",
   "nav.mtr": "ប្រតិបត្តិការ MTR",
+  "nav.operation_program": "វិធានគណនេយ្យ",
   "nav.my_company": "ក្រុមហ៊ុនរបស់ខ្ញុំ",
   "nav.department": "នាយកដ្ឋាន",
   "nav.employee": "បុគ្គលិក",
@@ -43,6 +44,8 @@
   "module.contact.subtitle": "គ្រប់គ្រងទំនាក់ទំនង",
   "module.policy.title": "គោលនយោបាយ",
   "module.policy.subtitle": "គ្រប់គ្រងគោលនយោបាយ",
+  "module.operation_program.title": "វិធានគណនេយ្យ",
+  "module.operation_program.subtitle": "គ្រប់គ្រងវិធានគណនេយ្យ (ឈ្មោះការទូទាត់)",
   "module.request.title": "សំណើ",
   "module.request.subtitle": "គ្រប់គ្រងសំណើ",
   "module.expense.title": "ចំណាយ",
@@ -175,6 +178,7 @@
   "section.approval_tiers___status": "កម្រិតអនុម័ត",
   "section.operational_status": "ស្ថានភាពប្រតិបត្តិការ",
   "col.full_name": "ឈ្មោះពេញ",
+  "col.nick_name": "ឈ្មោះហៅក្រៅ",
   "col.email": "អ៊ីមែល",
   "col.phone": "ទូរស័ព្ទ",
   "col.address": "អាសយដ្ឋាន",
@@ -216,6 +220,7 @@
   "col.updated_by": "ធ្វើបច្ចុប្បន្នភាពដោយ",
   "col.updated_date": "ថ្ងៃធ្វើបច្ចុប្បន្នភាព",
   "col.department_id": "លេខកូដនាយកដ្ឋាន",
+  "col.department": "នាយកដ្ឋាន",
   "col.company_id": "លេខកូដក្រុមហ៊ុន",
   "col.sow": "SOW",
   "col.avatar": "រូបតំណាង",
@@ -377,5 +382,6 @@
   "split_payment.save": "រក្សាទុក",
   "split_payment.cancel": "បោះបង់",
   "split_payment.toast_saving": "កំពុងរក្សាទុកការបែងចែក...",
-  "split_payment.toast_success": "ការបែងចែកការទូទាត់បានជោគជ័យ!"
+  "split_payment.toast_success": "ការបែងចែកការទូទាត់បានជោគជ័យ!",
+  "col.location_label": "ស្លាកទីតាំង"
 }
