@@ -423,7 +423,7 @@ const MODULES = {
       { key: 'department_id', label: 'Restrict to Department', type: 'select', optionsFrom: 'department', optionValue: 'department_id', optionLabel: 'department_name', required: true },
       { key: 'procedure_link', label: 'Procedure Link', type: 'text', full: true },
       { key: 'procedure_file', label: 'Procedure File', type: 'text', full: true },
-      { key: 'elements', label: 'Elements', type: 'multiselect', options: ['CONTRACT', 'PAYMENT', 'SERVICE', 'ASSET', 'INVOICE', 'TARGET TABLE'], full: true, required: true },
+      { key: 'elements', label: 'Elements', type: 'multiselect', options: ['CONTRACT', 'PAYMENT', 'SERVICE', 'ASSET', 'INVOICE', 'TARGET TABLE', 'ASSIGN_TASK'], full: true, required: true },
       
       // Hidden logic fields
       { key: 'tier1_name', label: 'T1 Name', hidden: true },
@@ -503,7 +503,7 @@ const MODULES = {
     endpoint: '/table/request',
     pk: 'request_id',
     icon: '🛠️',
-    children: ['comment', 'payment', 'invoice', 'mtr', 'service', 'asset', 'contract', 'target_table', 'logs'],
+    children: ['comment', 'payment', 'invoice', 'mtr', 'service', 'asset', 'contract', 'target_table', 'assigned_task', 'request_rating', 'logs'],
     columns: [
       { key: 'request_id', label: 'ID', hidden: true },
       { key: 'description', label: 'Description' },
@@ -536,7 +536,7 @@ const MODULES = {
       { key: 'process_type_description', label: 'PROCESS TYPE DESCRIPTION', type: 'textarea', createReadonly: true, editReadonly: true, full: true },
       { key: 'description', label: 'DESCRIPTION', type: 'textarea', full: true, required: true },
       { section: 'request detail' },
-      { key: 'elements', label: 'ELEMENTS', type: 'multiselect', options: ['Payment', 'Invoice', 'MTR', 'Service', 'Asset', 'Contract', 'Target table'], createHidden: true, editReadonly: true, full: true },
+      { key: 'elements', label: 'ELEMENTS', type: 'multiselect', options: ['Payment', 'Invoice', 'MTR', 'Service', 'Asset', 'Contract', 'Target table', 'Assign task'], createHidden: true, editReadonly: true, full: true },
       { key: 'comment', label: 'COMMENT', type: 'textarea', full: true },
       { key: 'file', label: 'FILE', type: 'file', full: true },
           ],
@@ -1480,18 +1480,107 @@ MODULES.my_approval = {
 
 MODULES.my_task = {
   ...MODULES.request,
-  label: 'My Tasks',
-  subtitle: 'Process assigned requests',
+  label: 'My Process Owner',
+  subtitle: 'Process owner requests',
   endpoint: '/my-views/my-task',
   writeTable: 'request',
-  icon: 'task_alt'
+  icon: 'assignment_ind'
 };
 
 MODULES.my_team = {
   ...MODULES.request,
-  label: 'My Team',
-  subtitle: 'Track team requests',
+  label: 'My Process',
+  subtitle: 'Processes led by you',
   endpoint: '/my-views/my-team',
   writeTable: 'request',
-  icon: 'group'
+  icon: 'account_tree'
+};
+
+MODULES.assigned_task = {
+  label: 'My Tasks',
+  subtitle: 'Tasks assigned to you',
+  endpoint: '/table/assigned_task',
+  pk: 'task_id',
+  icon: 'task',
+  children: ['task_subtask', 'logs'],
+  columns: [
+    { key: 'task_id', label: 'ID', hidden: true },
+    { key: 'employee_id', label: 'Assignee', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name' },
+    { key: 'deadline', label: 'Deadline' },
+    { key: 'status', label: 'Status', badge: true },
+    { key: 'description', label: 'Description' }
+  ],
+  fields: [
+    { key: 'task_id', label: 'Task ID', type: 'text', editReadonly: true, placeholder: 'Auto-generated' },
+    { key: 'request_id', label: 'Request', type: 'select', optionsFrom: 'request', optionValue: 'request_id', optionLabel: 'description', editReadonly: true, required: true },
+    { key: 'employee_id', label: 'Assignee', type: 'select', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name', required: true },
+    { key: 'deadline', label: 'Deadline', type: 'date', minDate: 'today' },
+    { key: 'description', label: 'Description', type: 'textarea', full: true },
+    { section: 'Task Information' },
+    { key: 'task_info_link', label: 'Link', type: 'text' },
+    { key: 'task_info_guide_file', label: 'Guide File', type: 'file', full: true },
+    { key: 'task_info_notes', label: 'Notes', type: 'textarea', full: true },
+    { key: 'task_info_report', label: 'Report / Feedback', type: 'textarea', full: true },
+    { key: 'task_info_comment', label: 'Evaluation / Comment', type: 'textarea', full: true },
+    { key: 'status', label: 'Status', type: 'segmented', options: ['Not started yet', 'Processing', 'Completed'], defaultValue: 'Not started yet' }
+  ],
+  detailFields: [
+    { section: 'Task Details' },
+    { key: 'task_id', label: 'Task ID' },
+    { key: 'request_id', label: 'Request' },
+    { key: 'employee_id', label: 'Assignee' },
+    { key: 'deadline', label: 'Deadline' },
+    { key: 'description', label: 'Description' },
+    { key: 'status', label: 'Status' },
+    { section: 'Task Information' },
+    { key: 'task_info_link', label: 'Link', type: 'link' },
+    { key: 'task_info_guide_file', label: 'Guide File', type: 'file' },
+    { key: 'task_info_notes', label: 'Notes' },
+    { key: 'task_info_report', label: 'Report / Feedback' },
+    { key: 'task_info_comment', label: 'Evaluation / Comment' },
+  ],
+  displayName: (r) => r.task_id || 'Task'
+};
+
+MODULES.task_subtask = {
+  label: 'Subtasks',
+  subtitle: 'Manage subtasks',
+  endpoint: '/table/task_subtask',
+  pk: 'subtask_id',
+  icon: 'subdirectory_arrow_right',
+  children: ['logs'],
+  columns: [
+    { key: 'subtask_id', label: 'ID', hidden: true },
+    { key: 'task_id', label: 'Task ID', hidden: true },
+    { key: 'description', label: 'Description' },
+    { key: 'status', label: 'Status', badge: true }
+  ],
+  fields: [
+    { key: 'subtask_id', label: 'Subtask ID', type: 'text', editReadonly: true, placeholder: 'Auto-generated' },
+    { key: 'task_id', label: 'Task ID', type: 'text', hidden: true },
+    { key: 'description', label: 'Description', type: 'text', required: true },
+    { key: 'status', label: 'Status', type: 'segmented', options: ['Pending', 'Completed'], defaultValue: 'Pending' }
+  ],
+  displayName: (r) => r.description || r.subtask_id || 'Subtask'
+};
+
+MODULES.request_rating = {
+  label: 'Ratings',
+  labelKey: 'nav.request_rating',
+  subtitle: 'Manage request ratings',
+  endpoint: '/table/request_rating',
+  pk: 'id',
+  icon: 'star',
+  columns: [
+    { key: 'to_user', label: 'Employee', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name' },
+    { key: 'point', label: 'Points' },
+    { key: 'comment', label: 'Comment' },
+    { key: 'created_at', label: 'Created At' }
+  ],
+  fields: [
+    { key: 'to_user', label: 'Employee', type: 'select', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name', required: true },
+    { key: 'point', label: 'Points', type: 'number', required: true },
+    { key: 'comment', label: 'Comment', type: 'textarea', full: true }
+  ],
+  displayName: (r) => `Rating for ${r.to_user}`
 };

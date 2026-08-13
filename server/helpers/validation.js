@@ -142,6 +142,30 @@ const targetTableSchema = z.object({
   request: z.string().optional().nullable()
 }).passthrough();
 
+// Schema for Assigned Task validation
+const assignedTaskSchema = z.object({
+  task_id: z.string().optional().nullable(),
+  request_id: z.string().min(1, 'Request ID là bắt buộc'),
+  employee_id: z.string().min(1, 'Employee ID là bắt buộc'),
+  deadline: z.string().optional().nullable(),
+  description: z.string().min(1, 'Description là bắt buộc'),
+  task_info_link: z.string().optional().nullable(),
+  task_info_guide_file: z.string().optional().nullable(),
+  task_info_notes: z.string().optional().nullable(),
+  task_info_report: z.string().optional().nullable(),
+  status: z.enum(['Not started yet', 'Processing', 'Completed']).default('Not started yet'),
+  log: z.any().optional()
+}).passthrough();
+
+// Schema for Task Subtask validation
+const taskSubtaskSchema = z.object({
+  subtask_id: z.string().optional().nullable(),
+  task_id: z.string().min(1, 'Task ID là bắt buộc'),
+  description: z.string().min(1, 'Description là bắt buộc'),
+  status: z.enum(['Pending', 'Completed']).default('Pending'),
+  log: z.any().optional()
+}).passthrough();
+
 // Table Schemas Mapping
 const tableSchemas = {
   employee: employeeSchema,
@@ -153,7 +177,9 @@ const tableSchemas = {
   ticket: ticketSchema,
   support: ticketSchema,
   my_company: myCompanySchema,
-  target_table: targetTableSchema
+  target_table: targetTableSchema,
+  assigned_task: assignedTaskSchema,
+  task_subtask: taskSubtaskSchema
 };
 
 function validateTableData(tableName, data, isUpdate = false) {

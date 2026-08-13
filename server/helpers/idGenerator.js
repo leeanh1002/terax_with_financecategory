@@ -20,6 +20,8 @@ const tableConfigs = {
   department: { pk: 'department_id', prefix: '', regex: /^(?:DEP-)?(\d+)$/i },
   service: { pk: 'service_id', prefix: '', regex: /^(?:SRV-)?(\d+)$/i },
   asset: { pk: 'office_asset_id', prefix: '', regex: /^(?:AST-)?(\d+)$/i },
+  assigned_task: { pk: 'task_id', prefix: 'TSK-', regex: /^(?:TSK-)?(\d+)$/i, padding: 3 },
+  task_subtask: { pk: 'subtask_id', prefix: 'SUB-', regex: /^(?:SUB-)?(\d+)$/i, padding: 3 },
 };
 
 /**

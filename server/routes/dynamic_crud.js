@@ -345,7 +345,8 @@ const ALLOWED_TABLES = [
   'my_location', 'cms_tenant_info',
   'ticket', 'ticket_comment', 'ticket_type',
   'v_finance', 'finance', 'finance_logs',
-  'v_department', 'v_department_select', 'target_table'
+  'v_department', 'v_department_select', 'target_table',
+  'assigned_task', 'task_subtask', 'request_rating'
 ];
 
 // Validate dynamic table names to prevent SQL Injection and unauthorized table access
@@ -374,6 +375,8 @@ function getPrimaryKey(tableName) {
   if (['action_rules', 'exception_rules', 'customize', 'my_product_and_service', 'notification', 'cms_tenant_info'].includes(tableName)) return 'id';
   if (tableName === 'asset') return 'office_asset_id';
   if (tableName === 'mtr') return 'transaction_id';
+  if (tableName === 'assigned_task') return 'task_id';
+  if (tableName === 'task_subtask') return 'subtask_id';
   return `${tableName}_id`;
 }
 
@@ -460,17 +463,34 @@ function approvalFlowContainsApprover(flow, identities, pendingOnly = false) {
   });
 }
 
-function isUserNamedOnRequest(targetRequest, user) {
+async function isUserNamedOnRequest(targetRequest, user) {
   const userIds = [user.employee_id]
     .map(v => String(v || '').trim().toLowerCase())
     .filter(Boolean);
   if (userIds.length === 0) return false;
 
-  return valueContainsIdentity(targetRequest.requester, userIds) ||
+  const isNamed = valueContainsIdentity(targetRequest.requester, userIds) ||
     valueContainsIdentity(targetRequest.sr_creater, userIds) ||
     valueContainsIdentity(targetRequest.policy_lead, userIds) ||
     valueContainsIdentity(targetRequest.sr_owner, userIds) ||
     approvalFlowContainsApprover(targetRequest.approval_flow, userIds, false);
+
+  if (isNamed) return true;
+
+  // Check if tagged in comment
+  if (targetRequest.request_id && user.employee_id) {
+    try {
+      const tagRes = await pool.query(
+        `SELECT 1 FROM comment WHERE request::text = $1::text AND LOWER(tag) LIKE LOWER($2) LIMIT 1`,
+        [targetRequest.request_id, `%${user.employee_id.toLowerCase()}%`]
+      );
+      if (tagRes.rows.length > 0) return true;
+    } catch (err) {
+      console.error('Error checking comment tags in isUserNamedOnRequest:', err);
+    }
+  }
+
+  return false;
 }
 
 async function canUserViewRequestInView(targetRequest, user, viewName) {
@@ -483,25 +503,11 @@ async function canUserViewRequestInView(targetRequest, user, viewName) {
   if (userIds.length === 0) return false;
 
   // If the user is explicitly named on the request (requester, creator, policy lead, owner, or approver), allow detail view
-  if (isUserNamedOnRequest(targetRequest, user)) return true;
+  if (await isUserNamedOnRequest(targetRequest, user)) return true;
 
   if (normalizedView === 'my_team') {
-    const srStatus = String(targetRequest.sr_status || '').trim().toLowerCase();
-    if (['draft', 'rejected', 'cancelled'].includes(srStatus)) return false;
-
-    const srOwnerArr = Array.isArray(targetRequest.sr_owner)
-      ? targetRequest.sr_owner
-      : String(targetRequest.sr_owner || '').split(',').map(v => v.trim().replace(/^\[|\]$/g, '')).filter(Boolean);
-    if (srOwnerArr.length === 0) return false;
-
-    const mgrRes = await pool.query(
-      `SELECT 1 FROM "employee"
-       WHERE LOWER(employee_id) = ANY($1)
-         AND LOWER(direct_manager) = ANY($2)
-       LIMIT 1`,
-      [srOwnerArr.map(v => String(v).toLowerCase()), userIds]
-    );
-    return mgrRes.rows.length > 0;
+    const userEmpId = (user.employee_id || '').toLowerCase();
+    return userEmpId === (targetRequest.policy_lead || '').toLowerCase();
   }
 
   return false;
@@ -896,7 +902,7 @@ router.get('/:tableName', async (req, res) => {
         userForFilter.role.toUpperCase() === 'ADMINISTRATOR' ||
         userForFilter.role.toUpperCase() === 'ADMIN'
       );
-      if (!isGlobalAdmin && userForFilter.employee_id) {
+      if (userForFilter.employee_id) {
         const userEmpId = (userForFilter.employee_id || '').toLowerCase();
         if (tableName === 'request') {
           whereClauses.push(`(
@@ -966,6 +972,82 @@ router.get('/:tableName', async (req, res) => {
         }
         values.push(userEmpId);
         valIdx++;
+      }
+    }
+
+    if (tableName === 'assigned_task' || tableName === 'task_subtask') {
+      const userForFilter = getUserFromReq(req);
+      if (userForFilter.employee_id) {
+        const userEmpId = (userForFilter.employee_id || '').toLowerCase();
+        const isGlobalAdmin = userForFilter.role && (
+          userForFilter.role.toUpperCase() === 'SUPER ADMIN' ||
+          userForFilter.role.toUpperCase() === 'HR' ||
+          userForFilter.role.toUpperCase() === 'ADMINISTRATOR' ||
+          userForFilter.role.toUpperCase() === 'ADMIN'
+        );
+
+        if (tableName === 'assigned_task') {
+          const hasRequestFilter = req.query.request_id || req.query.request;
+          if (hasRequestFilter) {
+            if (!isGlobalAdmin) {
+              whereClauses.push(`(
+                LOWER("assigned_task"."employee_id") = $${valIdx} OR
+                LOWER("assigned_task"."request_id") IN (
+                  SELECT LOWER(request_id)
+                  FROM "request"
+                  WHERE
+                    LOWER(requester) = $${valIdx} OR
+                    LOWER(sr_creater) = $${valIdx} OR
+                    $${valIdx} = ANY(SELECT LOWER(x) FROM UNNEST(sr_owner) x) OR
+                    LOWER(policy_lead) = $${valIdx}
+                )
+              )`);
+              values.push(userEmpId);
+              valIdx++;
+            }
+          } else {
+            // General view (My Tasks list): EVERYONE (including Super Admin) only sees their own tasks
+            whereClauses.push(`LOWER("assigned_task"."employee_id") = $${valIdx}`);
+            values.push(userEmpId);
+            valIdx++;
+          }
+        } else if (tableName === 'task_subtask') {
+          const hasTaskFilter = req.query.task_id || req.query.task;
+          if (hasTaskFilter) {
+            if (!isGlobalAdmin) {
+              whereClauses.push(`(
+                LOWER("task_subtask"."task_id") IN (
+                  SELECT LOWER(task_id)
+                  FROM "assigned_task"
+                  WHERE
+                    LOWER(employee_id) = $${valIdx} OR
+                    LOWER(request_id) IN (
+                      SELECT LOWER(request_id)
+                      FROM "request"
+                      WHERE
+                        LOWER(requester) = $${valIdx} OR
+                        LOWER(sr_creater) = $${valIdx} OR
+                        $${valIdx} = ANY(SELECT LOWER(x) FROM UNNEST(sr_owner) x) OR
+                        LOWER(policy_lead) = $${valIdx}
+                    )
+                )
+              )`);
+              values.push(userEmpId);
+              valIdx++;
+            }
+          } else {
+            // General view: only show subtasks of tasks assigned to the user
+            whereClauses.push(`(
+              LOWER("task_subtask"."task_id") IN (
+                SELECT LOWER(task_id)
+                FROM "assigned_task"
+                WHERE LOWER(employee_id) = $${valIdx}
+              )
+            )`);
+            values.push(userEmpId);
+            valIdx++;
+          }
+        }
       }
     }
     // ====================================================================
@@ -1362,6 +1444,11 @@ router.get('/:tableName', async (req, res) => {
     let responseDataRows = resultData.rows;
     if (tableName === 'ticket_comment') {
       responseDataRows = await maskTicketComments(responseDataRows);
+    } else if (tableName === 'request_rating') {
+      responseDataRows = responseDataRows.map(r => {
+        const { from_user, ...rest } = r;
+        return rest;
+      });
     }
 
     res.json({
@@ -1459,15 +1546,15 @@ router.get('/:tableName/:id', async (req, res) => {
 
         if (targetRequest) {
           const viewName = req.query.view;
-          if (!isSuperAdmin && tableName === 'request' && !viewName && !isUserNamedOnRequest(targetRequest, userForCheck)) {
+          if (tableName === 'request' && !viewName && !(await isUserNamedOnRequest(targetRequest, userForCheck))) {
             return res.status(403).json({ error: 'You do not have permission to view this content.' });
           }
 
-          if (!isSuperAdmin && viewName && !(await canUserViewRequestInView(targetRequest, userForCheck, viewName))) {
+          if (viewName && !(await canUserViewRequestInView(targetRequest, userForCheck, viewName))) {
             return res.status(403).json({ error: 'You do not have permission to view this content.' });
           }
 
-          if (!isSuperAdmin && !isAdmin) {
+          if (userEmployeeId) {
             const userIdentities = [userEmployeeId]
               .map(v => String(v || '').trim().toLowerCase())
               .filter(Boolean);
@@ -1525,15 +1612,45 @@ router.get('/:tableName/:id', async (req, res) => {
             }
           }
         } else if (tableName === 'account') {
-          if (!isSuperAdmin && !isAdmin) {
-            const fc = (record.finance_control || '').toLowerCase().split(',').map(s => s.trim());
-            const tmb = (record.transaction_managed_by || '').toLowerCase().split(',').map(s => s.trim());
-            if (!fc.includes(userEmployeeId) && !tmb.includes(userEmployeeId)) {
-              return res.status(403).json({ error: 'Access denied: You do not have permission to view this account.' });
-            }
+          const fc = (record.finance_control || '').toLowerCase().split(',').map(s => s.trim());
+          const tmb = (record.transaction_managed_by || '').toLowerCase().split(',').map(s => s.trim());
+          if (!fc.includes(userEmployeeId) && !tmb.includes(userEmployeeId)) {
+            return res.status(403).json({ error: 'Access denied: You do not have permission to view this account.' });
           }
         } else if (tablesWithRequestCol.includes(tableName) && record.request) {
           // If request does not exist in the DB (legacy record), bypass restriction to allow access
+        } else if (tableName === 'assigned_task' || tableName === 'task_subtask') {
+          const userForCheck = getUserFromReq(req);
+          if (userForCheck.employee_id) {
+            const userEmpId = userForCheck.employee_id.toLowerCase();
+            let isAssignee = false;
+            let isRequestParty = false;
+                        if (tableName === 'assigned_task') {
+              isAssignee = (record.employee_id || '').toLowerCase() === userEmpId;
+              if (record.request_id) {
+                const reqRes = await pool.query('SELECT * FROM "request" WHERE request_id = $1', [record.request_id]);
+                if (reqRes.rows.length > 0) {
+                  isRequestParty = await isUserNamedOnRequest(reqRes.rows[0], userForCheck);
+                }
+              }
+             } else if (tableName === 'task_subtask') {
+              const taskRes = await pool.query('SELECT * FROM "assigned_task" WHERE task_id = $1', [record.task_id]);
+              if (taskRes.rows.length > 0) {
+                const taskRec = taskRes.rows[0];
+                isAssignee = (taskRec.employee_id || '').toLowerCase() === userEmpId;
+                if (taskRec.request_id) {
+                  const reqRes = await pool.query('SELECT * FROM "request" WHERE request_id = $1', [taskRec.request_id]);
+                  if (reqRes.rows.length > 0) {
+                    isRequestParty = await isUserNamedOnRequest(reqRes.rows[0], userForCheck);
+                  }
+                }
+              }
+            }
+
+            if (!isAssignee && !isRequestParty) {
+              return res.status(403).json({ error: 'Access denied: You do not have permission to view this task/subtask.' });
+            }
+          }
         }
       }
     }
@@ -1604,6 +1721,9 @@ router.get('/:tableName/:id', async (req, res) => {
     if (tableName === 'ticket_comment') {
       const masked = await maskTicketComments([record]);
       record = masked[0];
+    } else if (tableName === 'request_rating') {
+      const { from_user, ...rest } = record;
+      record = rest;
     }
     res.json(record);
   } catch (err) {
@@ -1824,6 +1944,33 @@ router.post('/:tableName', async (req, res) => {
         const userRole = req.user && req.user.role ? req.user.role : '';
         const reqId = data.request;
         await validateRequestChildPermissions(tableName, reqId, userEmployeeId, userRole, client);
+      }
+
+      // Validate permissions for assigned_task insert
+      if (tableName === 'assigned_task') {
+        const userRole = req.user && req.user.role ? req.user.role : '';
+        if (userRole.toUpperCase() !== 'SUPER ADMIN') {
+          const reqId = data.request_id;
+          if (!reqId) throw new Error('Yêu cầu ID Request để giao task.');
+          const reqRes = await client.query(
+            `SELECT sr_owner, policy_lead, process_status FROM request WHERE request_id = $1`,
+            [reqId]
+          );
+          if (reqRes.rows.length === 0) throw new Error('Không tìm thấy Request tương ứng.');
+          const reqRow = reqRes.rows[0];
+          const processStatus = (reqRow.process_status || '').toLowerCase();
+          if (processStatus !== 'processing') {
+            throw new Error('Chỉ có thể giao task khi Request đang ở trạng thái Processing.');
+          }
+          const srOwnerArr = Array.isArray(reqRow.sr_owner)
+            ? reqRow.sr_owner.map(s => s.toLowerCase())
+            : (reqRow.sr_owner ? [reqRow.sr_owner.toLowerCase()] : []);
+          const policyLead = (reqRow.policy_lead || '').toLowerCase();
+          const callerEmpId = (userEmployeeId || '').toLowerCase();
+          if (!srOwnerArr.includes(callerEmpId) && callerEmpId !== policyLead) {
+            throw new Error('Chỉ SR Owner hoặc Policy Lead mới được phép giao task cho Request này.');
+          }
+        }
       }
     }
 
@@ -2052,7 +2199,7 @@ router.put('/:tableName/:id', async (req, res) => {
   let oldRecord = null;
   let oldLog = '';
   const requestChildren = ['payment', 'invoice', 'mtr', 'service', 'asset', 'target_table'];
-  if (colLog || colUpdatedBy || requestChildren.includes(tableName) || tableName === 'request') {
+  if (colLog || colUpdatedBy || requestChildren.includes(tableName) || tableName === 'request' || tableName === 'assigned_task' || tableName === 'task_subtask') {
     try {
       let query = `SELECT * FROM "${tableName}" WHERE (${pk} = $1`;
       if (hasIdCol && pk !== 'id') {
@@ -2077,6 +2224,81 @@ router.put('/:tableName/:id', async (req, res) => {
       await validateRequestChildPermissions(tableName, reqId, userEmployeeId, userRole);
     } catch (authErr) {
       return res.status(403).json({ error: authErr.message });
+    }
+  }
+
+  if (tableName === 'assigned_task' && oldRecord) {
+    const isGlobalAdmin = user.role && user.role.toUpperCase() === 'SUPER ADMIN';
+    const isAssignee = String(oldRecord.employee_id).toLowerCase() === String(user.employee_id).toLowerCase();
+    let isParentRequestOwner = false;
+    try {
+      const parentReqRes = await pool.query(
+        'SELECT requester, sr_creater, policy_lead, sr_owner FROM request WHERE request_id = $1',
+        [oldRecord.request_id]
+      );
+      if (parentReqRes.rows.length > 0) {
+        const r = parentReqRes.rows[0];
+        const uId = String(user.employee_id).toLowerCase();
+        const uEmail = String(user.email || '').toLowerCase();
+        const owners = Array.isArray(r.sr_owner) ? r.sr_owner.map(x => String(x).toLowerCase()) : (r.sr_owner ? [String(r.sr_owner).toLowerCase()] : []);
+        if (
+          String(r.requester).toLowerCase() === uId || String(r.requester).toLowerCase() === uEmail ||
+          String(r.sr_creater).toLowerCase() === uId || String(r.sr_creater).toLowerCase() === uEmail ||
+          String(r.policy_lead).toLowerCase() === uId || String(r.policy_lead).toLowerCase() === uEmail ||
+          owners.includes(uId) || owners.includes(uEmail)
+        ) {
+          isParentRequestOwner = true;
+        }
+      }
+    } catch (e) {
+      console.error('[assigned_task auth check error]', e);
+    }
+    if (!isGlobalAdmin && !isAssignee && !isParentRequestOwner) {
+      return res.status(403).json({ error: 'Access denied: You are not authorized to update this task.' });
+    }
+  }
+
+  if (tableName === 'task_subtask' && oldRecord) {
+    const isGlobalAdmin = user.role && user.role.toUpperCase() === 'SUPER ADMIN';
+    let isAuthorized = isGlobalAdmin;
+    if (!isAuthorized) {
+      try {
+        const parentTaskRes = await pool.query(
+          'SELECT employee_id, request_id FROM assigned_task WHERE task_id = $1',
+          [oldRecord.task_id]
+        );
+        if (parentTaskRes.rows.length > 0) {
+          const t = parentTaskRes.rows[0];
+          const isAssignee = String(t.employee_id).toLowerCase() === String(user.employee_id).toLowerCase();
+          let isParentRequestOwner = false;
+          const parentReqRes = await pool.query(
+            'SELECT requester, sr_creater, policy_lead, sr_owner FROM request WHERE request_id = $1',
+            [t.request_id]
+          );
+          if (parentReqRes.rows.length > 0) {
+            const r = parentReqRes.rows[0];
+            const uId = String(user.employee_id).toLowerCase();
+            const uEmail = String(user.email || '').toLowerCase();
+            const owners = Array.isArray(r.sr_owner) ? r.sr_owner.map(x => String(x).toLowerCase()) : (r.sr_owner ? [String(r.sr_owner).toLowerCase()] : []);
+            if (
+              String(r.requester).toLowerCase() === uId || String(r.requester).toLowerCase() === uEmail ||
+              String(r.sr_creater).toLowerCase() === uId || String(r.sr_creater).toLowerCase() === uEmail ||
+              String(r.policy_lead).toLowerCase() === uId || String(r.policy_lead).toLowerCase() === uEmail ||
+              owners.includes(uId) || owners.includes(uEmail)
+            ) {
+              isParentRequestOwner = true;
+            }
+          }
+          if (isAssignee || isParentRequestOwner) {
+            isAuthorized = true;
+          }
+        }
+      } catch (e) {
+        console.error('[task_subtask auth check error]', e);
+      }
+    }
+    if (!isAuthorized) {
+      return res.status(403).json({ error: 'Access denied: You are not authorized to update this subtask.' });
     }
   }
 
@@ -2902,6 +3124,88 @@ router.delete('/:tableName/:id', async (req, res) => {
         }
       }
     }
+    if (tableName === 'assigned_task') {
+      const checkRes = await pool.query('SELECT * FROM "assigned_task" WHERE task_id = $1 AND deleted_at IS NULL', [id]);
+      if (checkRes.rows.length > 0) {
+        const record = checkRes.rows[0];
+        const isGlobalAdmin = user.role && user.role.toUpperCase() === 'SUPER ADMIN';
+        let isParentRequestOwner = false;
+        try {
+          const parentReqRes = await pool.query(
+            'SELECT requester, sr_creater, policy_lead, sr_owner FROM request WHERE request_id = $1',
+            [record.request_id]
+          );
+          if (parentReqRes.rows.length > 0) {
+            const r = parentReqRes.rows[0];
+            const uId = String(user.employee_id).toLowerCase();
+            const uEmail = String(user.email || '').toLowerCase();
+            const owners = Array.isArray(r.sr_owner) ? r.sr_owner.map(x => String(x).toLowerCase()) : (r.sr_owner ? [String(r.sr_owner).toLowerCase()] : []);
+            if (
+              String(r.requester).toLowerCase() === uId || String(r.requester).toLowerCase() === uEmail ||
+              String(r.sr_creater).toLowerCase() === uId || String(r.sr_creater).toLowerCase() === uEmail ||
+              String(r.policy_lead).toLowerCase() === uId || String(r.policy_lead).toLowerCase() === uEmail ||
+              owners.includes(uId) || owners.includes(uEmail)
+            ) {
+              isParentRequestOwner = true;
+            }
+          }
+        } catch (e) {
+          console.error('[assigned_task delete auth check error]', e);
+        }
+        if (!isGlobalAdmin && !isParentRequestOwner) {
+          return res.status(403).json({ error: 'Access denied: You are not authorized to delete this task.' });
+        }
+      }
+    }
+
+    if (tableName === 'task_subtask') {
+      const checkRes = await pool.query('SELECT * FROM "task_subtask" WHERE subtask_id = $1 AND deleted_at IS NULL', [id]);
+      if (checkRes.rows.length > 0) {
+        const record = checkRes.rows[0];
+        const isGlobalAdmin = user.role && user.role.toUpperCase() === 'SUPER ADMIN';
+        let isAuthorized = isGlobalAdmin;
+        if (!isAuthorized) {
+          try {
+            const parentTaskRes = await pool.query(
+              'SELECT employee_id, request_id FROM assigned_task WHERE task_id = $1',
+              [record.task_id]
+            );
+            if (parentTaskRes.rows.length > 0) {
+              const t = parentTaskRes.rows[0];
+              const isAssignee = String(t.employee_id).toLowerCase() === String(user.employee_id).toLowerCase();
+              let isParentRequestOwner = false;
+              const parentReqRes = await pool.query(
+                'SELECT requester, sr_creater, policy_lead, sr_owner FROM request WHERE request_id = $1',
+                [t.request_id]
+              );
+              if (parentReqRes.rows.length > 0) {
+                const r = parentReqRes.rows[0];
+                const uId = String(user.employee_id).toLowerCase();
+                const uEmail = String(user.email || '').toLowerCase();
+                const owners = Array.isArray(r.sr_owner) ? r.sr_owner.map(x => String(x).toLowerCase()) : (r.sr_owner ? [String(r.sr_owner).toLowerCase()] : []);
+                if (
+                  String(r.requester).toLowerCase() === uId || String(r.requester).toLowerCase() === uEmail ||
+                  String(r.sr_creater).toLowerCase() === uId || String(r.sr_creater).toLowerCase() === uEmail ||
+                  String(r.policy_lead).toLowerCase() === uId || String(r.policy_lead).toLowerCase() === uEmail ||
+                  owners.includes(uId) || owners.includes(uEmail)
+                ) {
+                  isParentRequestOwner = true;
+                }
+              }
+              if (isAssignee || isParentRequestOwner) {
+                isAuthorized = true;
+              }
+            }
+          } catch (e) {
+            console.error('[task_subtask delete auth check error]', e);
+          }
+        }
+        if (!isAuthorized) {
+          return res.status(403).json({ error: 'Access denied: You are not authorized to delete this subtask.' });
+        }
+      }
+    }
+
     const requestChildren = ['payment', 'invoice', 'mtr', 'service', 'asset', 'target_table'];
     if (requestChildren.includes(tableName)) {
       let selectQuery = `SELECT request FROM "${tableName}" WHERE (${pk} = $1`;

@@ -36,7 +36,7 @@ async function checkPermission(ruleType, ruleName, user, viewName = null) {
   let normalizedViewName = viewName;
 
   // Normalize request-like views to 'request' for child table operations
-  const childTables = ['payment', 'invoice', 'mtr', 'service', 'asset', 'target_table'];
+  const childTables = ['payment', 'invoice', 'mtr', 'service', 'asset', 'target_table', 'assigned_task'];
   const actionMatch = String(ruleName).match(/^(add|edit|delete)_(.+)$/i);
   if (actionMatch && childTables.includes(actionMatch[2].toLowerCase())) {
     if (['my_request', 'my_approval', 'my_task', 'my_team'].includes(viewName)) {
