@@ -776,20 +776,48 @@ router.get('/:tableName', async (req, res) => {
       }
 
       // Handle lookup field filtering from frontend (my_company -> company_id)
-      if (key === 'my_company' && ['payment', 'employee', 'service', 'asset', 'mtr', 'account'].includes(tableName)) {
+      if (key === 'my_company' && ['payment', 'employee', 'service', 'asset', 'mtr', 'account', 'contract'].includes(tableName)) {
         const companyNames = typeof value === 'string' ? value.split(',') : [value];
-        const inPlaceholders = companyNames.map((_, i) => `$${valIdx + i}`).join(', ');
+        const isNumeric = companyNames.every(val => !isNaN(parseInt(val, 10)) && String(parseInt(val, 10)) === String(val).trim());
 
-        if (tableName === 'employee') {
-          whereClauses.push(`"${tableName}"."company_id" IN (SELECT "my_company_id" FROM "my_company" WHERE "company_shortname" IN (${inPlaceholders}) OR "company_fullname" IN (${inPlaceholders}))`);
-        } else if (tableName === 'account') {
-          whereClauses.push(`"${tableName}"."company_entity" IN (SELECT "my_company_id" FROM "my_company" WHERE "company_shortname" IN (${inPlaceholders}) OR "company_fullname" IN (${inPlaceholders}))`);
+        if (isNumeric) {
+          const inPlaceholders = companyNames.map((_, i) => `$${valIdx + i}`).join(', ');
+          
+          if (tableName === 'employee') {
+            whereClauses.push(`"${tableName}"."company_id" IN (${inPlaceholders})`);
+          } else if (tableName === 'account') {
+            whereClauses.push(`"${tableName}"."company_entity" IN (${inPlaceholders})`);
+          } else if (tableName === 'contract') {
+            whereClauses.push(`"${tableName}"."my_company"::text IN (${inPlaceholders})`);
+          } else {
+            whereClauses.push(`"${tableName}"."company_id" IN (${inPlaceholders})`);
+          }
+          values.push(...companyNames);
+          valIdx += companyNames.length;
         } else {
-          // payment, service, asset, mtr expose 'company_id' natively via the CTE as shortname
-          whereClauses.push(`"${tableName}"."company_id" IN (${inPlaceholders})`);
+          const inPlaceholders = companyNames.map((_, i) => `$${valIdx + i}`).join(', ');
+          if (tableName === 'employee') {
+            whereClauses.push(`"${tableName}"."company_id" IN (SELECT "my_company_id" FROM "my_company" WHERE "company_shortname" IN (${inPlaceholders}) OR "company_fullname" IN (${inPlaceholders}))`);
+          } else if (tableName === 'account') {
+            whereClauses.push(`"${tableName}"."company_entity" IN (SELECT "my_company_id" FROM "my_company" WHERE "company_shortname" IN (${inPlaceholders}) OR "company_fullname" IN (${inPlaceholders}))`);
+          } else if (tableName === 'contract') {
+            whereClauses.push(`"${tableName}"."my_company"::text IN (SELECT "my_company_id" FROM "my_company" WHERE "company_shortname" IN (${inPlaceholders}) OR "company_fullname" IN (${inPlaceholders}))`);
+          } else {
+            whereClauses.push(`"${tableName}"."company_id" IN (${inPlaceholders})`);
+          }
+          values.push(...companyNames);
+          valIdx += companyNames.length;
         }
-        values.push(...companyNames);
-        valIdx += companyNames.length;
+        continue;
+      }
+
+      // Handle contract_owner filter for contract module
+      if (key === 'contract_owner' && tableName === 'contract') {
+        const ownerNames = typeof value === 'string' ? value.split(',') : [value];
+        const inPlaceholders = ownerNames.map((_, i) => `$${valIdx + i}`).join(', ');
+        whereClauses.push(`"${tableName}"."contract_owner" IN (SELECT "employee_id" FROM "employee" WHERE "full_name" IN (${inPlaceholders}) OR "email" IN (${inPlaceholders}))`);
+        values.push(...ownerNames);
+        valIdx += ownerNames.length;
         continue;
       }
 
@@ -800,6 +828,22 @@ router.get('/:tableName', async (req, res) => {
           const year = parseInt(fy, 10);
           if (!isNaN(year)) {
             return `EXTRACT(YEAR FROM "${tableName}"."due_date") = ${year}`;
+          }
+          return false;
+        }).filter(Boolean);
+        if (fyConditions.length > 0) {
+          whereClauses.push(`(${fyConditions.join(' OR ')})`);
+        }
+        continue;
+      }
+
+      // Handle fy (Fiscal Year) filter for contract
+      if (key === 'fy' && tableName === 'contract') {
+        const fys = typeof value === 'string' ? value.split(',') : [value];
+        const fyConditions = fys.map(fy => {
+          const year = parseInt(fy, 10);
+          if (!isNaN(year)) {
+            return `EXTRACT(YEAR FROM "${tableName}"."contract_signed_date") = ${year}`;
           }
           return false;
         }).filter(Boolean);
@@ -1196,7 +1240,7 @@ router.get('/:tableName', async (req, res) => {
 
       const getFacetedCounts = async (col) => {
         try {
-          const q = `SELECT COALESCE("${col}", 'Unknown') as name, COUNT(*)::int as count FROM ${baseTableOrCTE} ${whereStr} GROUP BY "${col}"`;
+          const q = `SELECT COALESCE("${col}"::text, 'Unknown') as name, COUNT(*)::int as count FROM ${baseTableOrCTE} ${whereStr} GROUP BY "${col}"`;
           const res = await pool.query(q, values);
           return res.rows.reduce((acc, r) => { acc[r.name] = r.count; return acc; }, {});
         } catch (e) { return {}; }
@@ -1346,12 +1390,30 @@ router.get('/:tableName', async (req, res) => {
         faceted_summary.operation_type = operation_type;
         faceted_summary.finance_type = finance_type;
       } else if (tableName === 'contract') {
-        const [type, operation_program_id] = await Promise.all([
+        const getContractFyCounts = async () => {
+          try {
+            const qFy = `
+              SELECT EXTRACT(YEAR FROM "contract_signed_date")::text as name, COUNT(*)::int as count 
+              FROM ${baseTableOrCTE} 
+              ${whereStr} 
+              GROUP BY name
+            `;
+            const res = await pool.query(qFy, values);
+            return res.rows.reduce((acc, row) => { if (row.name) acc[row.name] = row.count; return acc; }, {});
+          } catch (e) { console.log('Contract FY Facet Error:', e.message); return {}; }
+        };
+        const [type, operation_program_id, my_company, contract_owner, fy] = await Promise.all([
           getFacetedCounts('type'),
-          getFacetedCounts('operation_program_id')
+          getFacetedCounts('operation_program_id'),
+          getFacetedCounts('my_company'),
+          getFacetedCounts('contract_owner'),
+          getContractFyCounts()
         ]);
         faceted_summary.type = type;
         faceted_summary.operation_program_id = operation_program_id;
+        faceted_summary.my_company = my_company;
+        faceted_summary.contract_owner = contract_owner;
+        faceted_summary.fy = fy;
       }
     }
 
