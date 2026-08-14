@@ -251,7 +251,7 @@ const MODULES = {
       { key: 'status', label: 'Status', type: 'segmented', options: ['Active', 'Inactive'] },
       { key: 'location_base', label: 'Location Base', type: 'datalist' },
       { key: 'company_id', label: 'MY COMPANY', labelKey: 'col.my_company', type: 'select', optionsFrom: 'my_company', optionValue: 'my_company_id', optionLabel: 'company_shortname' },
-      { key: 'department_id', label: 'Department', type: 'select', optionsFrom: 'department', optionValue: 'department_id', optionLabel: 'department_name' },
+      { key: 'department_id', label: 'Department', type: 'select', optionsFrom: 'department', optionValue: 'department_id', optionLabel: 'department_label' },
       { key: 'direct_manager', label: 'Direct Manager', type: 'select', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name' },
       { key: 'start_date', label: 'Start Date', type: 'date' },
       { key: 'end_date', label: 'End Date', type: 'date' },
@@ -406,7 +406,7 @@ const MODULES = {
       { key: 'tier3_approval', label: 'Tier 3', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name' },
       { key: 'approval_level', label: 'Approval Level' },
       { key: 'company_id', label: 'My company shortname', optionsFrom: 'my_company', optionValue: 'my_company_id', optionLabel: 'company_shortname', hidden: true },
-      { key: 'department_id', label: 'Department', optionsFrom: 'department', optionValue: 'department_id', optionLabel: 'department_name' },
+      { key: 'department_id', label: 'Department', optionsFrom: 'department', optionValue: 'department_id', optionLabel: 'department_label' },
       { key: 'procedure_link', label: 'Procedure Link' },
       { key: 'procedure_file', label: 'Procedure File' },
       { key: 'elements', label: 'Elements' }
@@ -421,7 +421,7 @@ const MODULES = {
       { key: 'tier3_approval', label: 'Tier 3 Approval', type: 'select', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name' },
       { key: 'approval_level', label: 'Approval Level', type: 'select', options: ['Tier 0', 'Tier 1', 'Tier 2', 'Tier 3'], defaultValue: 'Tier 3' },
       { key: 'company_id', label: 'Restrict to My company shortname', type: 'select', optionsFrom: 'my_company', optionValue: 'my_company_id', optionLabel: 'company_shortname', required: true },
-      { key: 'department_id', label: 'Restrict to Department', type: 'select', optionsFrom: 'department', optionValue: 'department_id', optionLabel: 'department_name', required: true },
+      { key: 'department_id', label: 'Restrict to Department', type: 'select', optionsFrom: 'department', optionValue: 'department_id', optionLabel: 'department_label', required: true },
       { key: 'procedure_link', label: 'Procedure Link', type: 'text', full: true },
       { key: 'procedure_file', label: 'Procedure File', type: 'text', full: true },
       { key: 'elements', label: 'Elements', type: 'multiselect', options: ['CONTRACT', 'PAYMENT', 'SERVICE', 'ASSET'], full: true, required: true },
@@ -587,7 +587,7 @@ const MODULES = {
       { key: 'contract_id', label: 'Contract ID', hidden: true },
       { key: 'request', label: 'Request', optionsFrom: 'request', optionValue: 'request_id', optionLabel: 'description' },
       { key: 'my_company', label: 'My Company', optionsFrom: 'my_company', optionValue: 'my_company_id', optionLabel: 'company_shortname' },
-      { key: 'department_id', label: 'Department', optionsFrom: 'department', optionValue: 'department_id', optionLabel: 'department_name' },
+      { key: 'department_id', label: 'Department', optionsFrom: 'department', optionValue: 'department_id', optionLabel: 'department_label' },
       { key: 'contract_name_or_description', label: 'Contract Name/Description' },
       { key: 'type', label: 'Type' },
       { key: 'operation_program_id', label: 'Accounting Rule', optionsFrom: 'operation_program', optionValue: 'oper_id', optionLabel: 'payment_name' },
@@ -599,7 +599,7 @@ const MODULES = {
     fields: [
       { key: 'request', label: 'REQUEST', type: 'select', optionsFrom: 'request', optionValue: 'request_id', optionLabel: 'description', required: true },
       { key: 'my_company', label: 'MY COMPANY', type: 'select', optionsFrom: 'my_company', optionValue: 'my_company_id', optionLabel: 'company_shortname' },
-      { key: 'department_id', label: 'DEPARTMENT', type: 'select', optionsFrom: 'department', optionValue: 'department_id', optionLabel: 'department_name' },
+      { key: 'department_id', label: 'DEPARTMENT', type: 'select', optionsFrom: 'department', optionValue: 'department_id', optionLabel: 'department_label' },
       { key: 'contract_name_or_description', label: 'CONTRACT NAME OR DESCRIPTION', type: 'textarea', full: true, required: true },
       { key: 'type', label: 'CONTRACT TYPE', type: 'select', options: ['Selling', 'Buying'], required: true, onchange: 'handleContractTypeChange(this)' },
       { key: 'operation_program_id', label: 'ACCOUNTING RULE', type: 'select', optionsFrom: 'operation_program', optionValue: 'oper_id', optionLabel: 'payment_name' },
@@ -617,7 +617,7 @@ const MODULES = {
       { section: 'contract information' },
       { key: 'contract_id', label: 'CONTRACT ID' },
       { key: 'my_company', label: 'MY COMPANY', optionsFrom: 'my_company', optionValue: 'my_company_id', optionLabel: 'company_shortname' },
-      { key: 'department_id', label: 'DEPARTMENT', optionsFrom: 'department', optionValue: 'department_id', optionLabel: 'department_name' },
+      { key: 'department_id', label: 'DEPARTMENT', optionsFrom: 'department', optionValue: 'department_id', optionLabel: 'department_label' },
       { key: 'type', label: 'CONTRACT TYPE' },
       { key: 'operation_program_id', label: 'ACCOUNTING RULE', optionsFrom: 'operation_program' },
       { key: 'contractspood_no', label: 'CONTRACT NO' },
@@ -928,7 +928,7 @@ const MODULES = {
       { key: 'payment_type', label: 'Payment Type' },
       { key: 'finance_mappings', label: 'Finance Mappings' },
       { key: 'company_id', label: 'Company', optionsFrom: 'my_company', optionValue: 'my_company_id', optionLabel: 'company_shortname' },
-      { key: 'department_id', label: 'Department', optionsFrom: 'department', optionValue: 'department_id', optionLabel: 'department_name' },
+      { key: 'department_id', label: 'Department', optionsFrom: 'department', optionValue: 'department_id', optionLabel: 'department_label' },
       { key: 'description', label: 'Description' }
     ],
     fields: [
@@ -936,7 +936,7 @@ const MODULES = {
       { key: 'payment_name', label: 'Payment Name', type: 'text', required: true },
       { key: 'payment_type', label: 'Payment Type', type: 'multiselect', options: ['Contract - Selling', 'Contract - Buying', 'Invoice', 'Payment'], required: true },
       { key: 'company_id', label: 'Company', type: 'select', optionsFrom: 'my_company', optionValue: 'my_company_id', optionLabel: 'company_shortname', required: true },
-      { key: 'department_id', label: 'Department', type: 'select', optionsFrom: 'department', optionValue: 'department_id', optionLabel: 'department_name' },
+      { key: 'department_id', label: 'Department', type: 'select', optionsFrom: 'department', optionValue: 'department_id', optionLabel: 'department_label' },
       { key: 'description', label: 'Description', type: 'textarea', full: true },
       { key: 'finance_mappings', label: 'Finance Mappings', type: 'finance_mappings', full: true }
     ],
@@ -948,7 +948,7 @@ const MODULES = {
         deptName = r.department_id;
         if (typeof selectCache !== 'undefined' && selectCache['department']) {
           const dept = selectCache['department'].find(d => String(d.department_id) === String(r.department_id));
-          if (dept) deptName = dept.department_name;
+          if (dept) deptName = dept.department_label || dept.department_name;
         }
       }
       const deptPart = deptName ? deptName + (code ? ' ' : '') : '';
