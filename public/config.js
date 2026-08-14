@@ -62,9 +62,6 @@ const MODULES = {
       { key: 'province', label: 'Province/State' },
       { key: 'city', label: 'City' },
       { key: 'state', label: 'State', hidden: true },
-      { section: 'financial currency' },
-      { key: 'base_currency', label: 'Base Currency' },
-      { key: 'currency_list', label: 'Currency List' },
     ],
     children: ['department', 'employee', 'operation_program', 'my_location', 'account']
   },
@@ -149,6 +146,7 @@ const MODULES = {
       { key: 'email', label: 'EMAIL', type: 'email', required: true },
       { key: 'role', label: 'ROLE TYPE', type: 'datalist' },
       { key: 'start_date', label: 'START DATE', type: 'date' },
+      { key: 'end_date', label: 'END DATE', type: 'date', createHidden: true },
       { key: 'location_base', label: 'LOCATION BASE', type: 'datalist' },
       { key: 'address', label: 'ADDRESS', type: 'textarea', full: true },
       { key: 'sow', label: 'SOW', type: 'textarea', full: true },
@@ -162,7 +160,6 @@ const MODULES = {
       { key: 'direct_manager', label: 'DIRECT MANAGER', type: 'select', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name', required: true },
       { key: 'contract_type', label: 'CONTACT TYPE', type: 'datalist' },
       { key: 'status', label: 'STATUS', type: 'segmented', options: ['Active', 'Inactive'], defaultValue: 'Active' },
-      { key: 'end_date', label: 'END DATE', type: 'date', hidden: true },
 
       { section: 'emergency & compliance' },
       { key: 'pit_code', label: 'PIT CODE', type: 'text' },
@@ -185,6 +182,7 @@ const MODULES = {
       { key: 'employee_id', label: 'EMPLOYEE ID' },
       { key: 'nick_name', label: 'NICK NAME' },
       { key: 'start_date', label: 'START DATE' },
+      { key: 'end_date', label: 'END DATE' },
       { key: 'gen', label: 'GEN' },
       { key: 'phone', label: 'PHONE' },
       { key: 'email', label: 'EMAIL' },
@@ -202,7 +200,6 @@ const MODULES = {
       { key: 'direct_manager', label: 'DIRECT MANAGER' },
       { key: 'contract_type', label: 'CONTRACT TYPE' },
       { key: 'status', label: 'STATUS' },
-      { key: 'end_date', label: 'END DATE', hidden: true },
 
       { section: 'emergency & compliance' },
       { key: 'pit_code', label: 'PIT CODE' },
