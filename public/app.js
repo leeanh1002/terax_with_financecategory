@@ -1798,10 +1798,15 @@ function resolveLookupValue(moduleKey, fieldKey, val) {
 
   // Enforce returning only fullname for any employee match in list/detail views
   if (selectCache['employee']) {
+    if (!selectCache['employee_index_by_id'] || selectCache['employee_index_by_id'].size !== selectCache['employee'].length) {
+      const m = new Map();
+      selectCache['employee'].forEach(x => {
+        if (x.employee_id) m.set(String(x.employee_id).toLowerCase(), x);
+      });
+      selectCache['employee_index_by_id'] = m;
+    }
     const valStr = String(val).toLowerCase();
-    const empMatch = selectCache['employee'].find(x =>
-      x.employee_id && String(x.employee_id).toLowerCase() === valStr
-    );
+    const empMatch = selectCache['employee_index_by_id'].get(valStr);
     if (empMatch) {
       if (['policy_lead', 'sr_owner', 'tier1_approval', 'tier2_approval', 'tier3_approval', 'requester', 'sr_creater', 'created_by', 'updated_by', 'comment_by', 'employee', 'sr_coordinator', 'transaction_managed_by', 'finance_control', 'current_owner', 'direct_manager', 'manager_email', 'tag', 'exceptions'].includes(fieldKey)) {
         return empMatch.full_name;
@@ -1817,9 +1822,14 @@ function resolveLookupValue(moduleKey, fieldKey, val) {
   const isRequestField = ['request', 'request_id', 'payment_request', 'invoice_request', 'mtr_request', 'service_request', 'asset_request'].includes(fieldKey) || (topOptionsFrom === 'request');
   if (isRequestField) {
     if (selectCache['request']) {
-      const match = selectCache['request'].find(x =>
-        x.request_id && String(x.request_id).trim().toLowerCase() === String(val).trim().toLowerCase()
-      );
+      if (!selectCache['request_index_by_id'] || selectCache['request_index_by_id'].size !== selectCache['request'].length) {
+        const m = new Map();
+        selectCache['request'].forEach(x => {
+          if (x.request_id) m.set(String(x.request_id).trim().toLowerCase(), x);
+        });
+        selectCache['request_index_by_id'] = m;
+      }
+      const match = selectCache['request_index_by_id'].get(String(val).trim().toLowerCase());
       if (match) {
         return window.formatRequestLabel(match);
       }
@@ -1841,19 +1851,31 @@ function resolveLookupValue(moduleKey, fieldKey, val) {
       } catch (e) { }
     }
 
+    const cleanLookup = String(lookupVal).trim().toLowerCase();
+
     if (typeVal === 'employee') {
       if (selectCache['employee']) {
-        const match = selectCache['employee'].find(x =>
-          x.employee_id && String(x.employee_id).trim().toLowerCase() === String(lookupVal).trim().toLowerCase()
-        );
+        if (!selectCache['employee_index_by_id'] || selectCache['employee_index_by_id'].size !== selectCache['employee'].length) {
+          const m = new Map();
+          selectCache['employee'].forEach(x => {
+            if (x.employee_id) m.set(String(x.employee_id).toLowerCase(), x);
+          });
+          selectCache['employee_index_by_id'] = m;
+        }
+        const match = selectCache['employee_index_by_id'].get(cleanLookup);
         if (match) return match.full_name || match.email;
       }
     } else {
       if (selectCache['my_company']) {
-        const match = selectCache['my_company'].find(x =>
-          (x.my_company_id && String(x.my_company_id).trim().toLowerCase() === String(lookupVal).trim().toLowerCase()) ||
-          (x.company_shortname && String(x.company_shortname).trim().toLowerCase() === String(lookupVal).trim().toLowerCase())
-        );
+        if (!selectCache['my_company_index_shortname'] || selectCache['my_company_index_shortname'].size !== selectCache['my_company'].length * 2) {
+          const m = new Map();
+          selectCache['my_company'].forEach(x => {
+            if (x.my_company_id) m.set(String(x.my_company_id).trim().toLowerCase(), x);
+            if (x.company_shortname) m.set(String(x.company_shortname).trim().toLowerCase(), x);
+          });
+          selectCache['my_company_index_shortname'] = m;
+        }
+        const match = selectCache['my_company_index_shortname'].get(cleanLookup);
         if (match) {
           if (fieldKey === 'my_company') {
             return match.company_shortname || match.company_fullname || window.formatCompanyLabel(match);
@@ -1862,10 +1884,15 @@ function resolveLookupValue(moduleKey, fieldKey, val) {
         }
       }
       if (selectCache['company']) {
-        const match = selectCache['company'].find(x =>
-          (x.company_id && String(x.company_id).trim().toLowerCase() === String(lookupVal).trim().toLowerCase()) ||
-          (x.company_shortname && String(x.company_shortname).trim().toLowerCase() === String(lookupVal).trim().toLowerCase())
-        );
+        if (!selectCache['company_index_shortname'] || selectCache['company_index_shortname'].size !== selectCache['company'].length * 2) {
+          const m = new Map();
+          selectCache['company'].forEach(x => {
+            if (x.company_id) m.set(String(x.company_id).trim().toLowerCase(), x);
+            if (x.company_shortname) m.set(String(x.company_shortname).trim().toLowerCase(), x);
+          });
+          selectCache['company_index_shortname'] = m;
+        }
+        const match = selectCache['company_index_shortname'].get(cleanLookup);
         if (match) return window.formatCompanyLabel(match);
       }
     }
@@ -1875,17 +1902,27 @@ function resolveLookupValue(moduleKey, fieldKey, val) {
   const isProcessField = ['request_type', 'policy_id'].includes(fieldKey) || (topOptionsFrom === 'policy' || topOptionsFrom === 'helpdesk_policy');
   if (isProcessField) {
     if (selectCache['policy']) {
-      const match = selectCache['policy'].find(x =>
-        x.policy_id && String(x.policy_id).trim().toLowerCase() === String(val).trim().toLowerCase()
-      );
+      if (!selectCache['policy_index_id'] || selectCache['policy_index_id'].size !== selectCache['policy'].length) {
+        const m = new Map();
+        selectCache['policy'].forEach(x => {
+          if (x.policy_id) m.set(String(x.policy_id).trim().toLowerCase(), x);
+        });
+        selectCache['policy_index_id'] = m;
+      }
+      const match = selectCache['policy_index_id'].get(String(val).trim().toLowerCase());
       if (match) {
         return window.formatProcessLabel(match);
       }
     }
     if (selectCache['helpdesk_policy']) {
-      const match = selectCache['helpdesk_policy'].find(x =>
-        x.policy_id && String(x.policy_id).trim().toLowerCase() === String(val).trim().toLowerCase()
-      );
+      if (!selectCache['helpdesk_policy_index_id'] || selectCache['helpdesk_policy_index_id'].size !== selectCache['helpdesk_policy'].length) {
+        const m = new Map();
+        selectCache['helpdesk_policy'].forEach(x => {
+          if (x.policy_id) m.set(String(x.policy_id).trim().toLowerCase(), x);
+        });
+        selectCache['helpdesk_policy_index_id'] = m;
+      }
+      const match = selectCache['helpdesk_policy_index_id'].get(String(val).trim().toLowerCase());
       if (match) {
         return window.formatProcessLabel(match);
       }
@@ -3027,7 +3064,7 @@ function getTableDropdownValue(moduleKey, row, key) {
     if (key === 'request_type') return resolveLookupValue(moduleKey, 'request_type', row.request_type) || row.request_type || 'N/A';
   }
   if (key === 'my_company') return resolveCompanyForRecord(row);
-  if (key === 'fy') return row.fy || getFiscalYear(row.contract_signed_date || row.created_date || row.sr_submitted_date || row.log_time);
+  if (key === 'fy') return row.fy || getFiscalYear(row.contract_signed_date || row.sr_submitted_date || row.sr_created_date || row.created_date || row.log_time);
   if (key === 'month' && row.log_time) return String(new Date(row.log_time).getMonth() + 1).padStart(2, '0');
   if (key === 'year' && row.log_time) return String(new Date(row.log_time).getFullYear());
   return resolveLookupValue(moduleKey, key, row[key]) || row[key] || 'N/A';
@@ -3195,33 +3232,86 @@ window.updateGlobalStatusCards = function (html) {
 
 function buildTableStatusCards(moduleKey, data) {
   if (moduleKey === 'contract') {
-    let totalContracts = data.length;
-    let sellingCount = 0;
-    let buyingCount = 0;
-    let totalSellingVnd = 0;
-    let totalBuyingVnd = 0;
-
+    let totalContracts = typeof currentTableTotal !== 'undefined' ? currentTableTotal : data.length;
+    
+    let typeSums = {};
     data.forEach(r => {
-      const type = String(r.type || '').toLowerCase();
+      const rawType = r.type || 'Unknown';
+      const type = rawType.trim().charAt(0).toUpperCase() + rawType.trim().slice(1).toLowerCase();
       const val = parseFloat(r.value_before_vat) || 0;
       const vat = parseFloat(r.vat_value) || 0;
-      const rate = parseFloat(r.exchance_rate) || 1;
-      const totalVnd = (val + vat) * rate;
+      const curr = (r.currency || 'VND').trim().toUpperCase();
+      const totalVal = val + vat;
 
-      if (type === 'selling') {
-        sellingCount++;
-        totalSellingVnd += totalVnd;
-      } else if (type === 'buying') {
-        buyingCount++;
-        totalBuyingVnd += totalVnd;
+      if (!typeSums[type]) {
+        typeSums[type] = {};
       }
+      typeSums[type][curr] = (typeSums[type][curr] || 0) + totalVal;
     });
 
-    const cards = [
-      { label: 'Total Contracts', count: totalContracts, detail: '', color: '#f97316', bg: '#fff1e8', icon: 'description' },
-      { label: 'Selling Contracts', count: sellingCount, detail: `VND ${formatNumber(Math.round(totalSellingVnd))}`, color: '#10b981', bg: '#ecfdf5', icon: 'sell' },
-      { label: 'Buying Contracts', count: buyingCount, detail: `VND ${formatNumber(Math.round(totalBuyingVnd))}`, color: '#3b82f6', bg: '#eff6ff', icon: 'shopping_cart' }
+    const typeCounts = {};
+    if (currentFacetedSummary && currentFacetedSummary.type) {
+      Object.entries(currentFacetedSummary.type).forEach(([k, v]) => {
+        const type = k.trim().charAt(0).toUpperCase() + k.trim().slice(1).toLowerCase();
+        typeCounts[type] = (typeCounts[type] || 0) + v;
+      });
+    } else {
+      data.forEach(r => {
+        const rawType = r.type || 'Unknown';
+        const type = rawType.trim().charAt(0).toUpperCase() + rawType.trim().slice(1).toLowerCase();
+        typeCounts[type] = (typeCounts[type] || 0) + 1;
+      });
+    }
+
+    const formatSums = (sums) => {
+      return Object.entries(sums)
+        .map(([curr, sum]) => `${curr} ${formatNumber(Math.round(sum))}`)
+        .join(' / ');
+    };
+
+    const cardConfigMap = {
+      'selling': { label: 'Selling Contracts', color: '#10b981', bg: '#ecfdf5', icon: 'sell' },
+      'buying': { label: 'Buying Contracts', color: '#3b82f6', bg: '#eff6ff', icon: 'shopping_cart' },
+      'internal': { label: 'Internal Contracts', color: '#7c3aed', bg: '#f5f3ff', icon: 'sync_alt' }
+    };
+
+    const palette = [
+      { color: '#10b981', bg: '#ecfdf5', icon: 'sell' },
+      { color: '#3b82f6', bg: '#eff6ff', icon: 'shopping_cart' },
+      { color: '#7c3aed', bg: '#f5f3ff', icon: 'sync_alt' },
+      { color: '#f97316', bg: '#fff1e8', icon: 'description' },
+      { color: '#0284c7', bg: '#e0f2fe', icon: 'contract' },
+      { color: '#64748b', bg: '#f3f4f6', icon: 'folder' }
     ];
+
+    const cards = [
+      { label: 'Total Contracts', count: totalContracts, detail: '', color: '#f97316', bg: '#fff1e8', icon: 'description' }
+    ];
+
+    let idx = 0;
+    Object.keys(typeCounts).sort().forEach(type => {
+      const typeLc = type.toLowerCase();
+      const count = typeCounts[type] || 0;
+      const sums = typeSums[type] || {};
+      const detail = formatSums(sums) || 'VND 0';
+
+      const config = cardConfigMap[typeLc] || {
+        label: `${type} Contracts`,
+        color: palette[(idx + 3) % palette.length].color,
+        bg: palette[(idx + 3) % palette.length].bg,
+        icon: 'description'
+      };
+
+      cards.push({
+        label: config.label,
+        count: count,
+        detail: detail,
+        color: config.color,
+        bg: config.bg,
+        icon: config.icon
+      });
+      idx++;
+    });
 
     return `<div class="dv-status-cards contract-status-cards" style="display:flex; gap:12px; width:100%; overflow-x:auto; padding-bottom:2px;">${cards.map(card => `
       <div class="dv-status-card" style="flex:1; min-width:180px; height:64px; background:#ffffff; border:1px solid #E5E7EB; border-radius:12px; padding:10px 12px; display:flex; align-items:center; gap:12px; box-shadow:0 1px 2px rgba(16,24,40,0.04); border-bottom:3px solid ${card.color};">
@@ -5079,7 +5169,7 @@ async function renderTableView(moduleKey, page = 1, skipFetch = false) {
 
     const dropdownFiltersHTML = buildDropdownFiltersHTML(moduleKey);
     const isSidebarModule = (moduleKey === 'employee' || moduleKey === 'employee_active' || moduleKey === 'payment' || moduleKey === 'invoice' || moduleKey === 'request' || moduleKey === 'service' || moduleKey === 'asset' || moduleKey === 'mtr' || moduleKey === 'account' || moduleKey === 'my_company' || moduleKey === 'request_activity_log' || moduleKey === 'finance' || moduleKey === 'operation_program' || moduleKey === 'contract' || !!(mod && mod.groupBy));
-    const noAddButtonModules = new Set(['employee', 'employee_active', 'payment', 'invoice', 'account', 'service', 'asset', 'my_approval', 'my_task', 'my_team']);
+    const noAddButtonModules = new Set(['employee', 'employee_active', 'payment', 'invoice', 'account', 'service', 'asset', 'my_approval', 'my_task', 'my_team', 'policy']);
 
     const actionsHTML = `
       ${await buildActionButtons(moduleKey)}
@@ -14907,7 +14997,7 @@ function attachTableSearch(moduleKey) {
           requesterName: (resolveEmployeeName(r.requester) || '').toLowerCase(),
           srOwnerName: srOwnerNames,
           srOwnerNameLc: srOwnerNames.toLowerCase(),
-          fy: getFiscalYear(r.sr_submitted_date || r.created_date),
+          fy: getFiscalYear(r.sr_submitted_date || r.sr_created_date || r.created_date),
           approvalStatus: getApprovalStatusForUser(r),
           ratingStatus: (r.rating && typeof r.rating === 'object' && r.rating.point !== undefined && r.rating.point !== null) ? 'Rated' : 'Pending Rating',
         };
@@ -15103,7 +15193,7 @@ function attachTableSearch(moduleKey) {
     // FY Filter (always first)
     const fyCounts = {};
     data.forEach(r => {
-      const fy = getFiscalYear(r.sr_submitted_date || r.created_date);
+      const fy = getFiscalYear(r.sr_submitted_date || r.sr_created_date || r.created_date);
       fyCounts[fy] = (fyCounts[fy] || 0) + 1;
     });
     filterGroups.push({ key: 'fy', label: 'FY', values: fyCounts });
@@ -15233,7 +15323,7 @@ function attachTableSearch(moduleKey) {
   }
 
   function getDashboardFilterValue(viewKey, row, filterKey) {
-    if (filterKey === 'fy') return row._cache?.fy || getFiscalYear(row.sr_submitted_date || row.created_date);
+    if (filterKey === 'fy') return row._cache?.fy || getFiscalYear(row.sr_submitted_date || row.sr_created_date || row.created_date);
     if (filterKey === 'sr_status') return row.sr_status || 'Unknown';
     if (filterKey === 'process_status') return row.process_status || 'Unknown';
     if (filterKey === 'approval_status') return row._cache?.approvalStatus || getApprovalStatusForUser(row);
@@ -15334,21 +15424,21 @@ function attachTableSearch(moduleKey) {
       }
       const desc = r.description || 'No description';
       const createdDate = (viewKey === 'my_team' || viewKey === 'my_request')
-        ? (r.created_date ? formatDateTime(r.created_date) : (r.sr_created_date ? formatDateTime(r.sr_created_date) : 'N/A'))
-        : (r.sr_submitted_date ? formatDateTime(r.sr_submitted_date) : (r.created_date ? formatDateTime(r.created_date) : 'N/A'));
+        ? (r.sr_created_date ? formatDateTime(r.sr_created_date) : (r.created_date ? formatDateTime(r.created_date) : 'N/A'))
+        : (r.sr_submitted_date ? formatDateTime(r.sr_submitted_date) : (r.sr_created_date ? formatDateTime(r.sr_created_date) : (r.created_date ? formatDateTime(r.created_date) : 'N/A')));
       const requesterName = r._cache?.requesterName ? (r._cache.requesterName.length > 0 ? resolveEmployeeName(r.requester) : '') : resolveEmployeeName(r.requester);
       const processStatus = r.process_status || 'N/A';
       const srStatus = r.sr_status || 'Unknown';
       const requestId = r.request_id;
 
       const approvalDisplay = getHighestTierApprovalStatus(r);
-      const fy = r._cache?.fy || getFiscalYear(r.sr_submitted_date || r.created_date);
+      const fy = r._cache?.fy || getFiscalYear(r.sr_submitted_date || r.sr_created_date || r.created_date);
       const userApprovalStatus = r._cache?.approvalStatus || getApprovalStatusForUser(r);
 
       if (isDashboard) {
         const createdDateOnly = (viewKey === 'my_team' || viewKey === 'my_request')
-          ? (r.created_date ? formatDateTime(r.created_date) : (r.sr_created_date ? formatDateTime(r.sr_created_date) : 'N/A'))
-          : (r.sr_submitted_date ? formatDateTime(r.sr_submitted_date) : (r.created_date ? formatDateTime(r.created_date) : 'N/A'));
+          ? (r.sr_created_date ? formatDateTime(r.sr_created_date) : (r.created_date ? formatDateTime(r.created_date) : 'N/A'))
+          : (r.sr_submitted_date ? formatDateTime(r.sr_submitted_date) : (r.sr_created_date ? formatDateTime(r.sr_created_date) : (r.created_date ? formatDateTime(r.created_date) : 'N/A')));
 
         const getBadgeStyles = (status) => {
           const s = String(status || '').toLowerCase().trim();
