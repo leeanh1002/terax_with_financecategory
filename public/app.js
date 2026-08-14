@@ -1946,16 +1946,17 @@ function resolveLookupValue(moduleKey, fieldKey, val) {
 
   if (fieldKey === 'department_id') {
     if (selectCache['department']) {
-      if (!selectCache['department_index_id'] || selectCache['department_index_id'].size !== selectCache['department'].length) {
+      if (!selectCache['department_index_id'] || selectCache['department_index_id'].size !== selectCache['department'].length * 3) {
         const idMap = new Map();
         selectCache['department'].forEach(x => {
-          idMap.set(String(x.department_id), x);
-          idMap.set(String(x.department_name), x);
+          if (x.department_id) idMap.set(String(x.department_id), x);
+          if (x.department_name) idMap.set(String(x.department_name), x);
+          if (x.department_label) idMap.set(String(x.department_label), x);
         });
         selectCache['department_index_id'] = idMap;
       }
       const match = selectCache['department_index_id'].get(String(val));
-      if (match) return match.department_name || val;
+      if (match) return match.department_label || match.department_name || val;
     }
   }
 
@@ -3773,6 +3774,22 @@ function resolveFilterDisplayVal(groupKey, val) {
       const comp = selectCache['my_company_index_by_id'].get(String(val));
       if (comp) {
         displayVal = comp.company_shortname || comp.company_fullname || val;
+      }
+    }
+  } else if (groupKey === 'department_name' || groupKey === 'department_id') {
+    if (selectCache['department']) {
+      if (!selectCache['department_index_by_name'] || selectCache['department_index_by_name'].size !== selectCache['department'].length * 2) {
+        const m = new Map();
+        selectCache['department'].forEach(d => {
+          if (d.department_name) m.set(String(d.department_name).trim().toLowerCase(), d);
+          if (d.department_id) m.set(String(d.department_id).trim().toLowerCase(), d);
+        });
+        selectCache['department_index_by_name'] = m;
+      }
+      const cleanVal = String(val).trim().toLowerCase();
+      const dept = selectCache['department_index_by_name'].get(cleanVal);
+      if (dept) {
+        displayVal = dept.department_label || dept.department_name || val;
       }
     }
   }
@@ -11050,7 +11067,7 @@ function attachTableSearch(moduleKey) {
     filteredDepts.forEach(d => {
       const isSelected = String(d.department_id) === String(currentDeptId);
       if (isSelected) isCurrentDeptValid = true;
-      optionsHTML += `<option value="${d.department_id}" ${isSelected ? 'selected' : ''}>${escapeHTML(d.department_name)}</option>`;
+      optionsHTML += `<option value="${d.department_id}" ${isSelected ? 'selected' : ''}>${escapeHTML(d.department_label || d.department_name)}</option>`;
     });
 
     if (!isCurrentDeptValid && currentDeptId) {
