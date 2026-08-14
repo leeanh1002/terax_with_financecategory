@@ -219,7 +219,7 @@
   "col.sr_submitted_date": "កាលបរិច្ឆេទដាក់ស្នើ",
   "col.updated_by": "ធ្វើបច្ចុប្បន្នភាពដោយ",
   "col.updated_date": "ថ្ងៃធ្វើបច្ចុប្បន្នភាព",
-  "col.department_id": "លេខកូដនាយកដ្ឋាន",
+  "col.department_id": "នាយកដ្ឋាន",
   "col.department": "នាយកដ្ឋាន",
   "col.company_id": "លេខកូដក្រុមហ៊ុន",
   "col.sow": "SOW",

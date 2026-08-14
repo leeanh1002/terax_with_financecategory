@@ -23,7 +23,7 @@ router.get('/countries', async (req, res) => {
         code,
         CASE
           WHEN code IS NULL OR BTRIM(code) = '' THEN name
-          ELSE code || '-' || name
+          ELSE code || ' - ' || name
         END AS display_name
       FROM country
       WHERE name IS NOT NULL AND BTRIM(name) <> ''
