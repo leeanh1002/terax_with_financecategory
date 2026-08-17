@@ -826,6 +826,23 @@ function canUserEditRecord(moduleKey, record) {
   if (moduleKey === 'my_approval') {
     return false; // Edit not shown in My Approval view
   }
+  
+  if (moduleKey === 'assigned_task' && record) {
+    if (authUser.role && authUser.role.toUpperCase() === 'SUPER ADMIN') return true;
+    const isAssignee = String(record.employee_id).toLowerCase() === (authUser.employee_id || '').toLowerCase();
+    if (isAssignee) return false; // Assignee cannot edit task
+    if (currentRecord && String(currentRecord.request_id) === String(record.request_id)) {
+      const userEmpId = (authUser.employee_id || '').toLowerCase();
+      const isLeadOrOwner = (
+        userEmpId === (currentRecord.sr_creater || '').toLowerCase() ||
+        userEmpId === (currentRecord.requester || '').toLowerCase() ||
+        userEmpId === (currentRecord.policy_lead || '').toLowerCase() ||
+        fieldContainsEmail(currentRecord.sr_owner, userEmpId)
+      );
+      if (isLeadOrOwner) return true;
+    }
+    return false;
+  }
 
   const actualModule = ['my_request', 'my_approval', 'my_task', 'my_team', 'request'].includes(moduleKey) ? 'request' : moduleKey;
 
@@ -889,7 +906,7 @@ function canUserEditRecord(moduleKey, record) {
   }
 
   // Child tables logic:
-  const childModules = ['payment', 'invoice', 'mtr', 'service', 'asset'];
+  const childModules = ['payment', 'invoice', 'mtr', 'service', 'asset', 'target_table'];
   if (childModules.includes(moduleKey)) {
     if (moduleKey === 'mtr') {
       const accountId = record.account;
@@ -920,13 +937,23 @@ function canUserEditRecord(moduleKey, record) {
       }
     }
 
-    if (authUser.role && authUser.role.toUpperCase() === 'SUPER ADMIN') return true;
-
-    // 1. Child-specific status constraints
     if (moduleKey === 'payment') {
       const payStatus = (record.payment_status || 'Draft').toLowerCase();
       if (payStatus !== 'draft') return false;
     }
+
+    if (moduleKey === 'target_table') {
+      const parentId = record.request || record.request_id;
+      if (parentId) {
+        const parentRequest = selectCache['request']?.find(r => String(r.request_id) === String(parentId));
+        if (parentRequest) {
+          const srStatus = (parentRequest.sr_status || '').toLowerCase();
+          if (srStatus !== 'draft' && srStatus !== 'rejected') return false;
+        }
+      }
+    }
+
+    if (authUser.role && authUser.role.toUpperCase() === 'SUPER ADMIN') return true;
 
     // 2. Parent request context checks
     const parentId = record.request || record.request_id;
@@ -970,6 +997,23 @@ function canUserDeleteRecord(moduleKey, record) {
     return false; // Delete not allowed in My Approval view
   }
 
+  if (moduleKey === 'assigned_task' && record) {
+    if (authUser.role && authUser.role.toUpperCase() === 'SUPER ADMIN') return true;
+    const isAssignee = String(record.employee_id).toLowerCase() === (authUser.employee_id || '').toLowerCase();
+    if (isAssignee) return false; // Assignee cannot delete task
+    if (currentRecord && String(currentRecord.request_id) === String(record.request_id)) {
+      const userEmpId = (authUser.employee_id || '').toLowerCase();
+      const isLeadOrOwner = (
+        userEmpId === (currentRecord.sr_creater || '').toLowerCase() ||
+        userEmpId === (currentRecord.requester || '').toLowerCase() ||
+        userEmpId === (currentRecord.policy_lead || '').toLowerCase() ||
+        fieldContainsEmail(currentRecord.sr_owner, userEmpId)
+      );
+      if (isLeadOrOwner) return true;
+    }
+    return false;
+  }
+
   if (shouldHideRequestEditDeleteActions(moduleKey)) return false;
 
   const actualModule = ['my_request', 'my_approval', 'my_task', 'my_team', 'request'].includes(moduleKey) ? 'request' : moduleKey;
@@ -1006,7 +1050,7 @@ function canUserDeleteRecord(moduleKey, record) {
     return userEmail === creator || userEmail === requester;
   }
 
-  const childModules = ['payment', 'invoice', 'mtr', 'service', 'asset'];
+  const childModules = ['payment', 'invoice', 'mtr', 'service', 'asset', 'target_table'];
   if (childModules.includes(moduleKey)) {
     if (moduleKey === 'mtr') {
       const accountId = record.account;
@@ -1037,10 +1081,20 @@ function canUserDeleteRecord(moduleKey, record) {
       }
     }
 
-    // 1. Child-specific status constraints
     if (moduleKey === 'payment') {
       const payStatus = (record.payment_status || 'Draft').toLowerCase();
       if (payStatus !== 'draft') return false;
+    }
+
+    if (moduleKey === 'target_table') {
+      const parentId = record.request || record.request_id;
+      if (parentId) {
+        const parentRequest = selectCache['request']?.find(r => String(r.request_id) === String(parentId));
+        if (parentRequest) {
+          const srStatus = (parentRequest.sr_status || '').toLowerCase();
+          if (srStatus !== 'draft' && srStatus !== 'rejected') return false;
+        }
+      }
     }
 
     // 2. Parent request context checks
@@ -1579,6 +1633,47 @@ async function prefetchLookups(moduleKey, dataArr = typeof currentData !== 'unde
   const mod = MODULES[moduleKey];
   if (!mod) return;
   const promises = [];
+
+  if (moduleKey === 'target_table' && dataArr && Array.isArray(dataArr)) {
+    const tableGroups = {};
+    dataArr.forEach(row => {
+      const targetTable = row.table_name;
+      if (!targetTable) return;
+      const ids = Array.isArray(row.record_ids)
+        ? row.record_ids
+        : (typeof row.record_ids === 'string'
+            ? row.record_ids.split(',').map(s => s.trim().replace(/^\[|\]$/g, '')).filter(Boolean)
+            : []);
+      if (ids.length === 0) return;
+      if (!tableGroups[targetTable]) tableGroups[targetTable] = new Set();
+      ids.forEach(id => tableGroups[targetTable].add(id));
+    });
+
+    for (const [targetTable, idSet] of Object.entries(tableGroups)) {
+      const refMod = MODULES[targetTable];
+      if (!refMod) continue;
+      const pk = refMod.pk;
+      if (!pk) continue;
+
+      if (!selectCache[targetTable]) selectCache[targetTable] = [];
+      const existingVals = new Set(selectCache[targetTable].map(x => String(x[pk]).toLowerCase()));
+      const missingVals = Array.from(idSet).filter(id => !existingVals.has(String(id).toLowerCase()));
+
+      if (missingVals.length > 0) {
+        const endpoint = targetTable === 'policy' ? '/policies' : `/table/${targetTable}`;
+        const p = apiGet(`${endpoint}?${pk}=${missingVals.join(',')}&limit=500`).then(res => {
+          const records = res.data && Array.isArray(res.data) ? res.data : (Array.isArray(res) ? res : []);
+          records.forEach(r => {
+            if (!selectCache[targetTable].some(cached => String(cached[pk]) === String(r[pk]))) {
+              selectCache[targetTable].push(r);
+            }
+          });
+        }).catch(e => console.error(`Prefetch target table actual records error for ${targetTable}`, e));
+        promises.push(p);
+      }
+    }
+  }
+
   const smallTables = ['employee', 'department', 'my_company', 'policy', 'company', 'operation_program', 'account', 'v_finance', 'finance', 'cms_country', 'cms_province', 'cms_city', 'cms_currency'];
 
   const allFields = [...(mod.fields || []), ...(mod.columns || [])];
@@ -2174,7 +2269,7 @@ function resolveLookupValue(moduleKey, fieldKey, val) {
 // MODULE_META now uses i18n t() for dynamic translation
 function getModuleMeta(moduleKey) {
   return {
-    title: t(`module.${moduleKey}.title`, moduleKey),
+    title: t(`module.${moduleKey}.title`, t(`nav.${moduleKey}`, moduleKey)),
     subtitle: t(`module.${moduleKey}.subtitle`, '')
   };
 }
@@ -5512,6 +5607,48 @@ function renderGroupedRows(moduleKey, data, groupKeys, level, parentGroupId = ''
 }
 
 window.resolveVirtualColumn = function (moduleKey, colKey, row) {
+  if (moduleKey === 'target_table' && colKey === 'record_ids') {
+    const targetTable = row.table_name;
+    const recordIds = Array.isArray(row.record_ids)
+      ? row.record_ids
+      : (typeof row.record_ids === 'string'
+          ? row.record_ids.split(',').map(s => s.trim().replace(/^\[|\]$/g, '')).filter(Boolean)
+          : []);
+    
+    if (recordIds.length === 0) return '';
+
+    const getRecordLabel = (tbl, item) => {
+      if (tbl === 'employee') return item.full_name || '';
+      if (tbl === 'my_company') return item.company_shortname || '';
+      if (tbl === 'company') return item.company_shortname || '';
+      if (tbl === 'asset') return item.asset_name || '';
+      if (tbl === 'service') return item.service_name || '';
+      if (tbl === 'contact') return item.full_name || '';
+      if (tbl === 'policy') return item.policy_name || '';
+      return item.id || '';
+    };
+
+    const getPkName = (tbl) => {
+      if (tbl === 'employee') return 'employee_id';
+      if (tbl === 'my_company') return 'my_company_id';
+      if (tbl === 'company') return 'company_id';
+      if (tbl === 'asset') return 'office_asset_id';
+      if (tbl === 'service') return 'service_id';
+      if (tbl === 'contact') return 'contact_id';
+      if (tbl === 'policy') return 'policy_id';
+      return 'id';
+    };
+
+    const pkCol = getPkName(targetTable);
+    const cachedItems = selectCache[targetTable] || [];
+
+    const resolvedLabels = recordIds.map(id => {
+      const found = cachedItems.find(item => String(item[pkCol]) === String(id));
+      return found ? getRecordLabel(targetTable, found) : id;
+    });
+
+    return resolvedLabels.join(', ');
+  }
   if (moduleKey === 'my_location' && colKey === 'location_label') {
     const code = row.location_code || '';
     const empName = (typeof resolveSelectDisplayVal === 'function' ? resolveSelectDisplayVal('employee', row.responsible_employee) : '') || row.responsible_employee || '';
@@ -6448,6 +6585,9 @@ async function openDetailInternal(moduleKey, pkVal, force = false, silent = fals
         if (moduleKey === 'cms_tenant_info') {
           loadTenantStatusStats();
         }
+        if (moduleKey === 'target_table') {
+          window.loadTargetTableActualRecords(record);
+        }
 
         // Restore tab buttons innerHTML/badges and active state
         if (!force) {
@@ -7117,6 +7257,335 @@ function showRatingModal(title) {
   });
 }
 
+function showMultiRatingModal(title, participants, existingRatings = []) {
+  return new Promise((resolve) => {
+    const existing = document.getElementById('multi-rating-modal');
+    if (existing) existing.remove();
+
+    const modal = document.createElement('div');
+    modal.id = 'multi-rating-modal';
+    modal.className = 'modal-overlay open';
+    modal.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.4);display:flex;align-items:center;justify-content:center;z-index:9999;';
+
+    modal.innerHTML = `
+      <div class="modal" style="max-width:850px; width:95%; min-height:500px; max-height:85vh; display:flex; flex-direction:column; background:var(--bg-secondary); border:1px solid var(--border); border-radius:12px; box-shadow:var(--shadow); font-family:'Inter', sans-serif;">
+        <div class="modal-header" style="border-bottom:1px solid var(--border); padding:20px 24px; display:flex; justify-content:space-between; align-items:center;">
+          <div>
+            <h3 style="margin:0;font-size:18px;font-weight:700;color:var(--text-primary);display:flex;align-items:center;gap:8px;">
+              <span class="material-symbols-rounded" style="color:#eab308;">star</span>
+              <span id="mrm-title">${escapeHTML(title)}</span>
+            </h3>
+            <p style="margin:4px 0 0;font-size:12px;color:var(--text-muted);">${t('rating.description', 'Chọn và đánh giá các nhân viên tham gia yêu cầu này.')}</p>
+          </div>
+          <button id="mrm-close-x" class="modal-close" style="color:var(--text-muted); background:none; border:none; cursor:pointer; font-size:20px; width:32px; height:32px; display:flex; align-items:center; justify-content:center; border-radius:6px;">✕</button>
+        </div>
+
+        <div class="modal-body" style="display:flex; flex-direction:column; gap:16px; padding:20px 24px; overflow-y:auto; flex:1;">
+          <div>
+            <label style="display:block;font-size:12px;font-weight:600;color:var(--text-primary);margin-bottom:6px;">${t('rating.choose_participant', 'CHỌN NGƯỜI ĐƯỢC ĐÁNH GIÁ')} <span style="color:#EF4444;">*</span></label>
+            <div class="searchable-multiselect-container" style="position: relative; width: 100%;">
+              <div class="multiselect-trigger" style="display: flex; flex-wrap: wrap; gap: 6px; align-items: center; min-height: 44px; padding: 6px 12px; cursor: pointer; background: var(--bg-primary); border: 1px solid var(--border); border-radius: 8px; box-sizing: border-box;">
+                <div class="selected-pills" style="display: flex; flex-wrap: wrap; gap: 6px;"></div>
+                <input type="text" class="multiselect-search-input" placeholder="${t('rating.search_placeholder', 'Tìm kiếm và chọn người tham gia...')}" style="border: none; outline: none; background: transparent; flex: 1; min-width: 120px; font-size: 13px; padding: 0; margin: 0; height: 28px; color: var(--text-primary); font-family: inherit;" autocomplete="off" />
+                <span class="material-symbols-rounded" style="color: var(--text-muted); margin-left: auto; font-size: 20px; pointer-events: none;">arrow_drop_down</span>
+              </div>
+              <div class="multiselect-dropdown-list" style="display: none; position: absolute; top: 100%; left: 0; right: 0; background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 8px; margin-top: 4px; max-height: 180px; overflow-y: auto; z-index: 10000; box-shadow: var(--shadow); box-sizing: border-box; text-align: left;">
+              </div>
+            </div>
+          </div>
+
+          <!-- Dynamic Rating Cards Container -->
+          <div id="mrm-cards-container" style="display:flex; flex-direction:column; gap:16px;"></div>
+        </div>
+
+        <div class="modal-footer" style="padding:14px 24px; border-top:1px solid var(--border); display:flex; gap:12px; justify-content:flex-end;">
+          <button id="mrm-cancel" class="btn btn-secondary" style="font-weight:600;">${t('btn.cancel', 'Cancel')}</button>
+          <button id="mrm-confirm" class="btn btn-primary" style="font-weight:600; background:#eab308; border-color:#eab308; color:#fff;">${t('rating.submit', 'Submit Rating')}</button>
+        </div>
+      </div>
+    `;
+
+    document.body.appendChild(modal);
+
+    const trigger = modal.querySelector('.multiselect-trigger');
+    const searchInput = modal.querySelector('.multiselect-search-input');
+    const dropdownList = modal.querySelector('.multiselect-dropdown-list');
+    const pillsContainer = modal.querySelector('.selected-pills');
+    const cardsContainer = modal.querySelector('#mrm-cards-container');
+
+    const selectedEmployees = new Set();
+    const employeeDataMap = new Map();
+
+    const resolvedOptions = participants.map(emp => {
+      const displayTag = emp.username || emp.email || emp.employee_id;
+      return {
+        value: String(emp.employee_id),
+        label: `${emp.full_name} (${displayTag})`
+      };
+    });
+
+    const renderPills = () => {
+      pillsContainer.innerHTML = '';
+      
+      const currentCardIds = Array.from(cardsContainer.querySelectorAll('.rating-card')).map(c => c.getAttribute('data-employee-id'));
+      currentCardIds.forEach(id => {
+        if (!selectedEmployees.has(id)) {
+          const card = cardsContainer.querySelector(`.rating-card[data-employee-id="${id}"]`);
+          if (card) card.remove();
+          employeeDataMap.delete(id);
+        }
+      });
+
+      selectedEmployees.forEach(val => {
+        const opt = resolvedOptions.find(o => o.value === val);
+        const label = opt ? opt.label : val;
+
+        const pill = document.createElement('span');
+        pill.className = 'multiselect-pill';
+        pill.style.cssText = 'display:inline-flex;align-items:center;gap:4px;background:#EFF6FF;color:#1D4ED8;border:1px solid #BFDBFE;padding:2px 8px;border-radius:4px;font-size:12px;font-weight:500;max-width:180px;white-space:nowrap;overflow:hidden;';
+        pill.innerHTML = `
+          <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:1;">${escapeHTML(label)}</span>
+          <span class="remove-pill-btn" style="cursor:pointer;font-weight:700;margin-left:4px;opacity:0.6;flex-shrink:0;" onmouseover="this.style.opacity=1" onmouseout="this.style.opacity=0.6">✕</span>
+        `;
+        pill.querySelector('.remove-pill-btn').addEventListener('click', (e) => {
+          e.stopPropagation();
+          selectedEmployees.delete(val);
+          renderPills();
+          renderDropdownItems(searchInput.value.trim());
+        });
+        pillsContainer.appendChild(pill);
+
+        if (!cardsContainer.querySelector(`.rating-card[data-employee-id="${val}"]`)) {
+          createRatingCard(val, label);
+        }
+      });
+    };
+
+    function createRatingCard(empId, label) {
+      const existingRating = existingRatings.find(r => r.to_user === empId) || {};
+      const initialPoint = existingRating.point || 0;
+      const initialComment = existingRating.comment || '';
+
+      const card = document.createElement('div');
+      card.className = 'rating-card';
+      card.setAttribute('data-employee-id', empId);
+      card.style.cssText = 'border:1px solid var(--border); border-radius:8px; padding:16px; display:flex; flex-direction:column; gap:12px; background:var(--bg-primary);';
+
+      card.innerHTML = `
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+          <strong style="font-size:14px; color:var(--text-primary);">${escapeHTML(label)}</strong>
+          <span class="remove-card-btn" style="cursor:pointer; font-size:14px; color:var(--text-muted);" onmouseover="this.style.color='var(--accent-red)'" onmouseout="this.style.color='var(--text-muted)'">${t('rating.remove', '✕ Remove')}</span>
+        </div>
+        <div style="display:flex; align-items:center; gap:12px;">
+          <div class="star-rating-row" style="display:flex; gap:6px;"></div>
+          <span class="rating-label" style="font-size:12px; font-weight:600; color:var(--text-secondary);">${t('rating.not_rated', 'Chưa đánh giá')}</span>
+        </div>
+        <div>
+          <textarea class="rating-comment-input form-input" placeholder="${t('rating.comment_placeholder', 'Nhập nhận xét chi tiết...')}" style="width:100%; height:60px; padding:8px 12px; font-size:12px; resize:none;" required></textarea>
+        </div>
+      `;
+
+      card.querySelector('.remove-card-btn').addEventListener('click', () => {
+        selectedEmployees.delete(empId);
+        renderPills();
+        renderDropdownItems(searchInput.value.trim());
+      });
+
+      const starRow = card.querySelector('.star-rating-row');
+      const ratingLabel = card.querySelector('.rating-label');
+      const commentInput = card.querySelector('.rating-comment-input');
+
+      commentInput.value = initialComment;
+      employeeDataMap.set(empId, { point: initialPoint, comment: initialComment });
+
+      const labels = [
+        t('rating.star1', 'Rất kém'),
+        t('rating.star2', 'Kém'),
+        t('rating.star3', 'Chấp nhận được'),
+        t('rating.star4', 'Tốt'),
+        t('rating.star5', 'Xuất sắc')
+      ];
+      let selectedPoint = initialPoint;
+
+      const updateStarsUI = (point) => {
+        Array.from(starRow.children).forEach((star, index) => {
+          if (index < point) {
+            star.textContent = 'star';
+            star.style.color = '#eab308';
+          } else {
+            star.textContent = 'star_border';
+            star.style.color = 'var(--text-muted)';
+          }
+        });
+        ratingLabel.textContent = point > 0 ? labels[point - 1] : 'Chưa đánh giá';
+        if (point > 0 && point <= 3) {
+          commentInput.setAttribute('required', 'true');
+          commentInput.placeholder = t('rating.comment_required_placeholder', 'Vui lòng nhập lý do đánh giá thấp...');
+        } else {
+          commentInput.removeAttribute('required');
+          commentInput.placeholder = t('rating.comment_placeholder', 'Nhập nhận xét chi tiết...');
+        }
+      };
+
+      for (let i = 1; i <= 5; i++) {
+        const star = document.createElement('span');
+        star.className = 'material-symbols-rounded';
+        star.style.cssText = 'font-size:24px; cursor:pointer; color:var(--text-muted); transition:color 0.2s;';
+        star.textContent = 'star_border';
+
+        star.onmouseover = () => {
+          Array.from(starRow.children).forEach((s, idx) => {
+            s.textContent = idx < i ? 'star' : 'star_border';
+            s.style.color = idx < i ? '#eab308' : 'var(--text-muted)';
+          });
+          ratingLabel.textContent = labels[i - 1];
+        };
+
+        star.onmouseout = () => {
+          updateStarsUI(selectedPoint);
+        };
+
+        star.onclick = () => {
+          selectedPoint = i;
+          updateStarsUI(i);
+          employeeDataMap.set(empId, { point: i, comment: commentInput.value.trim() });
+        };
+
+        starRow.appendChild(star);
+      }
+
+      commentInput.addEventListener('input', () => {
+        employeeDataMap.set(empId, { point: selectedPoint, comment: commentInput.value.trim() });
+      });
+
+      if (initialPoint > 0) {
+        updateStarsUI(initialPoint);
+      }
+
+      cardsContainer.appendChild(card);
+    }
+
+    const renderDropdownItems = (searchVal = '') => {
+      dropdownList.innerHTML = '';
+      const cleanVal = searchVal.toLowerCase().trim();
+      const filtered = resolvedOptions.filter(opt => {
+        if (selectedEmployees.has(opt.value)) return false;
+        return opt.label.toLowerCase().includes(cleanVal);
+      });
+
+      if (filtered.length === 0) {
+        dropdownList.innerHTML = `<div style="padding:10px 12px;font-size:13px;color:var(--text-muted);">${t('rating.no_matching', 'Không tìm thấy người tham gia phù hợp')}</div>`;
+        return;
+      }
+
+      filtered.forEach(opt => {
+        const div = document.createElement('div');
+        div.style.cssText = 'padding:10px 12px;cursor:pointer;font-size:13px;color:var(--text-primary);border-bottom:1px solid var(--border);transition:background 0.15s;';
+        div.innerHTML = escapeHTML(opt.label);
+        div.onmouseover = () => { div.style.background = 'var(--bg-primary)'; };
+        div.onmouseout = () => { div.style.background = 'transparent'; };
+        div.onclick = (e) => {
+          e.stopPropagation();
+          selectedEmployees.add(opt.value);
+          renderPills();
+          searchInput.value = '';
+          dropdownList.style.display = 'none';
+        };
+        dropdownList.appendChild(div);
+      });
+    };
+
+    trigger.onclick = () => {
+      dropdownList.style.display = dropdownList.style.display === 'none' ? 'block' : 'none';
+      renderDropdownItems(searchInput.value.trim());
+      searchInput.focus();
+    };
+
+    searchInput.oninput = () => {
+      dropdownList.style.display = 'block';
+      renderDropdownItems(searchInput.value.trim());
+    };
+
+    document.addEventListener('click', (e) => {
+      if (!modal.querySelector('.searchable-multiselect-container').contains(e.target)) {
+        dropdownList.style.display = 'none';
+      }
+    });
+
+    if (existingRatings.length > 0) {
+      existingRatings.forEach(r => {
+        if (resolvedOptions.some(opt => opt.value === r.to_user)) {
+          selectedEmployees.add(r.to_user);
+        }
+      });
+      renderPills();
+    }
+
+    const cleanUp = () => {
+      modal.remove();
+    };
+
+    modal.querySelector('#mrm-close-x').onclick = () => {
+      cleanUp();
+      resolve(null);
+    };
+
+    modal.querySelector('#mrm-cancel').onclick = () => {
+      cleanUp();
+      resolve(null);
+    };
+
+    modal.querySelector('#mrm-confirm').onclick = () => {
+      if (selectedEmployees.size === 0) {
+        showToast(t('rating.err.select_at_least', 'Vui lòng chọn ít nhất một người để đánh giá'), 'error');
+        return;
+      }
+
+      const ratings = [];
+      let isValid = true;
+
+      selectedEmployees.forEach(empId => {
+        const data = employeeDataMap.get(empId) || {};
+        const pt = data.point || 0;
+        const comment = data.comment || '';
+
+        if (pt === 0) {
+          showToast(t('rating.err.choose_stars', 'Vui lòng chọn số sao đánh giá cho nhân viên {0}').replace('{0}', empId), 'error');
+          const card = cardsContainer.querySelector(`.rating-card[data-employee-id="${empId}"]`);
+          if (card) card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          isValid = false;
+          return;
+        }
+
+        if (pt <= 3 && !comment.trim()) {
+          showToast(t('rating.err.comment_required', 'Nhận xét là bắt buộc khi đánh giá dưới 3 sao cho nhân viên {0}').replace('{0}', empId), 'error');
+          const card = cardsContainer.querySelector(`.rating-card[data-employee-id="${empId}"]`);
+          if (card) {
+            const textarea = card.querySelector('.rating-comment-input');
+            if (textarea) {
+              textarea.style.borderColor = 'var(--accent-red)';
+              textarea.focus();
+            }
+          }
+          isValid = false;
+          return;
+        }
+
+        ratings.push({
+          to_user: empId,
+          point: pt,
+          comment: comment
+        });
+      });
+
+      if (!isValid) return;
+
+      cleanUp();
+      resolve({ ratings });
+    };
+  });
+}
+
 // Modal chọn MTR + payment_date cho action Paid
 // mtrOptions: [{value, label, transaction_date}]
 // currentRecord: payment record hiện tại
@@ -7538,9 +8007,452 @@ function showSplitPaymentModal(paymentRecordOrId) {
   });
 }
 
+function showAssignTaskModal(currentRecord) {
+  return new Promise(async (resolve) => {
+    let employees = [];
+    try {
+      employees = await getSelectOptions('employee');
+    } catch (e) {
+      console.warn("Failed to load employees for assign task modal:", e);
+    }
+
+    const existing = document.getElementById('assign-task-modal');
+    if (existing) existing.remove();
+
+    const modal = document.createElement('div');
+    modal.id = 'assign-task-modal';
+    modal.className = 'modal-overlay open';
+    modal.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.4);display:flex;align-items:center;justify-content:center;z-index:9999;';
+    
+    modal.innerHTML = `
+      <div class="modal" style="max-width:850px; width:95%; min-height:550px; max-height:85vh; display:flex; flex-direction:column; background:var(--bg-secondary); border:1px solid var(--border); border-radius:12px; box-shadow:var(--shadow); font-family:'Inter', sans-serif;">
+        <div class="modal-header" style="border-bottom:1px solid var(--border); padding:20px 24px;">
+          <div>
+            <h3 style="margin:0;font-size:18px;font-weight:700;color:var(--text-primary);display:flex;align-items:center;gap:8px;"><span class="material-symbols-rounded" style="color:#F97316;">task</span> Assign Task Details</h3>
+            <p style="margin:4px 0 0;font-size:12px;color:var(--text-muted);">Assign tasks to employees and set individual details below.</p>
+          </div>
+          <button id="atm-close-x" class="modal-close" style="color:var(--text-muted); background:none; border:none; cursor:pointer; font-size:20px; width:32px; height:32px; display:flex; align-items:center; justify-content:center; border-radius:6px;">✕</button>
+        </div>
+
+        <div class="modal-body" style="display:flex; flex-direction:column; gap:16px; padding:20px 24px; overflow-y:auto; flex:1;">
+          <div>
+            <label style="display:block;font-size:12px;font-weight:600;color:var(--text-primary);margin-bottom:6px;">SELECT ASSIGNEES <span style="color:#EF4444;">*</span></label>
+            <div class="searchable-multiselect-container" style="position: relative; width: 100%;">
+              <div class="multiselect-trigger" style="display: flex; flex-wrap: wrap; gap: 6px; align-items: center; min-height: 44px; padding: 6px 12px; cursor: pointer; background: var(--bg-primary); border: 1px solid var(--border); border-radius: 8px; box-sizing: border-box;">
+                <div class="selected-pills" style="display: flex; flex-wrap: wrap; gap: 6px;"></div>
+                <input type="text" class="multiselect-search-input" placeholder="Search and select employees..." style="border: none; outline: none; background: transparent; flex: 1; min-width: 120px; font-size: 13px; padding: 0; margin: 0; height: 28px; color: var(--text-primary); font-family: inherit;" autocomplete="off" />
+                <span class="material-symbols-rounded" style="color: var(--text-muted); margin-left: auto; font-size: 20px; pointer-events: none;">arrow_drop_down</span>
+              </div>
+              <div class="multiselect-dropdown-list" style="display: none; position: absolute; top: 100%; left: 0; right: 0; background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 8px; margin-top: 4px; max-height: 180px; overflow-y: auto; z-index: 10000; box-shadow: var(--shadow); box-sizing: border-box; text-align: left;">
+              </div>
+            </div>
+          </div>
+
+          <!-- Dynamic Assignee Cards Container -->
+          <div id="atm-assignees-container" style="display:flex; flex-direction:column; gap:16px;"></div>
+        </div>
+
+        <div class="modal-footer" style="padding:14px 24px; border-top:1px solid var(--border); display:flex; gap:12px; justify-content:flex-end;">
+          <button id="atm-cancel" class="btn btn-secondary" style="font-weight:600;">Cancel</button>
+          <button id="atm-confirm" class="btn btn-primary" style="font-weight:600; background:#F97316; border-color:#F97316; color:#fff;">Start Task</button>
+        </div>
+      </div>
+    `;
+
+    document.body.appendChild(modal);
+
+    const trigger = modal.querySelector('.multiselect-trigger');
+    const searchInput = modal.querySelector('.multiselect-search-input');
+    const dropdownList = modal.querySelector('.multiselect-dropdown-list');
+    const pillsContainer = modal.querySelector('.selected-pills');
+    const assigneesContainer = modal.querySelector('#atm-assignees-container');
+
+    const selectedEmployees = new Set();
+
+    const resolvedOptions = employees.map(emp => {
+      return {
+        value: String(emp.employee_id || emp.email),
+        label: typeof formatEmployeeLabel === 'function' ? formatEmployeeLabel(emp) : (emp.full_name || emp.email)
+      };
+    });
+
+    const renderPills = () => {
+      pillsContainer.innerHTML = '';
+      const currentCardIds = Array.from(assigneesContainer.querySelectorAll('.assignee-card')).map(c => c.getAttribute('data-employee-id'));
+      
+      currentCardIds.forEach(id => {
+        if (!selectedEmployees.has(id)) {
+          const card = assigneesContainer.querySelector(`.assignee-card[data-employee-id="${id}"]`);
+          if (card) card.remove();
+        }
+      });
+      
+      selectedEmployees.forEach(val => {
+        const opt = resolvedOptions.find(o => o.value === val);
+        const label = opt ? opt.label : val;
+        
+        const pill = document.createElement('span');
+        pill.className = 'multiselect-pill';
+        pill.style.cssText = 'display:inline-flex;align-items:center;gap:4px;background:#EFF6FF;color:#1D4ED8;border:1px solid #BFDBFE;padding:2px 8px;border-radius:4px;font-size:12px;font-weight:500;max-width:180px;white-space:nowrap;overflow:hidden;';
+        pill.innerHTML = `
+          <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:1;">${escapeHTML(label)}</span>
+          <span class="remove-pill-btn" style="cursor:pointer;font-weight:700;margin-left:4px;opacity:0.6;flex-shrink:0;" onmouseover="this.style.opacity=1" onmouseout="this.style.opacity=0.6">✕</span>
+        `;
+        pill.querySelector('.remove-pill-btn').addEventListener('click', (e) => {
+          e.stopPropagation();
+          selectedEmployees.delete(val);
+          renderPills();
+          renderDropdownItems(searchInput.value.trim());
+        });
+        pillsContainer.appendChild(pill);
+        
+        if (!currentCardIds.includes(val)) {
+          const card = document.createElement('div');
+          card.className = 'assignee-card';
+          card.setAttribute('data-employee-id', val);
+          card.style.cssText = 'border: 1px solid var(--border); border-radius: 8px; padding: 16px; background: var(--bg-primary); display: flex; flex-direction: column; gap: 12px; position: relative;';
+          card.innerHTML = `
+            <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border); padding-bottom: 8px;">
+              <span style="font-weight: 700; font-size: 13px; color: var(--text-primary); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:1; padding-right:8px;">👤 ${escapeHTML(label)}</span>
+              <button type="button" class="remove-assignee-card-btn" style="background: none; border: none; cursor: pointer; color: #EF4444; padding: 2px; display: inline-flex; flex-shrink: 0;" title="Remove employee"><span class="material-symbols-rounded" style="font-size: 16px;">delete</span></button>
+            </div>
+            
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px;">
+              <div>
+                <label style="display:block; font-size:11px; font-weight:600; color:var(--text-muted); margin-bottom:4px;">DEADLINE</label>
+                <input type="date" class="assignee-deadline" min="${new Date().toISOString().split('T')[0]}" style="width:100%; padding:8px 10px; border:1px solid var(--border); border-radius:6px; font-size:12px; outline:none; box-sizing:border-box; background:var(--bg-secondary); color:var(--text-primary);" />
+              </div>
+
+              <div>
+                <label style="display:block; font-size:11px; font-weight:600; color:var(--text-muted); margin-bottom:4px;">TASK INFO LINK</label>
+                <input type="text" class="assignee-info-link" style="width:100%; padding:8px 10px; border:1px solid var(--border); border-radius:6px; font-size:12px; outline:none; box-sizing:border-box; background:var(--bg-secondary); color:var(--text-primary);" placeholder="https://example.com" />
+              </div>
+            </div>
+
+            <div>
+              <label style="display:block; font-size:11px; font-weight:600; color:var(--text-muted); margin-bottom:4px;">DESCRIPTION <span style="color:#EF4444;">*</span></label>
+              <textarea class="assignee-description" style="width:100%; height:60px; padding:8px 10px; border:1px solid var(--border); border-radius:6px; font-size:12px; outline:none; box-sizing:border-box; resize:none; background:var(--bg-secondary); color:var(--text-primary);" placeholder="Enter task description for this employee...">${escapeHTML(currentRecord.description || '')}</textarea>
+            </div>
+
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; align-items: end;">
+              <div>
+                <label style="display:block; font-size:11px; font-weight:600; color:var(--text-muted); margin-bottom:4px;">GUIDE FILE / ATTACHMENT</label>
+                <div style="display:flex; align-items:center; gap:8px;">
+                  <input type="file" class="assignee-guide-file" style="display:none;" />
+                  <input type="hidden" class="assignee-guide-file-b64" />
+                  <button type="button" class="assignee-upload-btn" style="padding:6px 12px; border:1px solid var(--border); background:var(--bg-secondary); color:var(--text-primary); border-radius:6px; font-size:12px; font-weight:600; cursor:pointer; display:inline-flex; align-items:center; gap:4px; font-family:inherit;"><span class="material-symbols-rounded" style="font-size:14px;">upload</span> Upload</button>
+                  <span class="assignee-file-name" style="font-size:11px; color:var(--text-muted); max-width:120px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">No file selected</span>
+                </div>
+              </div>
+
+              <div>
+                <label style="display:block; font-size:11px; font-weight:600; color:var(--text-muted); margin-bottom:4px;">NOTES</label>
+                <input type="text" class="assignee-info-notes" style="width:100%; padding:8px 10px; border:1px solid var(--border); border-radius:6px; font-size:12px; outline:none; box-sizing:border-box; background:var(--bg-secondary); color:var(--text-primary);" placeholder="Optional notes" />
+              </div>
+            </div>
+          `;
+          
+          const fileInput = card.querySelector('.assignee-guide-file');
+          const uploadBtn = card.querySelector('.assignee-upload-btn');
+          const fileNameSpan = card.querySelector('.assignee-file-name');
+          const fileB64Hidden = card.querySelector('.assignee-guide-file-b64');
+          
+          uploadBtn.addEventListener('click', () => fileInput.click());
+          fileInput.addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (file) {
+              fileNameSpan.textContent = `${file.name}`;
+              const reader = new FileReader();
+              reader.onload = (event) => {
+                fileB64Hidden.value = event.target.result;
+              };
+              reader.readAsDataURL(file);
+            } else {
+              fileNameSpan.textContent = 'No file selected';
+              fileB64Hidden.value = '';
+            }
+          });
+          
+          card.querySelector('.remove-assignee-card-btn').addEventListener('click', () => {
+            selectedEmployees.delete(val);
+            renderPills();
+            renderDropdownItems(searchInput.value.trim());
+          });
+          
+          assigneesContainer.appendChild(card);
+        }
+      });
+    };
+
+    const renderDropdownItems = (filterText = '') => {
+      dropdownList.innerHTML = '';
+      const filterLower = filterText.toLowerCase();
+      const filtered = resolvedOptions.filter(o => 
+        !selectedEmployees.has(o.value) && 
+        (o.label.toLowerCase().includes(filterLower) || o.value.toLowerCase().includes(filterLower))
+      );
+
+      if (filtered.length === 0) {
+        dropdownList.innerHTML = `<div style="padding:10px 12px;font-size:13px;color:#9CA3AF;text-align:center;">No matching employees found</div>`;
+        return;
+      }
+
+      filtered.forEach(o => {
+        const item = document.createElement('div');
+        item.style.cssText = 'padding:8px 12px;cursor:pointer;font-size:13px;color:#1F2937;border-bottom:1px solid #F3F4F6;';
+        item.innerHTML = escapeHTML(o.label);
+        item.addEventListener('mouseover', () => item.style.background = '#F9FAFB');
+        item.addEventListener('mouseout', () => item.style.background = 'transparent');
+        item.addEventListener('mousedown', (e) => {
+          e.preventDefault();
+          selectedEmployees.add(o.value);
+          searchInput.value = '';
+          renderPills();
+          dropdownList.style.display = 'none';
+        });
+        dropdownList.appendChild(item);
+      });
+    };
+
+    trigger.addEventListener('click', () => {
+      searchInput.focus();
+      dropdownList.style.display = 'block';
+      renderDropdownItems(searchInput.value.trim());
+    });
+
+    searchInput.addEventListener('input', (e) => {
+      dropdownList.style.display = 'block';
+      renderDropdownItems(e.target.value.trim());
+    });
+
+    const triggerClickOutside = (e) => {
+      if (!modal.contains(e.target)) {
+        dropdownList.style.display = 'none';
+      }
+    };
+    document.addEventListener('mousedown', triggerClickOutside);
+
+    const closeAll = () => {
+      document.removeEventListener('mousedown', triggerClickOutside);
+      modal.remove();
+      resolve(null);
+    };
+
+    modal.querySelector('#atm-close-x').addEventListener('click', closeAll);
+    modal.querySelector('#atm-cancel').addEventListener('click', closeAll);
+
+    modal.querySelector('#atm-confirm').addEventListener('click', () => {
+      if (selectedEmployees.size === 0) {
+        showToast("Vui lòng chọn ít nhất một nhân viên thực hiện (Assign to)", "warning");
+        return;
+      }
+
+      const tasks = [];
+      const cards = modal.querySelectorAll('.assignee-card');
+      for (const card of cards) {
+        const empId = card.getAttribute('data-employee-id');
+        const desc = card.querySelector('.assignee-description').value.trim();
+        if (!desc) {
+          showToast("Vui lòng nhập mô tả công việc cho mỗi nhân viên", "warning");
+          card.querySelector('.assignee-description').focus();
+          return;
+        }
+        const deadline = card.querySelector('.assignee-deadline').value || null;
+        const link = card.querySelector('.assignee-info-link').value.trim() || null;
+        const fileB64 = card.querySelector('.assignee-guide-file-b64').value || null;
+        const notes = card.querySelector('.assignee-info-notes').value.trim() || null;
+
+        tasks.push({
+          employee_id: empId,
+          description: desc,
+          deadline: deadline,
+          task_info_link: link,
+          task_info_guide_file: fileB64,
+          task_info_notes: notes
+        });
+      }
+
+      document.removeEventListener('mousedown', triggerClickOutside);
+      modal.remove();
+      resolve({ tasks });
+    });
+  });
+}
+
+/**
+ * Opens the Assign Task modal from the child tab Add button.
+ * Re-uses the same rich modal as the ACT-REQUEST-08 action,
+ * but submits each task individually via POST /table/assigned_task
+ * and then refreshes only the assigned_task child tab.
+ */
+window.openAddAssignedTaskFromChild = async function(requestId, parentModuleKey) {
+  const record = (typeof currentRecord !== 'undefined' && currentRecord) ? currentRecord : { request_id: requestId };
+  const result = await showAssignTaskModal(record);
+  if (!result || !result.tasks || result.tasks.length === 0) return;
+
+  const errors = [];
+  for (const task of result.tasks) {
+    try {
+      await apiPost('/table/assigned_task?view=request', {
+        request_id: requestId,
+        employee_id: task.employee_id,
+        description: task.description,
+        deadline: task.deadline || null,
+        task_info_link: task.task_info_link || null,
+        task_info_guide_file: task.task_info_guide_file || null,
+        task_info_notes: task.task_info_notes || null,
+        status: 'Not started yet'
+      });
+    } catch (e) {
+      errors.push(`${task.employee_id}: ${e.message}`);
+    }
+  }
+
+  if (errors.length > 0) {
+    showToast('Some tasks failed: ' + errors.join('; '), 'error');
+  } else {
+    showToast(`${result.tasks.length} task(s) assigned successfully!`, 'success');
+  }
+
+  // Refresh only the assigned_task child tab
+  try {
+    await loadChildTable('assigned_task', parentModuleKey, requestId);
+  } catch (e) {
+    console.warn('Failed to refresh assigned_task child tab:', e);
+  }
+};
+
+function showUpdateTaskStatusModal(taskId) {
+  return new Promise(async (resolve) => {
+    let taskRecord = null;
+    let reqRecord = null;
+    try {
+      taskRecord = await apiGet(`/table/assigned_task/${taskId}`);
+      if (taskRecord && taskRecord.request_id) {
+        reqRecord = await apiGet(`/table/request/${taskRecord.request_id}?pk=request_id`).catch(() => null);
+      }
+    } catch (e) {
+      console.error("Failed to load task/request details:", e);
+      showToast("Cannot load task details.", "error");
+      return;
+    }
+
+    const userEmpId = (authUser.employee_id || '').toLowerCase();
+    const userEmail = (authUser.email || '').toLowerCase();
+    const isGlobalAdmin = authUser.role && authUser.role.toUpperCase() === 'SUPER ADMIN';
+
+    let isRequestManager = false;
+    if (reqRecord) {
+      const srOwnerArr = Array.isArray(reqRecord.sr_owner)
+        ? reqRecord.sr_owner.map(s => String(s).toLowerCase())
+        : (reqRecord.sr_owner ? [String(reqRecord.sr_owner).toLowerCase()] : []);
+      const policyLead = String(reqRecord.policy_lead || '').toLowerCase();
+      if (srOwnerArr.includes(userEmpId) || srOwnerArr.includes(userEmail) || policyLead === userEmpId || policyLead === userEmail) {
+        isRequestManager = true;
+      }
+    }
+
+    const isAssignee = String(taskRecord.employee_id).toLowerCase() === userEmpId;
+    const canEditComment = isRequestManager || isGlobalAdmin;
+    const canEditReport = isAssignee;
+
+    const existing = document.getElementById('update-task-status-modal');
+    if (existing) existing.remove();
+
+    const modal = document.createElement('div');
+    modal.id = 'update-task-status-modal';
+    modal.className = 'modal-overlay open';
+    modal.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.4);display:flex;align-items:center;justify-content:center;z-index:9999;';
+
+    const currentStatus = taskRecord.status || 'Not started yet';
+    const currentReport = taskRecord.task_info_report || '';
+    const currentComment = taskRecord.task_info_comment || '';
+
+    modal.innerHTML = `
+      <div class="modal" style="max-width:500px; width:95%; max-height:85vh; display:flex; flex-direction:column; background:var(--bg-secondary); border:1px solid var(--border); border-radius:12px; box-shadow:var(--shadow); font-family:'Inter', sans-serif;">
+        <div class="modal-header" style="border-bottom:1px solid var(--border); padding:20px 24px;">
+          <div>
+            <h3 style="margin:0;font-size:18px;font-weight:700;color:var(--text-primary);display:flex;align-items:center;gap:8px;"><span class="material-symbols-rounded" style="color:#059669;">task_alt</span> Update Task Status</h3>
+            <p style="margin:4px 0 0;font-size:12px;color:var(--text-muted);">Update your progress and status for task <strong>${taskId}</strong>.</p>
+          </div>
+          <button id="utsm-close-x" class="modal-close" style="color:var(--text-muted); background:none; border:none; cursor:pointer; font-size:20px; width:32px; height:32px; display:flex; align-items:center; justify-content:center; border-radius:6px;">✕</button>
+        </div>
+
+        <div class="modal-body" style="display:flex; flex-direction:column; gap:16px; padding:20px 24px; overflow-y:auto; flex:1;">
+          <div>
+            <label style="display:block;font-size:12px;font-weight:600;color:var(--text-primary);margin-bottom:6px;">STATUS <span style="color:#EF4444;">*</span></label>
+            <select id="utsm-status" class="form-input" style="width:100%;padding:10px 12px;border:1px solid var(--border);border-radius:8px;font-size:13px;font-family:inherit;outline:none;box-sizing:border-box;background:var(--bg-primary);color:var(--text-primary);">
+              <option value="Not started yet" ${currentStatus === 'Not started yet' ? 'selected' : ''}>Not started yet</option>
+              <option value="Processing" ${currentStatus === 'Processing' ? 'selected' : ''}>Processing</option>
+              <option value="Completed" ${currentStatus === 'Completed' ? 'selected' : ''}>Completed</option>
+            </select>
+          </div>
+
+          <div>
+            <label style="display:block;font-size:12px;font-weight:600;color:var(--text-primary);margin-bottom:6px;">PROGRESS REPORT / NOTES (Assignee)</label>
+            <textarea id="utsm-report" style="width:100%;height:80px;padding:10px 12px;border:1px solid var(--border);border-radius:8px;font-size:13px;font-family:inherit;outline:none;box-sizing:border-box;resize:none;background:${canEditReport ? 'var(--bg-primary)' : 'var(--bg-hover)'};color:var(--text-primary);" ${canEditReport ? '' : 'readonly'} placeholder="${canEditReport ? 'Describe what you have done...' : 'No progress report submitted yet'}">${escapeHTML(currentReport)}</textarea>
+          </div>
+
+          <div>
+            <label style="display:block;font-size:12px;font-weight:600;color:var(--text-primary);margin-bottom:6px;">EVALUATION / COMMENT (Request Manager)</label>
+            <textarea id="utsm-comment" style="width:100%;height:80px;padding:10px 12px;border:1px solid var(--border);border-radius:8px;font-size:13px;font-family:inherit;outline:none;box-sizing:border-box;resize:none;background:${canEditComment ? 'var(--bg-primary)' : 'var(--bg-hover)'};color:var(--text-primary);" ${canEditComment ? '' : 'readonly'} placeholder="${canEditComment ? 'Evaluate task completion or add comments...' : 'No evaluation/comments submitted yet'}">${escapeHTML(currentComment)}</textarea>
+          </div>
+        </div>
+
+        <div class="modal-footer" style="padding:14px 24px; border-top:1px solid var(--border); display:flex; gap:12px; justify-content:flex-end;">
+          <button id="utsm-cancel" class="btn btn-secondary" style="font-weight:600;">Cancel</button>
+          <button id="utsm-confirm" class="btn btn-primary" style="font-weight:600; background:#059669; border-color:#059669; color:#fff; box-shadow:0 2px 4px rgba(5,150,105,0.2);">Save Changes</button>
+        </div>
+      </div>
+    `;
+
+    document.body.appendChild(modal);
+
+    const closeAll = () => {
+      modal.remove();
+      resolve(null);
+    };
+
+    modal.querySelector('#utsm-close-x').addEventListener('click', closeAll);
+    modal.querySelector('#utsm-cancel').addEventListener('click', closeAll);
+
+    modal.querySelector('#utsm-confirm').addEventListener('click', async () => {
+      const statusVal = modal.querySelector('#utsm-status').value;
+      const reportVal = modal.querySelector('#utsm-report').value.trim();
+      const commentVal = modal.querySelector('#utsm-comment').value.trim();
+
+      const payload = {
+        status: statusVal
+      };
+      if (canEditReport) payload.task_info_report = reportVal;
+      if (canEditComment) payload.task_info_comment = commentVal;
+
+      try {
+        showToast('Saving status...', 'info');
+        await apiPut(`/table/assigned_task/${taskId}`, payload);
+        showToast('Task status updated successfully!', 'success');
+        modal.remove();
+        
+        if (currentView === 'detail' && currentModule === 'assigned_task') {
+          await openDetailInternal('assigned_task', taskId, true);
+        } else if (currentModule) {
+          await refreshTableData(currentModule, true);
+        }
+        resolve(true);
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    });
+  });
+}
+
 // The original showCustomConfirm has been removed to avoid conflicts with the Promise-based dynamic modal below.
 
 window.executeAction = async function (actionId, moduleKey, pkVal) {
+  if (actionId === 'update_task_status') {
+    await showUpdateTaskStatusModal(pkVal);
+    return;
+  }
   let extraData = {};
   const mod = MODULES[moduleKey];
   const fields = mod ? (mod.fields || []) : [];
@@ -7657,8 +8569,38 @@ window.executeAction = async function (actionId, moduleKey, pkVal) {
     const elements = await showCustomPrompt("Elements", "Please select elements:", defaultValue, "", fieldConfig);
     if (!elements) return;
     extraData.elements = elements;
-  } else if (actionId === 'ACT-REQUEST-03' || actionId === 'ACT-REQUEST-03-RE' || actionId === 'ACT-SUPPORT-03' || actionId === 'ACT-SUPPORT-03-RE' || actionId === 'ACT-REQUEST-06') {
-    const isNew = actionId === 'ACT-REQUEST-03' || actionId === 'ACT-SUPPORT-03' || actionId === 'ACT-REQUEST-06';
+  } else if (actionId === 'ACT-REQUEST-03' || actionId === 'ACT-REQUEST-03-RE') {
+    let participants = [];
+    try {
+      const res = await apiGet(`/actions/request/${pkVal}/participants`);
+      participants = res.data || [];
+    } catch (e) {
+      console.error("Failed to load participants:", e);
+    }
+    if (participants.length === 0) {
+      showToast(t('rating.no_matching', 'Không tìm thấy người tham gia khả dụng để đánh giá'), "error");
+      return;
+    }
+
+    let existingRatings = [];
+    if (actionId === 'ACT-REQUEST-03-RE') {
+      try {
+        const res = await apiGet(`/actions/request/${pkVal}/my-ratings`);
+        existingRatings = res.data || [];
+      } catch (e) {
+        console.error("Failed to load existing ratings:", e);
+      }
+    }
+
+    const result = await showMultiRatingModal(
+      actionId === 'ACT-REQUEST-03' ? t('rating.title', "Đánh giá yêu cầu") : t('rating.rate_again', "Chỉnh sửa Đánh giá"),
+      participants,
+      existingRatings
+    );
+    if (!result) return;
+    extraData = result;
+  } else if (actionId === 'ACT-SUPPORT-03' || actionId === 'ACT-SUPPORT-03-RE' || actionId === 'ACT-REQUEST-06') {
+    const isNew = actionId === 'ACT-SUPPORT-03' || actionId === 'ACT-REQUEST-06';
     const ratingObj = await showRatingModal(isNew ? "Rate Request" : "Rate Request Again");
     if (!ratingObj) return;
     extraData.rating = ratingObj;
@@ -7702,6 +8644,29 @@ window.executeAction = async function (actionId, moduleKey, pkVal) {
 
     extraData.transaction_id = result.transaction_id;
     if (result.payment_date) extraData.payment_date = result.payment_date;
+  } else if (actionId === 'ACT-REQUEST-08' && currentRecord) {
+    let activeElements = [];
+    let elementsVal = currentRecord.elements || currentRecord.policy_elements;
+    if (!elementsVal && currentRecord.request_type) {
+      const policy = (typeof requestPolicies !== 'undefined') ? requestPolicies.find(p => String(p.policy_id) === String(currentRecord.request_type)) : null;
+      if (policy) elementsVal = policy.elements;
+    }
+    if (elementsVal) {
+      if (Array.isArray(elementsVal)) {
+        activeElements = elementsVal.map(s => String(s).replace(/^\[|\]$/g, '').trim().toUpperCase());
+      } else if (typeof elementsVal === 'string') {
+        activeElements = elementsVal.split(',').map(s => String(s).trim().replace(/^\[|\]$/g, '').toUpperCase()).filter(Boolean);
+      }
+    }
+
+    if (activeElements.includes('ASSIGN_TASK')) {
+      const result = await showAssignTaskModal(currentRecord);
+      if (!result) return; // User cancelled
+      extraData = { ...result };
+    } else {
+      const confirmed = await showCustomConfirm("Confirm Execution", "Are you sure you want to execute this action?");
+      if (!confirmed) return;
+    }
   } else {
     // For automated actions, just ask for confirmation
     const confirmed = await showCustomConfirm("Confirm Execution", "Are you sure you want to execute this action?");
@@ -8285,6 +9250,9 @@ function buildDetailViewHTML(moduleKey, record) {
       ['processing', 'completed'].includes(detailProcessStatus);
 
     const allChildren = [];
+    if (moduleKey === 'target_table') {
+      allChildren.push('target_records');
+    }
     if (hasSidebar && pkVal !== 'VIRTUAL_OPPORTUNITY') {
       if (mod.children && mod.children.includes('ticket_comment')) allChildren.push('ticket_comment');
       else allChildren.push('comment');
@@ -8321,7 +9289,7 @@ function buildDetailViewHTML(moduleKey, record) {
 
       childrenToPush = childrenToPush.filter(childKey => {
         if (childKey === 'logs') return true;
-        if (!canShowDetailChildren) return false;
+        if (childKey !== 'target_table' && !canShowDetailChildren) return false;
 
         const isRequest = ['request', 'my_request', 'my_approval', 'my_task', 'my_team'].includes(moduleKey);
         if (isRequest) {
@@ -8331,6 +9299,8 @@ function buildDetailViewHTML(moduleKey, record) {
           if (childKey === 'contract') return activeElements.includes('CONTRACT');
           if (childKey === 'invoice') return activeElements.includes('CONTRACT');
           if (childKey === 'mtr') return activeElements.includes('CONTRACT');
+          if (childKey === 'target_table') return activeElements.includes('TARGET TABLE');
+          if (childKey === 'assigned_task') return activeElements.includes('ASSIGN_TASK');
         }
         return true;
       });
@@ -8966,6 +9936,15 @@ function buildDetailViewHTML(moduleKey, record) {
           `;
 
       allChildren.forEach((childKey, idx) => {
+        if (childKey === 'target_records') {
+          const tabLabel = typeof t === 'function' ? t('target_table.records_tab', 'Target Records') : 'Target Records';
+          html += `
+            <button class="detail-tab ${idx === 0 ? 'active' : ''}" onclick="switchTab(this, '${childKey}')" id="tab-btn-${childKey}" style="display:inline-flex; align-items:center; gap:4px; white-space:nowrap;">
+              ${tabLabel} <span id="tab-count-${childKey}" style="font-size:11px; font-weight:700; color:#F97316;"></span>
+            </button>
+          `;
+          return;
+        }
         if (childKey === 'finance') {
           html += `
             <button class="detail-tab" onclick="switchTab(this, 'finance')" id="tab-btn-finance" style="display:inline-flex; align-items:center; gap:4px; white-space:nowrap;">Finance</button>
@@ -8983,7 +9962,10 @@ function buildDetailViewHTML(moduleKey, record) {
         }
         const childMod = MODULES[childKey];
         if (!childMod) return;
-        const label = typeof t === 'function' ? t('module.' + childKey + '.title', childMod.label) : childMod.label;
+        let label = typeof t === 'function' ? t('module.' + childKey + '.title', childMod.label) : childMod.label;
+        if (childKey === 'assigned_task') {
+          label = typeof t === 'function' ? t('module.assigned_task.tab_title', 'Assign task') : 'Assign task';
+        }
         html += `
           <button class="detail-tab ${idx === 0 ? 'active' : ''}" onclick="switchTab(this, '${childKey}')" id="tab-btn-${childKey}" style="display:inline-flex; align-items:center; gap:4px; white-space:nowrap;">
             ${label} <span id="tab-count-${childKey}" style="font-size:11px; font-weight:700; color:#F97316;"></span>
@@ -8999,6 +9981,18 @@ function buildDetailViewHTML(moduleKey, record) {
       `;
 
       for (const childKey of allChildren) {
+        if (childKey === 'target_records') {
+          const displayStyle = childKey === allChildren[0] ? 'flex' : 'none';
+          const loadingText = typeof t === 'function' ? t('target_table.loading_records', 'Loading target records...') : 'Loading target records...';
+          html += `
+            <div class="tab-pane" id="tab-pane-target_records" style="display:${displayStyle}; flex-direction:column; height:100%; width:100%; min-height:0; overflow-y:auto; padding: 4px;">
+              <div id="target-table-actual-records-container" style="flex:1; width:100%;">
+                <div style="padding:20px; text-align:center; color:#94A3B8; font-size:12px;">${loadingText}</div>
+              </div>
+            </div>
+          `;
+          continue;
+        }
         // Finance summary pane — rendered separately
         if (childKey === 'finance') {
           const displayStyle = allChildren[0] === 'finance' ? 'flex' : 'none';
@@ -9030,7 +10024,8 @@ function buildDetailViewHTML(moduleKey, record) {
         if (!childMod) continue;
         const isComment = childKey === 'comment' || childKey === 'ticket_comment';
 
-        let foreignKey = ['my_request', 'my_approval', 'my_task', 'my_team', 'request'].includes(moduleKey) ? 'request' : (moduleKey === 'contract' ? 'contract_id' : moduleKey);
+        let foreignKey = ['my_request', 'my_approval', 'my_task', 'my_team', 'request'].includes(moduleKey) ? ((childKey === 'assigned_task' || childKey === 'request_rating') ? 'request_id' : 'request') : (moduleKey === 'contract' ? 'contract_id' : moduleKey);
+        if (moduleKey === 'assigned_task') foreignKey = 'task_id';
         if (moduleKey === 'finance' && childKey === 'finance_logs') foreignKey = 'finance_id';
         if (childKey === 'ticket_comment') foreignKey = 'ticket';
         if ((moduleKey === 'employee' || moduleKey === 'employee_active') && childKey === 'request') foreignKey = 'requester';
@@ -9060,9 +10055,9 @@ function buildDetailViewHTML(moduleKey, record) {
         const initialDataStr = encodeURI(JSON.stringify(initialObj));
         const displayStyle = childKey === allChildren[0] ? 'flex' : 'none';
         const hideAddInMyApprovalChildren = moduleKey === 'my_approval'
-          && ['payment', 'invoice', 'mtr', 'service', 'asset'].includes(childKey);
+          && ['payment', 'invoice', 'mtr', 'service', 'asset', 'target_table'].includes(childKey);
         const hideAddInEmployeeChildren = (moduleKey === 'employee' || moduleKey === 'employee_active')
-          && ['asset', 'service', 'payment'].includes(childKey);
+          && ['asset', 'service', 'payment', 'target_table'].includes(childKey);
         let showChildAddButton = !hideAddInMyApprovalChildren
           && !hideAddInEmployeeChildren
           && isChildTableActionAllowed(childKey, 'add', moduleKey);
@@ -9083,7 +10078,7 @@ function buildDetailViewHTML(moduleKey, record) {
                 <div style="display:flex; gap:12px; align-items:center; flex-wrap:nowrap; flex-shrink:0;">
                   <span id="child-sum-${childKey}" style="font-size:11px; color:#64748B; font-weight:400;"></span>
                   ${showChildAddButton ? `
-                    <button style="background:#F97316; border:none; color:#fff; font-weight:600; font-size:12px; padding:6px 14px; border-radius:6px; cursor:pointer; display:inline-flex; align-items:center; gap:4px; transition:background 0.2s;" onmouseover="this.style.background='#EA580C'" onmouseout="this.style.background='#F97316'" onclick="openAddModal('${childKey}', JSON.parse(decodeURI('${initialDataStr}')))"><span class="material-symbols-rounded" style="font-size:15px;">add</span> ${t('table.add', 'Add')}</button>
+                    <button style="background:#F97316; border:none; color:#fff; font-weight:600; font-size:12px; padding:6px 14px; border-radius:6px; cursor:pointer; display:inline-flex; align-items:center; gap:4px; transition:background 0.2s;" onmouseover="this.style.background='#EA580C'" onmouseout="this.style.background='#F97316'" onclick="${childKey === 'assigned_task' ? `openAddAssignedTaskFromChild('${pkVal}', '${moduleKey}')` : `openAddModal('${childKey}', JSON.parse(decodeURI('${initialDataStr}')))`}"><span class="material-symbols-rounded" style="font-size:15px;">add</span> ${t('table.add', 'Add')}</button>
                   ` : ''}
                 </div>
              </div>` : `<span id="child-sum-${childKey}" style="display:none;"></span>`}
@@ -9703,6 +10698,8 @@ async function loadChildTable(childKey, parentKey, parentPkVal, customData) {
     return;
   }
 
+
+
   if (childKey === 'logs') {
     if (!selectCache['employee']) {
       getSelectOptions('employee').then(opts => {
@@ -10054,6 +11051,9 @@ async function loadChildTable(childKey, parentKey, parentPkVal, customData) {
 
   // Determine the foreign key column to filter by
   let fkCol = parentKey === 'contract' ? 'contract_id' : parentKey;
+  if (parentKey === 'request' && childKey === 'assigned_task') {
+    fkCol = 'request_id';
+  }
   let fkVal = parentPkVal;
   if (parentKey === 'my_company') {
     if (childKey === 'account') {
@@ -10078,9 +11078,11 @@ async function loadChildTable(childKey, parentKey, parentPkVal, customData) {
   else if (parentKey === 'company') fkCol = 'company_id';
   else if (parentKey === 'finance') fkCol = 'finance_id';
   else if (parentKey === 'policy' || parentKey === 'opportunity_list') fkCol = 'request_type';
-  // Virtual view aliases → map to the real request FK
+  else if (parentKey === 'assigned_task') {
+    fkCol = 'task_id';
+  }
   else if (['my_request', 'my_approval', 'my_task', 'my_team'].includes(parentKey)) {
-    fkCol = 'request';
+    fkCol = (childKey === 'assigned_task' || childKey === 'request_rating') ? 'request_id' : 'request';
   }
   else if (parentKey === 'employee' || parentKey === 'employee_active') {
     if (childKey === 'request') fkCol = 'employee_related';
@@ -10609,7 +11611,7 @@ async function loadChildTable(childKey, parentKey, parentPkVal, customData) {
                                    <span class="material-symbols-rounded" style="font-size: 16px;">content_copy</span>
                                  </button>
                                </td>
-                             ` : (['request', 'my_request', 'my_approval', 'my_task', 'my_team', 'my_company'].includes(parentKey) && isChildTableActionAllowed(childKey, 'add', parentKey)) ? `
+                             ` : (['request', 'my_request', 'my_approval', 'my_task', 'my_team', 'my_company'].includes(parentKey) && isChildTableActionAllowed(childKey, 'add', parentKey) && childKey !== 'assigned_task') ? `
                                <td style="padding: 6px 14px; text-align: center; white-space: nowrap;" onclick="event.stopPropagation();">
                                  <button type="button" class="btn btn-outline btn-sm" onclick="event.stopPropagation(); duplicateRecord('${childKey}', '${pkVal}')" title="Copy / Duplicate" style="display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; border: 1px solid #E5E7EB; border-radius: 6px; background: #FFFFFF; color: #475569; cursor: pointer; transition: all 0.2s;" onmouseover="this.style.borderColor='var(--accent)'; this.style.color='var(--accent)'" onmouseout="this.style.borderColor='#E5E7EB'; this.style.color='#475569'">
                                    <span class="material-symbols-rounded" style="font-size: 16px;">content_copy</span>
@@ -11650,6 +12652,33 @@ async function renderFieldHTML(moduleKey, fieldOrig, record) {
         <input type="hidden" id="f-${field.key}" name="${field.key}" value="${escapeHTML(typeof val === 'string' ? val : JSON.stringify(val || []))}" />
       </div>
     `;
+  } else if (field.type === 'target_record_multiselect') {
+    let currentSelection = [];
+    if (record && record[field.key]) {
+      const rawVal = record[field.key];
+      if (Array.isArray(rawVal)) {
+        currentSelection = rawVal;
+      } else if (typeof rawVal === 'string') {
+        currentSelection = rawVal.split(',').map(s => s.trim().replace(/^\[|\]$/g, '')).filter(Boolean);
+      }
+    }
+    const checkboxes = currentSelection.map(val => {
+      return `<input type="checkbox" name="multi-${field.key}" value="${escapeHTML(val)}" checked style="display: none;" />`;
+    }).join('');
+    const selStr = currentSelection.length ? escapeHTML(JSON.stringify(currentSelection)) : '[]';
+
+    html += `
+      <div class="searchable-multiselect-container target-record-multiselect" id="container-${field.key}" data-field-key="${field.key}" data-selected="${selStr}" style="position: relative; width: 100%;">
+        <div class="checkbox-store" style="display: none;">${checkboxes}</div>
+        <div class="multiselect-trigger" style="display: flex; flex-wrap: wrap; gap: 6px; align-items: center; min-height: 40px; padding: 6px 12px; cursor: pointer; background: #ffffff; border: 1px solid #E5E7EB; border-radius: 8px; box-sizing: border-box;">
+          <div class="selected-pills" style="display: flex; flex-wrap: wrap; gap: 6px;"></div>
+          <input type="text" class="multiselect-search-input" placeholder="Search and select..." style="border: none; outline: none; background: transparent; flex: 1; min-width: 120px; font-size: 13px; padding: 0; margin: 0; height: 28px; color: #111827; font-family: inherit;" autocomplete="off" ${disabledAttr} />
+          <span class="material-symbols-rounded" style="color: #6B7280; margin-left: auto; font-size: 20px; pointer-events: none;">arrow_drop_down</span>
+        </div>
+        <div class="multiselect-dropdown-list" style="display: none; position: absolute; top: 100%; left: 0; right: 0; background: #ffffff; border: 1px solid #c1c5cb; border-radius: 8px; margin-top: 4px; max-height: 200px; overflow-y: auto; z-index: 9999; box-shadow: 0 10px 25px -3px rgba(0, 0, 0, 0.15); box-sizing: border-box; text-align: left;">
+        </div>
+      </div>
+    `;
   } else if (field.type === 'counter_party') {
     // Parse current value
     let currentType = 'company';
@@ -12637,14 +13666,14 @@ function collectFormData(moduleKey) {
     if (field.virtual) continue;
     const isSrOwner = field.key === 'sr_owner';
     const el = document.getElementById(`f-${field.key}`);
-    if (!el && field.type !== 'multiselect' && !isSrOwner) continue;
+    if (!el && field.type !== 'multiselect' && field.type !== 'target_record_multiselect' && !isSrOwner) continue;
     if (field.arrayField) {
       // Convert comma-separated string to array
       data[field.key] = el.value.split(',').map(s => s.trim()).filter(Boolean);
-    } else if (field.type === 'multiselect' || isSrOwner) {
+    } else if (field.type === 'multiselect' || field.type === 'target_record_multiselect' || isSrOwner) {
       const checkboxes = document.querySelectorAll(`input[name="multi-${field.key}"]:checked`);
       const selectedVals = Array.from(checkboxes).map(cb => cb.value);
-      if (moduleKey === 'permissions') {
+      if (moduleKey === 'permissions' || field.type === 'target_record_multiselect') {
         data[field.key] = selectedVals;
       } else {
         if (moduleKey === 'account' && ['transaction_managed_by', 'finance_control'].includes(field.key)) {
@@ -14221,8 +15250,8 @@ window.isChildTableActionAllowed = function (childKey, actionId, parentKey = cur
     || noChildAddDetailViews.includes(normalizedParentKey)
     || noChildAddDetailViews.includes(currentModule);
 
-  // These detail views never show child table add buttons, regardless of role.
-  if (actionId === 'add' && isNoChildAddDetailView) {
+  // These detail views never show child table add buttons, regardless of role (except target_table).
+  if (actionId === 'add' && isNoChildAddDetailView && childKey !== 'target_table') {
     return false;
   }
 
@@ -14239,7 +15268,7 @@ window.isChildTableActionAllowed = function (childKey, actionId, parentKey = cur
     return isActionAllowedWithContext(childKey, actionId, normalizedParentKey);
   }
 
-  const requestChildren = ['payment', 'invoice', 'mtr', 'service', 'asset', 'contract'];
+  const requestChildren = ['payment', 'invoice', 'mtr', 'service', 'asset', 'contract', 'target_table', 'assigned_task'];
   if (!requestChildren.includes(childKey)) {
     return isActionAllowedWithContext(childKey, actionId, normalizedParentKey);
   }
@@ -14291,9 +15320,17 @@ window.isChildTableActionAllowed = function (childKey, actionId, parentKey = cur
     const policyLead = (currentRecord.policy_lead || '').toLowerCase();
 
     // Processing / Completed: SR Owner or Policy Lead can add/duplicate child records
-    const isProcessHandler = (processStatus === 'processing' || processStatus === 'completed') && (srOwnerArr.includes(userEmpId) || userEmpId === policyLead);
+    // Exception: assigned_task Add is only allowed in 'processing' status (not completed)
+    const isProcessHandler = childKey === 'assigned_task'
+      ? (processStatus === 'processing' && (srOwnerArr.includes(userEmpId) || userEmpId === policyLead))
+      : ((processStatus === 'processing' || processStatus === 'completed') && (srOwnerArr.includes(userEmpId) || userEmpId === policyLead));
 
-    if (isProcessHandler) {
+    // Draft / Pending Approval: allowed to configure target_table
+    const isTargetTableConfigurePhase = childKey === 'target_table' &&
+      (['draft', 'not started yet', 'pending approval', 'pending'].includes(processStatus)) &&
+      (userEmpId === requester || userEmpId === creator || srOwnerArr.includes(userEmpId) || userEmpId === policyLead);
+
+    if (isProcessHandler || isTargetTableConfigurePhase) {
       return isActionAllowedWithContext(childKey, actionId, normalizedParentKey);
     } else {
       return false;
@@ -15450,10 +16487,12 @@ async function loadDashboardView(viewKey) {
   originalFacetedSummary = {};
 
   // Update topbar
-  document.getElementById('topbar-title').innerHTML = meta.title;
-  document.getElementById('topbar-subtitle').textContent = meta.subtitle;
+  const title = t(`nav.${viewKey}`, meta.title);
+  const subtitle = t(`module.${viewKey}.subtitle`, meta.subtitle);
+  document.getElementById('topbar-title').innerHTML = title;
+  document.getElementById('topbar-subtitle').textContent = subtitle;
   document.getElementById('topbar-actions-custom').innerHTML = '';
-  updatePaneMeta(meta.title);
+  updatePaneMeta(title);
 
   const content = document.getElementById('content');
   content.innerHTML = `<div class="loading"><div class="spinner"></div> Loading ${meta.title}...</div>`;
@@ -16974,6 +18013,205 @@ window.initializeSearchableDropdowns = function (container = document) {
     const pillsContainer = msContainer.querySelector('.selected-pills');
     const checkboxStore = msContainer.querySelector('.checkbox-store');
 
+    const isTargetMultiselect = msContainer.classList.contains('target-record-multiselect');
+    if (isTargetMultiselect) {
+      const getSelectedSet = () => {
+        const selected = new Set();
+        checkboxStore.querySelectorAll('input[type="checkbox"]:checked').forEach(cb => {
+          selected.add(cb.value);
+        });
+        return selected;
+      };
+
+      const getPkName = (tbl) => {
+        if (tbl === 'employee') return 'employee_id';
+        if (tbl === 'my_company') return 'my_company_id';
+        if (tbl === 'company') return 'company_id';
+        if (tbl === 'asset') return 'office_asset_id';
+        if (tbl === 'service') return 'service_id';
+        if (tbl === 'contact') return 'contact_id';
+        if (tbl === 'policy') return 'policy_id';
+        return 'id';
+      };
+
+      const getRecordLabel = (tbl, item) => {
+        if (tbl === 'employee') return `${item.full_name || ''} (${item.email || ''})`.trim();
+        if (tbl === 'my_company') return item.company_shortname || item.company_fullname || '';
+        if (tbl === 'company') return item.company_shortname || item.company_fullname || '';
+        if (tbl === 'asset') return `${item.asset_name || ''} [${item.office_asset_id || ''}]`.trim();
+        if (tbl === 'service') return item.service_name || item.service_id || '';
+        if (tbl === 'contact') return `${item.full_name || ''} (${item.email || ''})`.trim();
+        if (tbl === 'policy') return item.policy_name || item.policy_id || '';
+        return item.id || '';
+      };
+
+      const selectedIds = JSON.parse(msContainer.dataset.selected || '[]');
+      const currentTableEl = document.getElementById('f-table_name');
+      const currentTable = currentTableEl ? currentTableEl.value : '';
+
+      let localOptions = [];
+      const renderPills = () => {
+        pillsContainer.innerHTML = '';
+        const selected = getSelectedSet();
+        selected.forEach(val => {
+          const opt = localOptions.find(o => o.value === val);
+          const label = opt ? opt.label : val;
+          const pill = document.createElement('span');
+          pill.className = 'multiselect-pill';
+          pill.innerHTML = `
+            <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${escapeHTML(label)}</span>
+            <span class="remove-pill-btn">✕</span>
+          `;
+          pill.querySelector('.remove-pill-btn').addEventListener('click', (e) => {
+            e.stopPropagation();
+            const cb = checkboxStore.querySelector(`input[type="checkbox"][value="${val}"]`);
+            if (cb) {
+              cb.remove();
+            }
+            renderPills();
+          });
+          pillsContainer.appendChild(pill);
+        });
+        searchInput.placeholder = selected.size > 0 ? '' : 'Search and select...';
+      };
+
+      if (currentTable && selectedIds.length > 0) {
+        const pk = getPkName(currentTable);
+        const endpoint = currentTable === 'policy' ? '/policies' : `/table/${currentTable}`;
+        apiGet(`${endpoint}?${pk}=${selectedIds.join(',')}&limit=1000`).then(res => {
+          const rows = res.data && Array.isArray(res.data) ? res.data : (Array.isArray(res) ? res : []);
+          checkboxStore.innerHTML = '';
+          localOptions = rows.map(item => {
+            const val = String(item[pk]);
+            const lbl = getRecordLabel(currentTable, item);
+            const cb = document.createElement('input');
+            cb.type = 'checkbox';
+            cb.name = `multi-${fieldKey}`;
+            cb.value = val;
+            cb.checked = true;
+            cb.style.display = 'none';
+            checkboxStore.appendChild(cb);
+            return { value: val, label: lbl };
+          });
+          renderPills();
+        }).catch(err => console.warn('Failed to resolve target record labels:', err));
+      }
+
+      let searchTimeout = null;
+      const renderDropdownItems = async (query = '') => {
+        dropdownList.innerHTML = '';
+        const selectedTableEl = document.getElementById('f-table_name');
+        const selectedTable = selectedTableEl ? selectedTableEl.value : '';
+        if (!selectedTable) {
+          dropdownList.innerHTML = `<div class="searchable-dropdown-no-results">Vui lòng chọn bảng mục tiêu trước</div>`;
+          return;
+        }
+
+        dropdownList.innerHTML = `<div class="searchable-dropdown-no-results">Đang tìm kiếm...</div>`;
+        try {
+          const pk = getPkName(selectedTable);
+          const endpoint = selectedTable === 'policy' ? '/policies' : `/table/${selectedTable}`;
+          const res = await apiGet(`${endpoint}?search=${encodeURIComponent(query)}&limit=50`);
+          const rows = res.data && Array.isArray(res.data) ? res.data : (Array.isArray(res) ? res : []);
+
+          dropdownList.innerHTML = '';
+          if (rows.length === 0) {
+            dropdownList.innerHTML = `<div class="searchable-dropdown-no-results">No results found</div>`;
+            return;
+          }
+
+          const selected = getSelectedSet();
+          rows.forEach(item => {
+            const val = String(item[pk]);
+            const lbl = getRecordLabel(selectedTable, item);
+            const isChecked = selected.has(val);
+
+            if (!localOptions.some(o => o.value === val)) {
+              localOptions.push({ value: val, label: lbl });
+            }
+
+            const div = document.createElement('div');
+            div.className = 'searchable-dropdown-item';
+            div.style.cssText = `
+              display: flex;
+              align-items: center;
+              gap: 8px;
+              padding: 8px 12px;
+              font-size: 13px;
+              color: #1f2937;
+              cursor: pointer;
+              transition: background 0.15s ease;
+              text-align: left;
+            `;
+            div.innerHTML = `
+              <input type="checkbox" style="cursor: pointer; pointer-events: none;" ${isChecked ? 'checked' : ''} />
+              <span style="pointer-events: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${escapeHTML(lbl)}</span>
+            `;
+
+            div.addEventListener('click', (e) => {
+              e.stopPropagation();
+              let cb = checkboxStore.querySelector(`input[type="checkbox"][value="${val}"]`);
+              if (!cb) {
+                cb = document.createElement('input');
+                cb.type = 'checkbox';
+                cb.name = `multi-${fieldKey}`;
+                cb.value = val;
+                cb.style.display = 'none';
+                checkboxStore.appendChild(cb);
+              }
+              cb.checked = !cb.checked;
+              cb.dispatchEvent(new Event('change', { bubbles: true }));
+
+              renderPills();
+              const chk = div.querySelector('input[type="checkbox"]');
+              if (chk) chk.checked = cb.checked;
+            });
+
+            dropdownList.appendChild(div);
+          });
+        } catch (err) {
+          console.error('Search target records error:', err);
+          dropdownList.innerHTML = `<div class="searchable-dropdown-no-results" style="color:red;">Lỗi tải dữ liệu</div>`;
+        }
+      };
+
+      trigger.addEventListener('click', (e) => {
+        if (e.target !== searchInput) {
+          searchInput.focus();
+        }
+      });
+
+      searchInput.addEventListener('focus', () => {
+        dropdownList.style.display = 'block';
+        renderDropdownItems(searchInput.value.trim());
+      });
+
+      searchInput.addEventListener('input', () => {
+        dropdownList.style.display = 'block';
+        clearTimeout(searchTimeout);
+        searchTimeout = setTimeout(() => {
+          renderDropdownItems(searchInput.value.trim());
+        }, 300);
+      });
+
+      const clickOutsideHandler = (e) => {
+        if (!document.body.contains(msContainer)) {
+          document.removeEventListener('click', clickOutsideHandler);
+          return;
+        }
+        if (!msContainer.contains(e.target)) {
+          dropdownList.style.display = 'none';
+          searchInput.value = '';
+        }
+      };
+      document.addEventListener('click', clickOutsideHandler);
+
+      renderPills();
+      return;
+    }
+
+
+
     // Build the list of options from checkboxes
     const checkboxes = Array.from(checkboxStore.querySelectorAll('input[type="checkbox"]'));
     const optionsFrom = msContainer.dataset.optionsFrom;
@@ -17355,6 +18593,22 @@ window.initializeSearchableDropdowns = function (container = document) {
 
     morphToSearchable();
   });
+};
+
+window.handleTargetTableChange = function () {
+  const multiselectContainer = document.querySelector('.target-record-multiselect');
+  if (!multiselectContainer) return;
+  const checkboxStore = multiselectContainer.querySelector('.checkbox-store');
+  const pillsContainer = multiselectContainer.querySelector('.selected-pills');
+  const searchInput = multiselectContainer.querySelector('.multiselect-search-input');
+  
+  if (checkboxStore) checkboxStore.innerHTML = '';
+  if (pillsContainer) pillsContainer.innerHTML = '';
+  if (searchInput) {
+    searchInput.value = '';
+    searchInput.placeholder = 'Search and select...';
+  }
+  multiselectContainer.dataset.selected = '[]';
 };
 
 // Close any open suggestion list when clicking outside
@@ -18353,3 +19607,181 @@ window.openBulkAllocateProgramModal = function (moduleKey, ids) {
   });
 };
 
+window.loadTargetTableActualRecords = async function (configRecord) {
+  const container = document.getElementById('target-table-actual-records-container');
+  if (!container) return;
+
+  container.innerHTML = `<div style="padding:20px;text-align:center;color:#64748B;font-size:12px;">Loading target records...</div>`;
+  
+  try {
+    const parentRequestVal = configRecord.request;
+    let processStatus = 'Draft';
+    if (parentRequestVal) {
+      try {
+        const reqRes = await apiGet(`/table/request/${parentRequestVal}`);
+        if (reqRes && reqRes.process_status) {
+          processStatus = reqRes.process_status;
+        }
+      } catch (e) {
+        console.warn('Failed to load parent request process status:', e);
+      }
+    }
+
+    const isProcessing = processStatus === 'Processing';
+    const isClosed = ['completed', 'closed'].includes(String(processStatus).toLowerCase());
+
+    const targetTable = configRecord.table_name;
+    const actionType = configRecord.type || 'Edit';
+    const recordIds = Array.isArray(configRecord.record_ids)
+      ? configRecord.record_ids
+      : (typeof configRecord.record_ids === 'string'
+          ? configRecord.record_ids.split(',').map(s => s.trim().replace(/^\[|\]$/g, '')).filter(Boolean)
+          : []);
+
+    // Update tab badge count
+    const countBadge = document.getElementById('tab-count-target_records');
+    if (countBadge) {
+      countBadge.textContent = recordIds.length > 0 ? recordIds.length : '';
+    }
+
+    if (recordIds.length === 0) {
+      const noRecordsMsg = typeof t === 'function' ? t('target_table.no_records', 'Chưa cấu hình bản ghi mục tiêu nào. Bấm Edit bên trên để chọn bản ghi.') : 'Chưa cấu hình bản ghi mục tiêu nào. Bấm Edit bên trên để chọn bản ghi.';
+      container.innerHTML = `
+        <div style="padding:16px; border:1px dashed #CBD5E1; border-radius:8px; text-align:center; color:#64748B; font-size:12.5px;">
+          ${noRecordsMsg}
+        </div>
+      `;
+      return;
+    }
+
+    const getPkName = (tbl) => {
+      if (tbl === 'employee') return 'employee_id';
+      if (tbl === 'my_company') return 'my_company_id';
+      if (tbl === 'company') return 'company_id';
+      if (tbl === 'asset') return 'office_asset_id';
+      if (tbl === 'service') return 'service_id';
+      if (tbl === 'contact') return 'contact_id';
+      if (tbl === 'policy') return 'policy_id';
+      return 'id';
+    };
+
+    const getRecordLabel = (tbl, item) => {
+      if (tbl === 'employee') return `${item.full_name || ''} (${item.email || ''})`.trim();
+      if (tbl === 'my_company') return item.company_shortname || item.company_fullname || '';
+      if (tbl === 'company') return item.company_shortname || item.company_fullname || '';
+      if (tbl === 'asset') return `${item.asset_name || ''} [${item.office_asset_id || ''}]`.trim();
+      if (tbl === 'service') return item.service_name || item.service_id || '';
+      if (tbl === 'contact') return `${item.full_name || ''} (${item.email || ''})`.trim();
+      if (tbl === 'policy') return item.policy_name || item.policy_id || '';
+      return item.id || '';
+    };
+
+    const pk = getPkName(targetTable);
+    const endpoint = targetTable === 'policy' ? '/policies' : `/table/${targetTable}`;
+    
+    let records = [];
+    try {
+      const recordsRes = await apiGet(`${endpoint}?${pk}=${recordIds.join(',')}&limit=1000`);
+      records = recordsRes.data && Array.isArray(recordsRes.data) ? recordsRes.data : (Array.isArray(recordsRes) ? recordsRes : []);
+    } catch (err) {
+      console.warn(`Failed to load target records for table ${targetTable}:`, err);
+    }
+
+    const displayTableName = targetTable.toUpperCase().replace(/_/g, ' ');
+    const badgeColor = actionType === 'Edit' ? '#2563EB' : '#DC2626';
+    const recordsPrefix = typeof t === 'function' ? t('target_table.records_prefix', 'Bản ghi mục tiêu: ') : 'Bản ghi mục tiêu: ';
+    const colDetail = typeof t === 'function' ? t('target_table.col_detail', 'Thông tin chi tiết') : 'Thông tin chi tiết';
+    const colStatus = typeof t === 'function' ? t('target_table.col_status', 'Trạng thái') : 'Trạng thái';
+    const colAction = typeof t === 'function' ? t('target_table.col_action', 'Thao tác') : 'Thao tác';
+
+    let htmlBlock = `
+      <div style="background:#FFF; border:1px solid #E2E8F0; border-radius:12px; box-shadow:0 1px 3px rgba(0,0,0,0.05); overflow:hidden;">
+        <div style="padding:14px 18px; background:#F8FAFC; border-bottom:1px solid #E2E8F0; display:flex; justify-content:space-between; align-items:center;">
+          <div style="display:flex; align-items:center; gap:8px;">
+            <span class="badge" style="background:${badgeColor}; color:#FFF; font-weight:600; padding:3px 8px; border-radius:6px; font-size:11px;">${actionType}</span>
+            <span style="font-weight:700; font-size:13px; color:#1E293B;">${recordsPrefix}${escapeHTML(displayTableName)}</span>
+          </div>
+        </div>
+        
+        <div style="overflow-x:auto;">
+          <table style="width:100%; border-collapse:collapse; font-size:12.5px; text-align:left;">
+            <thead>
+              <tr style="background:#FFF; border-bottom:1px solid #F1F5F9; color:#475569;">
+                <th style="padding:10px 18px; font-weight:600;">ID</th>
+                <th style="padding:10px 18px; font-weight:600;">${colDetail}</th>
+                <th style="padding:10px 18px; font-weight:600;">${colStatus}</th>
+                <th style="padding:10px 18px; font-weight:600; text-align:right;">${colAction}</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${recordIds.map(rowId => {
+                const row = records.find(r => String(r[pk]) === String(rowId));
+                
+                // Tracing edit/delete status
+                const logs = Array.isArray(configRecord.log) ? configRecord.log : [];
+                const logEntry = logs.find(l => String(l.record_id) === String(rowId));
+                
+                let statusText = typeof t === 'function' ? t('target_table.status_not_edited', 'Chưa chỉnh sửa') : 'Chưa chỉnh sửa';
+                let statusStyle = 'color: #64748B; font-style: italic;';
+                if (logEntry) {
+                  if (logEntry.action === 'Delete') {
+                    statusText = typeof t === 'function' ? t('target_table.status_deleted', 'Đã xóa') : 'Đã xóa';
+                    statusStyle = 'color: #EF4444; font-weight: 600;';
+                  } else {
+                    statusText = typeof t === 'function' ? t('target_table.status_edited', 'Đã chỉnh sửa') : 'Đã chỉnh sửa';
+                    statusStyle = 'color: #10B981; font-weight: 600;';
+                  }
+                }
+
+                const isDeletedState = logEntry && logEntry.action === 'Delete';
+                const rowLabel = isDeletedState
+                  ? (typeof t === 'function' ? t('target_table.deleted_fallback', 'Bản ghi ID {id} (Đã xóa)').replace('{id}', rowId) : `Bản ghi ID ${rowId} (Đã xóa)`)
+                  : (row ? getRecordLabel(targetTable, row) : (typeof t === 'function' ? t('target_table.general_fallback', 'Bản ghi ID {id}').replace('{id}', rowId) : `Bản ghi ID ${rowId}`));
+
+                let actionBtn = '';
+                if (isProcessing) {
+                  if (isDeletedState) {
+                    actionBtn = `<span style="font-size:11px; color:#EF4444; font-style:italic;">${typeof t === 'function' ? t('target_table.status_deleted', 'Đã xóa') : 'Đã xóa'}</span>`;
+                  } else {
+                    if (actionType === 'Edit') {
+                      actionBtn = `
+                        <button class="btn" onclick="openEditModal('${targetTable}', '${rowId}')" style="background:#2563EB; color:#FFF; border:none; padding:4px 10px; font-size:11.5px; font-weight:600; border-radius:6px; height:28px; cursor:pointer; display:inline-flex; align-items:center; gap:4px;">
+                          <span class="material-symbols-rounded" style="font-size:14px;">edit</span> Edit Record
+                        </button>
+                      `;
+                    } else {
+                      actionBtn = `
+                        <button class="btn" onclick="confirmDelete('${targetTable}', '${rowId}', '${escapeHTML(rowLabel)}')" style="background:#DC2626; color:#FFF; border:none; padding:4px 10px; font-size:11.5px; font-weight:600; border-radius:6px; height:28px; cursor:pointer; display:inline-flex; align-items:center; gap:4px;">
+                          <span class="material-symbols-rounded" style="font-size:14px;">delete</span> Delete Record
+                        </button>
+                      `;
+                    }
+                  }
+                } else {
+                  const lockedText = typeof t === 'function' ? t('target_table.locked_draft', 'Khóa (Chờ Processing)') : 'Khóa (Chờ Processing)';
+                  actionBtn = `
+                    <span style="font-size:11px; color:#94A3B8; font-style:italic;">${lockedText}</span>
+                  `;
+                }
+
+                return `
+                  <tr style="border-bottom:1px solid #F1F5F9; transition:background 0.1s;" onmouseover="this.style.background='#F8FAFC'" onmouseout="this.style.background='none'">
+                    <td style="padding:10px 18px; font-family:monospace; color:#64748B;">${escapeHTML(rowId)}</td>
+                    <td style="padding:10px 18px; font-weight:600; color:#1E293B;">${escapeHTML(rowLabel)}</td>
+                    <td style="padding:10px 18px; font-size:12px; ${statusStyle}">${escapeHTML(statusText)}</td>
+                    <td style="padding:10px 18px; text-align:right;">${actionBtn}</td>
+                  </tr>
+                `;
+              }).join('')}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+
+    container.innerHTML = htmlBlock;
+  } catch (err) {
+    console.error('Error rendering target table actual records:', err);
+    container.innerHTML = `<div style="padding:16px; color:#DC2626; font-size:12.5px;">Lỗi tải bản ghi thực tế: ${err.message}</div>`;
+  }
+};

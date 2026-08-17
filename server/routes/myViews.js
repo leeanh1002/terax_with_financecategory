@@ -290,22 +290,18 @@ router.get('/:viewType', async (req, res) => {
       `;
       values = [empId];
     } else if (viewType === 'my-team') {
-      // Requests where user is policy_lead OR the manager of the sr_owner
-      // AND sr_status = 'Approved'
+      // Requests where user is policy_lead
       query = `
-        SELECT DISTINCT ON (r.sr_created_date, r.request_id) r.*, mc.company_shortname as company_id, p.policy_name, 
-               (CASE WHEN LOWER(COALESCE(emp.status, '')) = 'inactive' THEN COALESCE(emp.email, emp.username, emp.full_name) ELSE CASE WHEN emp.email IS NOT NULL AND emp.email <> '' THEN emp.full_name || ' (' || emp.email || ')' ELSE emp.full_name END END) as sr_owner_fullname, 
-               emp.direct_manager
+        SELECT r.*, mc.company_shortname as company_id, p.policy_name 
         FROM request r
         LEFT JOIN employee e ON r.requester = e.employee_id
         LEFT JOIN my_company mc ON e.company_id = mc.my_company_id
         LEFT JOIN policy_and_program p ON r.request_type = p.policy_id::text
-        LEFT JOIN employee emp ON LOWER(emp.employee_id) = ANY(r.sr_owner) OR emp.employee_id = ANY(r.sr_owner)
-        WHERE (LOWER(r.policy_lead) = LOWER($1) OR LOWER(emp.direct_manager) = LOWER($1))
+        WHERE LOWER(r.policy_lead) = LOWER($1)
           AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(r.approval_flow->'steps') AS step WHERE step->>'status' NOT IN ('Approved', 'approved', 'Not started yet'))
           AND r.sr_status NOT IN ('Draft', 'Rejected', 'Cancelled')
           ${isSuperAdmin ? '' : 'AND r.deleted_at IS NULL'}
-        ORDER BY r.sr_created_date DESC NULLS LAST, r.request_id
+        ORDER BY r.sr_created_date DESC NULLS LAST
         LIMIT 1000
       `;
       values = [empId];

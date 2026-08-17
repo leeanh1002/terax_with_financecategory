@@ -1,10 +1,135 @@
 const express = require('express');
 const router = express.Router();
 const pool = require('../db');
+const { z } = require('zod');
+
+const executeSchema = z.object({
+  action_id: z.string(),
+  table_name: z.string(),
+  record_id: z.string(),
+  view: z.string().optional().nullable(),
+  data: z.any().optional()
+});
+
+const ratingItemSchema = z.object({
+  to_user: z.string(),
+  point: z.union([z.number(), z.string()]).transform(val => Number(val)),
+  comment: z.string().optional().default('')
+});
+
+const ratingsDataSchema = z.object({
+  ratings: z.array(ratingItemSchema).min(1, "Vui lòng cung cấp ít nhất một đánh giá")
+});
+
+async function isRequestParticipant(record, user, dbClient) {
+  if (!user) return false;
+  const userIds = [user.employee_id, user.email, user.username]
+    .filter(Boolean)
+    .map(v => String(v).trim().toLowerCase());
+  if (userIds.length === 0) return false;
+
+  // 1. Check requester
+  if (record.requester && userIds.includes(String(record.requester).trim().toLowerCase())) return true;
+
+  // 2. Check sr_creater
+  if (record.sr_creater && userIds.includes(String(record.sr_creater).trim().toLowerCase())) return true;
+
+  // 3. Check policy_lead
+  if (record.policy_lead && userIds.includes(String(record.policy_lead).trim().toLowerCase())) return true;
+
+  // 4. Check sr_owner (which is text[] / Array)
+  if (record.sr_owner) {
+    const owners = Array.isArray(record.sr_owner) ? record.sr_owner : [record.sr_owner];
+    if (owners.some(o => o && userIds.includes(String(o).trim().toLowerCase()))) return true;
+  }
+
+  // 5. Check approval tiers
+  if (record.approval_flow) {
+    let flow = record.approval_flow;
+    if (typeof flow === 'string') {
+      try {
+        flow = JSON.parse(flow);
+      } catch (e) {}
+    }
+    if (flow && Array.isArray(flow.steps)) {
+      if (flow.steps.some(step => step.approver && userIds.includes(String(step.approver).trim().toLowerCase()))) return true;
+    }
+  }
+
+  // 6. Check if mentioned in comment tags
+  if (record.request_id) {
+    try {
+      for (const uId of userIds) {
+        const tagRes = await dbClient.query(
+          `SELECT 1 FROM comment WHERE request::text = $1::text AND LOWER(tag) LIKE $2 LIMIT 1`,
+          [record.request_id, `%${uId}%`]
+        );
+        if (tagRes.rows.length > 0) return true;
+      }
+    } catch (err) {
+      console.error('Error checking comment tags in isRequestParticipant:', err);
+    }
+  }
+
+  return false;
+}
 const { broadcastSSE } = require('../helpers/sseHelper');
-const { triggerNotifications } = require('../helpers/notificationHelper');
+const { triggerNotifications, createNotification } = require('../helpers/notificationHelper');
 const { isAutomationActive, logAutomationRun } = require('../helpers/automationHelper');
 const RequestModel = require('../models/requestModel');
+const fs = require('fs');
+const path = require('path');
+const { v4: uuidv4 } = require('uuid');
+const { generateSequentialId } = require('../helpers/idGenerator');
+
+const UPLOADS_DIR = path.join(__dirname, '../../public/uploads');
+if (!fs.existsSync(UPLOADS_DIR)) {
+  try {
+    fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+  } catch (e) {}
+}
+
+function processBase64Fields(data, tableName) {
+  if (!data || typeof data !== 'object') return data;
+  const mimeToExt = {
+    'image/png': 'png',
+    'image/jpeg': 'jpg',
+    'image/jpg': 'jpg',
+    'image/gif': 'gif',
+    'image/webp': 'webp',
+    'image/svg+xml': 'svg',
+    'application/pdf': 'pdf',
+    'application/msword': 'doc',
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
+    'application/vnd.ms-excel': 'xls',
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx',
+    'text/plain': 'txt',
+    'application/zip': 'zip',
+    'application/x-zip-compressed': 'zip'
+  };
+
+  for (const [key, val] of Object.entries(data)) {
+    if (typeof val === 'string' && val.startsWith('data:') && val.includes(';base64,')) {
+      const matches = val.match(/^data:([^;]+);base64,(.+)$/);
+      if (matches) {
+        try {
+          const mimeType = matches[1];
+          const base64Data = matches[2];
+          const buffer = Buffer.from(base64Data, 'base64');
+          const ext = mimeToExt[mimeType] || 'bin';
+          const filename = `${tableName}_${key}_${Date.now()}_${Math.floor(1000 + Math.random() * 9000)}.${ext}`;
+          const filePath = path.join(UPLOADS_DIR, filename);
+          fs.writeFileSync(filePath, buffer);
+          data[key] = `/uploads/${filename}`;
+          console.log(`[DiskUpload actions] Saved base64 field '${key}' in '${tableName}' to disk -> /uploads/${filename} (${buffer.length} bytes)`);
+        } catch (err) {
+          console.error(`[DiskUpload actions] Error saving base64 field '${key}':`, err.message);
+        }
+      }
+    }
+  }
+  return data;
+}
 const ALLOWED_TABLES = [
   'account', 'action_rules',
   'asset', 'department',
@@ -23,7 +148,8 @@ const ALLOWED_TABLES = [
   'my_location', 'ticket',
   'ticket_type', 'ticket_comment',
   'v_finance', 'finance', 'finance_logs',
-  'v_department', 'v_department_select'
+  'v_department', 'v_department_select', 'target_table',
+  'assigned_task', 'task_subtask', 'request_rating'
 ];
 
 function isValidTable(tableName) {
@@ -79,8 +205,42 @@ const ACTION_LOGIC = {
     }
   },
   'ACT-REQUEST-02': { label: 'Elements', color: 'var(--accent)', icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="19" height="19" fill="none" style="vertical-align: middle;"><path d="M12 20h9" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><text x="10" y="14" font-size="8" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-weight="bold" fill="currentColor" style="stroke:none;">E</text></svg>`, when: (r) => (r.sr_status && r.sr_status.toLowerCase() !== 'draft') && ((r.process_status && (r.process_status.toLowerCase() === 'processing' || r.process_status.toLowerCase() === 'completed'))) },
-  'ACT-REQUEST-03': { label: 'Rating', color: 'var(--accent)', icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle;"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>`, when: (r) => (r.process_status && r.process_status.toLowerCase() === 'completed') && (r.rating == null) },
-  'ACT-REQUEST-03-RE': { label: 'Rate again', color: 'var(--accent)', icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle;"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>`, when: (r) => (r.process_status && r.process_status.toLowerCase() === 'completed') && (r.rating != null) && (r.sr_status && r.sr_status.toLowerCase() === 'closed') },
+  'ACT-REQUEST-03': {
+    label: 'Rating',
+    color: 'var(--accent)',
+    icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle;"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>`,
+    when: async (r, u) => {
+      if (!r.process_status || r.process_status.toLowerCase() !== 'completed') return false;
+      if (!u || !u.employee_id) return false;
+      try {
+        const checkRes = await pool.query(
+          'SELECT 1 FROM request_rating WHERE request_id = $1 AND from_user = $2 AND deleted_at IS NULL LIMIT 1',
+          [r.request_id, u.employee_id]
+        );
+        return checkRes.rows.length === 0;
+      } catch (e) {
+        return false;
+      }
+    }
+  },
+  'ACT-REQUEST-03-RE': {
+    label: 'Rate again',
+    color: 'var(--accent)',
+    icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle;"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>`,
+    when: async (r, u) => {
+      if (!r.process_status || r.process_status.toLowerCase() !== 'completed') return false;
+      if (!u || !u.employee_id) return false;
+      try {
+        const checkRes = await pool.query(
+          'SELECT 1 FROM request_rating WHERE request_id = $1 AND from_user = $2 AND deleted_at IS NULL LIMIT 1',
+          [r.request_id, u.employee_id]
+        );
+        return checkRes.rows.length > 0;
+      } catch (e) {
+        return false;
+      }
+    }
+  },
   'ACT-REQUEST-04': { label: 'Re-update Process Status', color: 'var(--accent)', icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="19" height="19" fill="none" style="vertical-align: middle;"><path d="M12 20h9" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><text x="9" y="12" font-size="6" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-weight="bold" fill="currentColor" style="stroke:none;">PS</text></svg>`, when: (r) => (r.sr_status && r.sr_status.toLowerCase() === 'approved') && (r.process_status && r.process_status.toLowerCase() === 'completed') },
   'ACT-REQUEST-05': { label: 'Request Cancel', color: 'var(--accent-red)', icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle;"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>`, when: (r) => (r.sr_status && r.sr_status.toLowerCase() === 'approved') && (r.process_status && ['processing', 'not started yet'].includes(r.process_status.toLowerCase())) },
   'ACT-REQUEST-06': { label: 'Request Closed', color: 'var(--accent-red)', icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle;"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>`, when: (r) => (r.sr_status && r.sr_status.toLowerCase() === 'approved') && (r.process_status && r.process_status.toLowerCase() === 'completed') },
@@ -243,6 +403,36 @@ const ACTION_LOGIC = {
     icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle;"><path d="M17 1l4 4-4 4"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><path d="M7 23l-4-4 4-4"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>`,
     when: (r) => (r.payment_status && r.payment_status.toLowerCase() === 'paid') &&
       (r.transaction_id && String(r.transaction_id).trim() !== '')
+  },
+  'update_task_status': {
+    label: 'Update Status', color: 'var(--accent-green)',
+    icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle;"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>`,
+    when: async (r, u) => {
+      if (!r || !u) return false;
+      const userEmpId = String(u.employee_id || '').toLowerCase();
+      const userEmail = String(u.email || '').toLowerCase();
+      if (String(r.employee_id).toLowerCase() === userEmpId) return true;
+      if (u.role && u.role.toUpperCase() === 'SUPER ADMIN') return true;
+
+      if (r.request_id) {
+        try {
+          const reqRes = await pool.query('SELECT sr_owner, policy_lead FROM request WHERE request_id = $1', [r.request_id]);
+          if (reqRes.rows.length > 0) {
+            const req = reqRes.rows[0];
+            const srOwnerArr = Array.isArray(req.sr_owner)
+              ? req.sr_owner.map(s => String(s).toLowerCase())
+              : (req.sr_owner ? [String(req.sr_owner).toLowerCase()] : []);
+            const policyLead = String(req.policy_lead || '').toLowerCase();
+            if (srOwnerArr.includes(userEmpId) || srOwnerArr.includes(userEmail) || policyLead === userEmpId || policyLead === userEmail) {
+              return true;
+            }
+          }
+        } catch (e) {
+          console.error('[update_task_status when check error]', e);
+        }
+      }
+      return false;
+    }
   }
 };
 
@@ -284,6 +474,8 @@ router.get('/:tableName/:recordId', async (req, res) => {
     if (tableName === 'asset') pkColumn = 'office_asset_id';
     if (tableName === 'my_company') pkColumn = 'my_company_id';
     if (tableName === 'operation_program') pkColumn = 'oper_id';
+    if (tableName === 'assigned_task') pkColumn = 'task_id';
+    if (tableName === 'task_subtask') pkColumn = 'subtask_id';
     if (['column_permissions', 'exception_rules', 'action_rules', 'uploaded_files', 'permission_positions', 'permission_roles', 'permission_exceptions'].includes(tableName)) pkColumn = 'id';
 
     // Fetch the record
@@ -325,11 +517,12 @@ router.get('/:tableName/:recordId', async (req, res) => {
           const parts = roleStr.split('.');
           if (parts.length === 2) {
             const refCol = parts[0].toLowerCase(); // e.g., 'request'
-            if (record[refCol] && typeof record[refCol] === 'string' && !parentRecords[refCol]) {
+            const foreignKeyVal = record[refCol] || record[refCol + '_id'];
+            if (foreignKeyVal && typeof foreignKeyVal === 'string' && !parentRecords[refCol]) {
               // Predict PK as table_id (e.g., request -> request_id)
               const pk = `${refCol}_id`;
               try {
-                const pRes = await getPoolForTable(refCol).query(`SELECT * FROM "${refCol}" WHERE "${pk}" = $1`, [record[refCol]]);
+                const pRes = await getPoolForTable(refCol).query(`SELECT * FROM "${refCol}" WHERE "${pk}" = $1`, [foreignKeyVal]);
                 if (pRes.rows.length > 0) parentRecords[refCol] = pRes.rows[0];
               } catch (err) {
                 console.log(`Dynamic dot notation fetch failed for ${refCol}:`, err.message);
@@ -384,12 +577,21 @@ router.get('/:tableName/:recordId', async (req, res) => {
       ) continue;
       let hasAccess = false;
 
-      if (user.role && user.role.toUpperCase() === 'SUPER ADMIN') {
-        hasAccess = true;
-      } else {
-        // 1. Check exceptions (Email)
-        const exceptions = rule.exceptions ? rule.exceptions.split(',').map(s => s.trim()) : [];
-        if (exceptions.includes(user.employee_id)) hasAccess = true;
+      if (tableName === 'request' && ['ACT-REQUEST-03', 'ACT-REQUEST-03-RE'].includes(actionId)) {
+        const isParticipant = await isRequestParticipant(record, user, pool);
+        if (isParticipant) {
+          hasAccess = true;
+        }
+      }
+
+      if (!hasAccess) {
+        if (user.role && user.role.toUpperCase() === 'SUPER ADMIN') {
+          hasAccess = true;
+        } else {
+          // 1. Check exceptions (Email)
+          const exceptions = rule.exceptions ? rule.exceptions.split(',').map(s => s.trim()) : [];
+          if (exceptions.includes(user.employee_id)) hasAccess = true;
+        }
       }
 
       // 2. Check levels
@@ -599,9 +801,96 @@ router.get('/:tableName/:recordId', async (req, res) => {
   }
 });
 
+router.get('/request/:id/participants', async (req, res) => {
+  const { id } = req.params;
+  const user = req.user;
+  if (!user) return res.status(401).json({ error: 'Unauthorized' });
+
+  try {
+    const reqRes = await pool.query('SELECT requester, sr_creater, sr_owner, policy_lead, approval_flow FROM request WHERE request_id = $1', [id]);
+    if (reqRes.rows.length === 0) return res.status(404).json({ error: 'Request not found' });
+    const r = reqRes.rows[0];
+
+    const rawIds = new Set();
+    if (r.requester) rawIds.add(r.requester.trim());
+    if (r.sr_creater) rawIds.add(r.sr_creater.trim());
+    if (r.policy_lead) rawIds.add(r.policy_lead.trim());
+    if (r.sr_owner) {
+      const owners = Array.isArray(r.sr_owner) ? r.sr_owner : [r.sr_owner];
+      owners.forEach(o => { if (o) rawIds.add(o.trim()); });
+    }
+    if (r.approval_flow) {
+      let flow = r.approval_flow;
+      if (typeof flow === 'string') {
+        try { flow = JSON.parse(flow); } catch(e){}
+      }
+      if (flow && Array.isArray(flow.steps)) {
+        flow.steps.forEach(step => { if (step.approver) rawIds.add(step.approver.trim()); });
+      }
+    }
+
+    // Get tags from comments
+    const commentRes = await pool.query('SELECT tag FROM comment WHERE request::text = $1::text AND tag IS NOT NULL AND tag <> \'\'', [id]);
+    commentRes.rows.forEach(row => {
+      const tags = row.tag.split(',').map(t => t.trim()).filter(Boolean);
+      tags.forEach(t => rawIds.add(t));
+    });
+
+    const uniqueIds = Array.from(rawIds);
+    if (uniqueIds.length === 0) {
+      return res.json({ data: [] });
+    }
+
+    const queryIds = uniqueIds.map(id => id.toLowerCase());
+    const empRes = await pool.query(
+      `SELECT employee_id, full_name, email, username 
+       FROM employee 
+       WHERE LOWER(employee_id) = ANY($1) 
+          OR LOWER(email) = ANY($1) 
+          OR LOWER(username) = ANY($1)`,
+      [queryIds]
+    );
+
+    // Filter out the current user
+    const curEmpId = (user.employee_id || '').toLowerCase();
+    const curEmail = (user.email || '').toLowerCase();
+    const participants = empRes.rows.filter(emp => {
+      const empId = (emp.employee_id || '').toLowerCase();
+      const email = (emp.email || '').toLowerCase();
+      return empId !== curEmpId && email !== curEmail;
+    });
+
+    res.json({ data: participants });
+  } catch (err) {
+    console.error('Error fetching participants:', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+router.get('/request/:id/my-ratings', async (req, res) => {
+  const { id } = req.params;
+  const user = req.user;
+  if (!user) return res.status(401).json({ error: 'Unauthorized' });
+
+  try {
+    const checkRes = await pool.query(
+      'SELECT to_user, point, comment FROM request_rating WHERE request_id = $1 AND from_user = $2 AND deleted_at IS NULL',
+      [id, user.employee_id]
+    );
+    res.json({ data: checkRes.rows });
+  } catch (err) {
+    console.error('Error fetching my ratings:', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
 router.post('/execute', async (req, res) => {
   console.log('--- EXECUTE ACTION CALLED ---');
   console.log('Body:', req.body);
+  const parseResult = executeSchema.safeParse(req.body);
+  if (!parseResult.success) {
+    return res.status(400).json({ error: 'Payload không hợp lệ: ' + parseResult.error.errors.map(e => e.message).join(', ') });
+  }
   let { action_id, table_name, record_id, view } = req.body;
   table_name = getBaseTable(table_name);
   if (!isValidTable(table_name)) {
@@ -685,9 +974,17 @@ router.post('/execute', async (req, res) => {
           }
         }
 
-        if (user.role && user.role.toUpperCase() === 'SUPER ADMIN') {
-          hasAccess = true;
-        } else {
+        if (table_name === 'request' && ['ACT-REQUEST-03', 'ACT-REQUEST-03-RE'].includes(action_id)) {
+          const isParticipant = await isRequestParticipant(record, user, client);
+          if (isParticipant) {
+            hasAccess = true;
+          }
+        }
+
+        if (!hasAccess) {
+          if (user.role && user.role.toUpperCase() === 'SUPER ADMIN') {
+            hasAccess = true;
+          } else {
           for (const rule of rules) {
             const exceptions = rule.exceptions ? rule.exceptions.split(',').map(s => s.trim()) : [];
             const levels = rule.levels ? rule.levels.split(',').map(s => s.trim()) : [];
@@ -767,6 +1064,7 @@ router.post('/execute', async (req, res) => {
             if (hasAccess) break;
           }
         }
+        }
 
         if (!hasAccess) {
           await client.query('ROLLBACK');
@@ -808,32 +1106,61 @@ router.post('/execute', async (req, res) => {
       const logEntry = { timestamp: tzTimeStr, user: user.employee_id, action: 'updated Elements' };
       await client.query(`UPDATE request SET elements = $2, log = COALESCE(log, '[]'::jsonb) || $3::jsonb WHERE request_id = $1`, [record_id, elementArr, JSON.stringify([logEntry])]);
     } else if (action_id === 'ACT-REQUEST-03' || action_id === 'ACT-REQUEST-03-RE') {
-      const { rating } = req.body.data || {};
-      if (!rating || typeof rating !== 'object' || !rating.point) {
-        throw new Error("Vui lòng cung cấp đầy đủ thông tin Rating (điểm)");
+      const dataParse = ratingsDataSchema.safeParse(req.body.data);
+      if (!dataParse.success) {
+        throw new Error("Dữ liệu đánh giá không hợp lệ: " + dataParse.error.errors.map(e => e.message).join(', '));
       }
-      const point = Number(rating.point);
-      const comment = rating.comment || '';
-      if (point < 3 && !comment.trim()) {
-        throw new Error("Vui lòng nhập lý do đánh giá thấp");
+      const ratings = dataParse.data.ratings;
+
+      for (const r of ratings) {
+        if (r.point <= 3 && !r.comment.trim()) {
+          throw new Error(`Vui lòng nhập lý do đánh giá thấp cho nhân viên ${r.to_user}`);
+        }
       }
-      const ratingObj = {
-        point,
-        comment,
-        by: user.employee_id,
-        at: new Date().toISOString()
+
+      if (action_id === 'ACT-REQUEST-03-RE') {
+        await client.query(
+          `DELETE FROM request_rating WHERE request_id = $1 AND from_user = $2`,
+          [record_id, user.employee_id]
+        );
+      }
+
+      for (const r of ratings) {
+        await client.query(
+          `INSERT INTO request_rating (request_id, from_user, to_user, point, comment)
+           VALUES ($1, $2, $3, $4, $5)`,
+          [record_id, user.employee_id, r.to_user, r.point, r.comment]
+        );
+      }
+
+      const avgRes = await client.query(
+        `SELECT AVG(point)::numeric(3,2) as avg_point, COUNT(*)::int as cnt 
+         FROM request_rating 
+         WHERE request_id = $1 AND deleted_at IS NULL`,
+        [record_id]
+      );
+      const avgPoint = avgRes.rows[0]?.avg_point ? parseFloat(avgRes.rows[0].avg_point) : 5.0;
+      const count = avgRes.rows[0]?.cnt || 0;
+
+      const ratingSummary = {
+        point: avgPoint,
+        count: count,
+        last_updated: new Date().toISOString()
       };
+
       const tzTimeStr = new Date().toISOString();
-      const logEntry = { timestamp: tzTimeStr, user: user.employee_id, action: `rated request: ${point} stars - ${comment}` };
+      const ratingDetailsStr = ratings.map(r => `${r.to_user}: ${r.point} sao`).join(', ');
+      const logEntry = { timestamp: tzTimeStr, user: user.employee_id, action: `rated request details: ${ratingDetailsStr}` };
+
       await client.query(
         `UPDATE request 
          SET rating = $2::jsonb, 
              sr_status = 'Closed', 
              process_status = 'Completed',
-             sr_close_date = CURRENT_TIMESTAMP, 
+             sr_close_date = COALESCE(sr_close_date, CURRENT_TIMESTAMP), 
              log = COALESCE(log, '[]'::jsonb) || $3::jsonb 
          WHERE request_id = $1`,
-        [record_id, JSON.stringify(ratingObj), JSON.stringify([logEntry])]
+        [record_id, JSON.stringify(ratingSummary), JSON.stringify([logEntry])]
       );
     } else if (action_id === 'ACT-REQUEST-04') {
       const { process_status } = req.body.data || {};
@@ -1172,6 +1499,99 @@ router.post('/execute', async (req, res) => {
           console.log(`[Automation] Started request ${record_id}: updated linked payment to Ready for payment`);
         } catch (e) {
           console.error('[Automation Error] Payment ready update failed:', e);
+        }
+      }
+
+      // TASK MANAGEMENT: If the request has the ASSIGN_TASK element active, create tasks for the assignees
+      let activeElements = [];
+      let elementsVal = record.elements;
+      if (!elementsVal) {
+        try {
+          const policyRes = await client.query('SELECT elements FROM policy_and_program WHERE policy_id = $1', [record.request_type]);
+          if (policyRes.rows.length > 0) {
+            elementsVal = policyRes.rows[0].elements;
+          }
+        } catch (e) {
+          console.error('[Action elements fetch error]', e);
+        }
+      }
+      if (elementsVal) {
+        if (Array.isArray(elementsVal)) {
+          activeElements = elementsVal.map(s => String(s).replace(/^\[|\]$/g, '').trim().toUpperCase());
+        } else if (typeof elementsVal === 'string') {
+          activeElements = elementsVal.split(',').map(s => String(s).trim().replace(/^\[|\]$/g, '').toUpperCase()).filter(Boolean);
+        }
+      }
+
+      if (activeElements.includes('ASSIGN_TASK')) {
+        const { assign_to, deadline, description, task_info_link, task_info_guide_file, task_info_notes, tasks } = req.body.data || {};
+        
+        let tasksList = [];
+        if (Array.isArray(tasks) && tasks.length > 0) {
+          tasksList = tasks;
+        } else {
+          if (!assign_to) {
+            throw new Error("Vui lòng chọn nhân viên thực hiện (Assign to)");
+          }
+          if (!description) {
+            throw new Error("Vui lòng điền mô tả công việc (Description)");
+          }
+          let assignToArr = [];
+          if (Array.isArray(assign_to)) {
+            assignToArr = assign_to.map(s => String(s).trim().replace(/^\[|\]$/g, '')).filter(Boolean);
+          } else if (typeof assign_to === 'string') {
+            assignToArr = assign_to.split(',').map(s => String(s).trim().replace(/^\[|\]$/g, '')).filter(Boolean);
+          }
+          if (assignToArr.length === 0) {
+            throw new Error("Vui lòng chọn ít nhất một nhân viên");
+          }
+          tasksList = assignToArr.map(empId => ({
+            employee_id: empId,
+            description,
+            deadline,
+            task_info_link,
+            task_info_guide_file,
+            task_info_notes
+          }));
+        }
+
+        // Loop through each assignee to create the tasks
+        for (const taskData of tasksList) {
+          const employeeId = taskData.employee_id;
+          const taskDesc = taskData.description;
+          const taskDeadline = taskData.deadline;
+          const taskLink = taskData.task_info_link;
+          const taskNotes = taskData.task_info_notes;
+
+          if (!employeeId) continue;
+          if (!taskDesc) {
+            throw new Error("Vui lòng điền mô tả công việc cho mỗi nhân viên");
+          }
+
+          // Process guide file upload if it is a base64 string
+          let processedData = { task_info_guide_file: taskData.task_info_guide_file };
+          processBase64Fields(processedData, 'assigned_task');
+          const finalGuideFile = processedData.task_info_guide_file || null;
+
+          const taskId = await generateSequentialId('assigned_task', client);
+          
+          await client.query(
+            `INSERT INTO "assigned_task" (
+              task_id, request_id, employee_id, deadline, description, 
+              task_info_link, task_info_guide_file, task_info_notes, status, log
+            ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+            [
+              taskId, record_id, employeeId, taskDeadline || null, taskDesc,
+              taskLink || null, finalGuideFile, taskNotes || null, 'Not started yet',
+              JSON.stringify([{ timestamp: tzTimeStr, user: user.employee_id, action: 'created task from request start' }])
+            ]
+          );
+
+          // Trigger notification to this employee
+          const title = `Bạn được giao công việc mới: ${taskId}`;
+          const body = `Yêu cầu: ${record.description || record_id}. Hạn hoàn thành: ${taskDeadline || 'Không có'}.`;
+          const link = `#assigned_task/${taskId}`;
+          await createNotification([employeeId], title, body, link);
         }
       }
 
