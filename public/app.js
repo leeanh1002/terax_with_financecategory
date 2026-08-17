@@ -13610,6 +13610,11 @@ function initFormNumericFormatting(moduleKey) {
     if (parts.length > 1) {
       formatted += '.' + (decimalPart !== undefined ? decimalPart : '');
     }
+    if (parts.length > 1) {
+      formatted += '.' + (decimalPart !== undefined ? decimalPart : '');
+    }
+
+    inputEl.value = formatted;
 
     inputEl.value = formatted;
 
@@ -13878,7 +13883,7 @@ window.renderFileUploadSlotHTML = function (fieldKey, idx, val = '', acceptStr =
       })
         .then(url => {
           if (hiddenEl) {
-            hiddenEl.value = url;
+            hiddenEl.value = compressedBase64;
             hiddenEl.dispatchEvent(new Event('change'));
           }
           if (textEl) textEl.innerHTML = renderGmailProgressHTML(file.name, fileSizeMB, 100, true);
@@ -18193,18 +18198,6 @@ window.initializeSearchableDropdowns = function (container = document) {
           renderDropdownItems(searchInput.value.trim());
         }, 300);
       });
-
-      const clickOutsideHandler = (e) => {
-        if (!document.body.contains(msContainer)) {
-          document.removeEventListener('click', clickOutsideHandler);
-          return;
-        }
-        if (!msContainer.contains(e.target)) {
-          dropdownList.style.display = 'none';
-          searchInput.value = '';
-        }
-      };
-      document.addEventListener('click', clickOutsideHandler);
 
       renderPills();
       return;
