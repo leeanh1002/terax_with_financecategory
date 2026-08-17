@@ -606,6 +606,18 @@ router.post('/:tableName/bulk', async (req, res) => {
   }
 });
 
+// GET /api/table/account-currencies/all
+router.get('/account-currencies/all', async (req, res) => {
+  try {
+    const result = await pool.query('SELECT DISTINCT currency FROM "account" WHERE currency IS NOT NULL AND TRIM(currency) <> \'\' AND LOWER(account_status) = \'open\' ORDER BY currency ASC');
+    const currencies = result.rows.map(row => row.currency);
+    res.json(currencies);
+  } catch (err) {
+    console.error('Error fetching unique currencies:', err);
+    res.status(500).json({ error: 'Failed to fetch currencies' });
+  }
+});
+
 // GET /api/table/:tableName
 router.get('/:tableName', async (req, res) => {
   let { tableName } = req.params;
@@ -1067,7 +1079,7 @@ router.get('/:tableName', async (req, res) => {
       ) as "${tableName}"`;
     } else if (tableName === 'payment') {
       baseTableOrCTE = `(
-        SELECT p.*, mc.company_shortname as company_id, p.counter_party as company, 
+        SELECT p.*, mc.company_shortname as company_id, 
                (CASE WHEN LOWER(COALESCE(e.status, '')) = 'inactive' THEN COALESCE(e.email, e.username, e.full_name) ELSE CASE WHEN e.email IS NOT NULL AND e.email <> '' THEN e.full_name || ' (' || e.email || ')' ELSE e.full_name END END) as requester,
           ROUND(COALESCE(p.value, 0) * COALESCE(p.exchange_rate, 1)) as value_in_vnd
         FROM "payment" p
@@ -1108,7 +1120,7 @@ router.get('/:tableName', async (req, res) => {
       ) as "${tableName}"`;
     } else if (tableName === 'employee' || tableName === 'employee_active') {
       baseTableOrCTE = `(
-        SELECT e.*, mc.company_shortname as company_shortname, d.department_name as department_name
+        SELECT e.employee_id, e.username, e.full_name, e.nick_name, e.email, e.gen, e.phone, e.position, e.employee_level, e.role, e.status, e.location_base, e.direct_manager, e.department_id, e.company_id, e.app_user_enabled, e.avatar, e.deleted_at, mc.company_shortname as company_shortname, d.department_name as department_name
         FROM "${tableName === 'employee' ? 'employee' : 'employee_active'}" e
         LEFT JOIN "my_company" mc ON e.company_id = mc.my_company_id
         LEFT JOIN "department" d ON e.department_id = d.department_id
