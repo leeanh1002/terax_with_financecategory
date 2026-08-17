@@ -238,7 +238,7 @@
   "col.position": "Position",
   "col.employee_level": "Level",
   "col.department_name": "Department Name",
-  "col.department_id": "Department ID",
+  "col.department_id": "Department",
   "col.department": "Department",
   "col.company_shortname": "Company Short Name",
   "col.company_fullname": "Company Full Name",

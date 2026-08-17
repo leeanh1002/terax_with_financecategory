@@ -250,7 +250,7 @@
   "col.created_date": "创建日期",
   "col.updated_by": "更新者",
   "col.updated_date": "更新日期",
-  "col.department_id": "部门 ID",
+  "col.department_id": "部门",
   "col.department": "部门",
   "col.company_id": "公司 ID",
   "col.avatar": "头像",
