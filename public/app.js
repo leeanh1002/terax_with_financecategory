@@ -10287,6 +10287,7 @@ function renderChildCardHTML(childKey, row, displayName, pkVal, visibleCols, mod
       }
     }
   }
+}
 
   // Filter out status from fields since card background/accent represents it (Task 4)
   const displayFields = visibleCols.filter(c => {
@@ -10343,6 +10344,7 @@ function renderChildCardHTML(childKey, row, displayName, pkVal, visibleCols, mod
       avatarHTML = `<div style="width:40px;height:40px;border-radius:8px;background:rgba(249, 115, 22, 0.1);color:#f97316;display:flex;align-items:center;justify-content:center;border:1px solid rgba(249, 115, 22, 0.2);"><span class="material-symbols-rounded" style="font-size:18px;">account_tree</span></div>`;
       subtitle = row.company_shortname || 'Department';
     }
+  }
 
     return `
       <div class="modern-card profile-card ${statusClass}" onclick="window.location.hash = '${childKey}/${pkVal}'" style="background:var(--bg-card); border:1px solid var(--border); border-radius:12px; padding:16px; display:flex; flex-direction:column; gap:12px; cursor:pointer; transition:all 0.2s; box-shadow:var(--shadow-sm);" onmouseover="this.style.borderColor='var(--accent)'; this.style.transform='translateY(-2px)';" onmouseout="this.style.borderColor='var(--border)'; this.style.transform='none';">
@@ -13610,6 +13612,11 @@ function initFormNumericFormatting(moduleKey) {
     if (parts.length > 1) {
       formatted += '.' + (decimalPart !== undefined ? decimalPart : '');
     }
+    if (parts.length > 1) {
+      formatted += '.' + (decimalPart !== undefined ? decimalPart : '');
+    }
+
+    inputEl.value = formatted;
 
     inputEl.value = formatted;
 
@@ -13856,6 +13863,9 @@ window.renderFileUploadSlotHTML = function (fieldKey, idx, val = '', acceptStr =
       if (textEl) textEl.textContent = 'Choose File or Drag & Drop here';
       return;
     }
+    if (textEl) textEl.innerHTML = renderGmailProgressHTML(file.name, fileSizeMB, 100, true);
+  }
+}
 
     const nextIndex = idx + 1;
     const parentContainer = document.getElementById(`files-list-container-${fieldKey}`);
@@ -13878,7 +13888,7 @@ window.renderFileUploadSlotHTML = function (fieldKey, idx, val = '', acceptStr =
       })
         .then(url => {
           if (hiddenEl) {
-            hiddenEl.value = url;
+            hiddenEl.value = compressedBase64;
             hiddenEl.dispatchEvent(new Event('change'));
           }
           if (textEl) textEl.innerHTML = renderGmailProgressHTML(file.name, fileSizeMB, 100, true);
@@ -16267,6 +16277,9 @@ window.handleServiceTypeChange = function () {
         companyPrefix = getCompanyAbbreviation(comp.company_shortname);
       }
     }
+  } else if (moduleKey === 'payment') {
+    initialData.payment_status = 'Draft';
+  }
 
     let typePrefix = 'OTH';
     const val = typeEl.value.toLowerCase();
@@ -18193,18 +18206,13 @@ window.initializeSearchableDropdowns = function (container = document) {
           renderDropdownItems(searchInput.value.trim());
         }, 300);
       });
+    };
 
-      const clickOutsideHandler = (e) => {
-        if (!document.body.contains(msContainer)) {
-          document.removeEventListener('click', clickOutsideHandler);
-          return;
-        }
-        if (!msContainer.contains(e.target)) {
-          dropdownList.style.display = 'none';
-          searchInput.value = '';
-        }
-      };
-      document.addEventListener('click', clickOutsideHandler);
+    trigger.addEventListener('click', (e) => {
+      if (e.target !== searchInput) {
+        searchInput.focus();
+      }
+    });
 
       renderPills();
       return;
