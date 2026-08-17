@@ -159,7 +159,7 @@ router.get('/', async (req, res) => {
       const totalCount = parseInt(countResult.rows[0].count);
 
       const queryStr = `
-        SELECT e.*, e.full_name || ' (' || e.username || ' - ' || e.email || ')' AS display_label, d.department_name, mc.company_shortname,
+        SELECT e.employee_id, e.username, e.full_name, e.nick_name, e.email, e.gen, e.phone, e.position, e.employee_level, e.role, e.status, e.location_base, e.direct_manager, e.department_id, e.company_id, e.app_user_enabled, e.avatar, e.deleted_at, e.full_name || ' (' || e.username || ' - ' || e.email || ')' AS display_label, d.department_name, mc.company_shortname,
                (CASE WHEN LOWER(COALESCE(m.status, '')) = 'inactive' THEN COALESCE(m.email, m.username, m.full_name) ELSE CASE WHEN m.email IS NOT NULL AND m.email <> '' THEN m.full_name || ' (' || m.email || ')' ELSE m.full_name END END) AS manager_name
         FROM EMPLOYEE e
         LEFT JOIN DEPARTMENT d ON e.department_id = d.department_id
@@ -228,7 +228,7 @@ router.get('/', async (req, res) => {
     }
 
     const queryStr = `
-      SELECT e.*, e.full_name || ' (' || e.username || ' - ' || e.email || ')' AS display_label, d.department_name, mc.company_shortname,
+      SELECT e.employee_id, e.username, e.full_name, e.nick_name, e.email, e.gen, e.phone, e.position, e.employee_level, e.role, e.status, e.location_base, e.direct_manager, e.department_id, e.company_id, e.app_user_enabled, e.avatar, e.deleted_at, e.full_name || ' (' || e.username || ' - ' || e.email || ')' AS display_label, d.department_name, mc.company_shortname,
              (CASE WHEN LOWER(COALESCE(m.status, '')) = 'inactive' THEN COALESCE(m.email, m.username, m.full_name) ELSE CASE WHEN m.email IS NOT NULL AND m.email <> '' THEN m.full_name || ' (' || m.email || ')' ELSE m.full_name END END) AS manager_name
       FROM EMPLOYEE e
       LEFT JOIN DEPARTMENT d ON e.department_id = d.department_id
