@@ -21,7 +21,8 @@ const ALLOWED_TABLES = [
   'service',               'permission_levels',     
   'contact',               'permission_exceptions',
   'my_location',           'cms_tenant_info',
-  'ticket',                'ticket_comment',        'ticket_type'
+  'ticket',                'ticket_comment',        'ticket_type',
+  'assigned_task',         'task_subtask'
 ];
 
 // Helper to determine primary key from table name
@@ -34,6 +35,8 @@ function getPrimaryKey(tableName) {
   if (['action_rules', 'exception_rules', 'customize', 'my_product_and_service', 'notification', 'cms_tenant_info'].includes(tableName)) return 'id';
   if (tableName === 'asset') return 'office_asset_id';
   if (tableName === 'mtr') return 'transaction_id';
+  if (tableName === 'assigned_task') return 'task_id';
+  if (tableName === 'task_subtask') return 'subtask_id';
   return `${tableName}_id`; 
 }
 
