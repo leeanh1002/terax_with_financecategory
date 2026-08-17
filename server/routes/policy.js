@@ -172,6 +172,28 @@ router.put('/:id', async (req, res) => {
 // DELETE
 router.delete('/:id', async (req, res) => {
   try {
+    const userRole = req.user && req.user.role ? req.user.role : '';
+    const isSuperAdmin = userRole.toUpperCase() === 'SUPER ADMIN';
+
+    if (req.query.hard === 'true') {
+      if (!isSuperAdmin) {
+        return res.status(403).json({ error: 'Access denied: Only Super Admin can perform permanent deletions.' });
+      }
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        await client.query('DELETE FROM policy_and_program WHERE policy_id = $1', [req.params.id]);
+        await client.query('COMMIT');
+        broadcastSSE('db_change', { action: 'delete', table: 'policy_and_program', id: req.params.id });
+        return res.json({ message: 'Permanently deleted successfully' });
+      } catch (err) {
+        await client.query('ROLLBACK');
+        throw err;
+      } finally {
+        client.release();
+      }
+    }
+
     const result = await pool.query('UPDATE POLICY_AND_PROGRAM SET deleted_at = CURRENT_TIMESTAMP WHERE policy_id = $1 AND deleted_at IS NULL RETURNING *', [req.params.id]);
     if (result.rows.length > 0) {
       broadcastSSE('db_change', { action: 'delete', table: 'policy_and_program', id: req.params.id, record: result.rows[0] });
