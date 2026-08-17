@@ -77,6 +77,21 @@ pool.query(`
       EXECUTE 'ALTER TABLE "request" ADD COLUMN rating JSONB';
     END IF;
 
+    -- Create request_rating table
+    EXECUTE 'CREATE TABLE IF NOT EXISTS public.request_rating (
+      id uuid DEFAULT gen_random_uuid() PRIMARY KEY,
+      request_id character varying(255) NOT NULL,
+      from_user character varying(255) NOT NULL,
+      to_user character varying(255) NOT NULL,
+      point integer NOT NULL,
+      comment text,
+      created_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP,
+      created_by character varying(255),
+      updated_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP,
+      updated_by character varying(255),
+      deleted_at timestamp without time zone
+    )';
+
     -- Add elements TEXT[] to request table
     IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'request' AND column_name = 'elements') THEN
       EXECUTE 'ALTER TABLE "request" ADD COLUMN elements TEXT[]';
@@ -282,6 +297,26 @@ pool.query(`
             tier2_approval = EXCLUDED.tier2_approval,
             policy_lead = EXCLUDED.policy_lead,
             sr_owner = EXCLUDED.sr_owner;
+
+          INSERT INTO policy_and_program (
+            policy_id, policy_type, policy_name, description, 
+            approval_level, company_id, 
+            tier1_approval, tier2_approval, policy_lead, sr_owner, elements
+          ) VALUES (
+            ''ASSIGN_TASK'', ''Workspace'', ''Assign Task'', ''Yêu cầu thực hiện giao việc (Assign Task)'', 
+            ''Tier 0'', ''1'', 
+            v_emp1, v_emp1, v_emp1, v_emp1, ''ASSIGN_TASK''
+          ) ON CONFLICT (policy_id) DO UPDATE SET
+            policy_type = EXCLUDED.policy_type,
+            policy_name = EXCLUDED.policy_name,
+            description = EXCLUDED.description,
+            approval_level = EXCLUDED.approval_level,
+            company_id = EXCLUDED.company_id,
+            tier1_approval = EXCLUDED.tier1_approval,
+            tier2_approval = EXCLUDED.tier2_approval,
+            policy_lead = EXCLUDED.policy_lead,
+            sr_owner = EXCLUDED.sr_owner,
+            elements = EXCLUDED.elements;
         END $seed$;
       ';
     END IF;
@@ -750,8 +785,8 @@ pool.query(`
   VALUES
     ('change_sr_owner', 'my_team', '[POLICY LEAD]', 'Change SR Owner', 'Cho phép Policy Lead / Super Admin gán/thay đổi người sở hữu yêu cầu. Điều kiện hiển thị: Status khác Closed, Cancelled VÀ Người dùng là Policy Lead của yêu cầu / Super Admin.'),
     ('ACT-REQUEST-02', 'my_request,my_task,my_team,my_approval,request', '[POLICY LEAD],[sr_owner]', 'Elements', 'Cập nhật các thành phần liên kết của yêu cầu. Điều kiện hiển thị: Status khác ''Draft'' VÀ Process Status = ''Processing'' hoặc ''Completed''.'),
-    ('ACT-REQUEST-03', 'my_request', '[sr_creater],[requester]', 'Rating', 'Đánh giá yêu cầu đã hoàn thành. Điều kiện hiển thị: Process Status = ''Completed'' VÀ Rating chưa được thiết lập (NULL).'),
-    ('ACT-REQUEST-03-RE', 'my_request', '[sr_creater],[requester]', 'Rate again', 'Thay đổi đánh giá của yêu cầu. Điều kiện hiển thị: Process Status = ''Completed'' VÀ Rating đã được thiết lập VÀ Status = Closed.'),
+    ('ACT-REQUEST-03', 'my_request,my_approval,my_task,my_team', '[sr_creater],[requester]', 'Rating', 'Đánh giá yêu cầu đã hoàn thành. Điều kiện hiển thị: Process Status = ''Completed'' VÀ Rating chưa được thiết lập (NULL).'),
+    ('ACT-REQUEST-03-RE', 'my_request,my_approval,my_task,my_team', '[sr_creater],[requester]', 'Rate again', 'Thay đổi đánh giá của yêu cầu. Điều kiện hiển thị: Process Status = ''Completed'' VÀ Rating đã được thiết lập VÀ Status = Closed.'),
     ('ACT-SUPPORT-03', 'support', '[sr_creater],[requester]', 'Rating', 'Đánh giá ticket đã hoàn thành. Điều kiện hiển thị: Process Status = ''Completed'' VÀ Rating chưa được thiết lập (NULL) VÀ Status khác Closed.'),
     ('ACT-SUPPORT-03-RE', 'support', '[sr_creater],[requester]', 'Rate again', 'Thay đổi đánh giá của ticket. Điều kiện hiển thị: Process Status = ''Completed'' VÀ Rating đã được thiết lập VÀ Status = Closed.'),
     ('ACT-REQUEST-04', 'my_task,my_team', '[POLICY LEAD]', 'Re-update Process Status', 'Sửa đổi trạng thái xử lý của yêu cầu. Điều kiện hiển thị: Status = ''Approved'' VÀ Process Status = ''Completed''.'),
@@ -793,6 +828,10 @@ pool.query(`
   SET description = 'Cho phép Policy Lead / Super Admin gán/thay đổi người sở hữu yêu cầu. Điều kiện hiển thị: Status khác Closed VÀ Người dùng là Policy Lead của yêu cầu / Super Admin.'
   WHERE action_id = 'change_sr_owner';
 
+  UPDATE action_rules
+  SET view_name = 'my_request,my_approval,my_task,my_team'
+  WHERE action_id IN ('ACT-REQUEST-03', 'ACT-REQUEST-03-RE');
+
   -- Migrate old generic add/edit/delete action_ids to add_viewname/edit_viewname/delete_viewname format
   -- Only rename rows where action_id is exactly 'add', 'edit', 'delete' (no underscore suffix yet)
   UPDATE action_rules
@@ -815,12 +854,13 @@ pool.query(`
     'add_service', 'edit_service', 'delete_service',
     'add_asset', 'edit_asset', 'delete_asset',
     'add_mtr', 'edit_mtr', 'delete_mtr',
-    'add_invoice', 'edit_invoice', 'delete_invoice'
+    'add_invoice', 'edit_invoice', 'delete_invoice',
+    'add_assigned_task', 'edit_assigned_task', 'delete_assigned_task'
   ) AND view_name = 'request'
     AND EXISTS (
       SELECT 1 FROM action_rules ar 
       WHERE ar.action_id = action_rules.action_id 
-        AND ar.view_name IN ('payment', 'service', 'asset', 'mtr', 'invoice')
+        AND ar.view_name IN ('payment', 'service', 'asset', 'mtr', 'invoice', 'assigned_task')
     );
 
   UPDATE action_rules
@@ -830,8 +870,9 @@ pool.query(`
     'add_service', 'edit_service', 'delete_service',
     'add_asset', 'edit_asset', 'delete_asset',
     'add_mtr', 'edit_mtr', 'delete_mtr',
-    'add_invoice', 'edit_invoice', 'delete_invoice'
-  ) AND view_name IN ('payment', 'service', 'asset', 'mtr', 'invoice');
+    'add_invoice', 'edit_invoice', 'delete_invoice',
+    'add_assigned_task', 'edit_assigned_task', 'delete_assigned_task'
+  ) AND view_name IN ('payment', 'service', 'asset', 'mtr', 'invoice', 'assigned_task');
 
   DELETE FROM action_rules WHERE action_id IN ('edit_support', 'delete_support', 'ACT-SUPPORT-03', 'ACT-SUPPORT-03-RE');
 
@@ -868,6 +909,10 @@ pool.query(`
     ('add_asset', 'request', NULL, 'Add Asset', 'Add new asset records'),
     ('edit_asset', 'request', NULL, 'Edit Asset', 'Edit asset records'),
     ('delete_asset', 'request', NULL, 'Delete Asset', 'Delete asset records'),
+
+    ('add_target_table', 'request', NULL, 'Add Target Table Config', 'Add target table config records'),
+    ('edit_target_table', 'request', NULL, 'Edit Target Table Config', 'Edit target table config records'),
+    ('delete_target_table', 'request', NULL, 'Delete Target Table Config', 'Delete target table config records'),
 
     ('add_mtr', 'request', NULL, 'Add Transaction', 'Add new money transaction records'),
     ('edit_mtr', 'request', NULL, 'Edit Transaction', 'Edit money transaction records'),
@@ -941,16 +986,28 @@ pool.query(`
     ('edit_my_approval', 'my_approval', NULL, 'Edit Request (My Approval)', 'Edit request in My Approval view'),
     ('delete_my_approval', 'my_approval', NULL, 'Delete Request (My Approval)', 'Delete request in My Approval view'),
 
-    ('add_my_task', 'my_task', NULL, 'Add Request (My Task)', 'Add request from My Task view'),
-    ('edit_my_task', 'my_task', NULL, 'Edit Request (My Task)', 'Edit request in My Task view'),
-    ('delete_my_task', 'my_task', NULL, 'Delete Request (My Task)', 'Delete request in My Task view'),
+    ('add_my_task', 'my_task', NULL, 'Add Request (My Process Owner)', 'Add request from My Process Owner view'),
+    ('edit_my_task', 'my_task', NULL, 'Edit Request (My Process Owner)', 'Edit request in My Process Owner view'),
+    ('delete_my_task', 'my_task', NULL, 'Delete Request (My Process Owner)','Delete request in My Process Owner view'),
 
-    ('add_my_team', 'my_team', NULL, 'Add Request (My Team)', 'Add request from My Team view'),
+    ('add_my_team', 'my_team', NULL, 'Add Request (My Process)', 'Add request from My Process view'),
     ('edit_my_team', 'my_team', NULL, 'Edit Request (My Team)', 'Edit request in My Team view'),
     ('delete_my_team', 'my_team', NULL, 'Delete Request (My Team)', 'Delete request in My Team view'),
 
     -- Comment
     ('delete_comment', 'comment', NULL, 'Delete Comment', 'Delete a comment record'),
+
+    -- Assigned Task CRUD actions
+    ('add_assigned_task', 'request', '[Super Admin],[Admin],[HR],[Staff]', 'Add Assigned Task', 'Add new task assignment'),
+    ('edit_assigned_task', 'request', '[Super Admin],[Admin],[HR],[Staff]', 'Edit Assigned Task', 'Edit task assignment details'),
+    ('delete_assigned_task', 'request', '[Super Admin],[Admin],[HR],[Staff]', 'Delete Assigned Task', 'Delete task assignment'),
+    ('update_task_status', 'assigned_task', '[employee_id],[request.policy_lead],[request.sr_owner]', 'Update Status', 'Allow assignee to update status of the task'),
+
+    -- Task Subtask CRUD actions
+    ('add_task_subtask', 'task_subtask', NULL, 'Add Subtask', 'Add subtask to task'),
+    ('edit_task_subtask', 'task_subtask', NULL, 'Edit Subtask', 'Edit subtask details'),
+    ('delete_task_subtask', 'task_subtask', NULL, 'Delete Subtask', 'Delete subtask'),
+
 
     -- Allocation Actions
     ('allocate_contract', 'contract', '[Super Admin]', 'Allocation', 'Allow program allocation for contracts'),
@@ -970,12 +1027,12 @@ pool.query(`
     ('edit_my_approval',    'my_approval',     NULL, 'Edit Request (My Approval)',        'Edit request in My Approval view',                true),
     ('delete_my_approval',  'my_approval',     NULL, 'Delete Request (My Approval)',     'Delete request in My Approval view',              true),
 
-    ('add_my_task',         'my_task',         NULL, 'Add Request (My Task)',            'Add request from My Task view',                   true),
-    ('edit_my_task',        'my_task',         NULL, 'Edit Request (My Task)',           'Edit request in My Task view',                    true),
-    ('delete_my_task',      'my_task',         NULL, 'Delete Request (My Task)',         'Delete request in My Task view',                  true),
+    ('add_my_task',         'my_task',         NULL, 'Add Request (My Process Owner)',   'Add request from My Process Owner view',           true),
+    ('edit_my_task',        'my_task',         NULL, 'Edit Request (My Process Owner)',  'Edit request in My Process Owner view',            true),
+    ('delete_my_task',      'my_task',         NULL, 'Delete Request (My Process Owner)','Delete request in My Process Owner view',          true),
 
-    ('add_my_team',         'my_team',         NULL, 'Add Request (My Team)',            'Add request from My Team view',                   true),
-    ('edit_my_team',        'my_team',         NULL, 'Edit Request (My Team)',           'Edit request in My Team view',                    true),
+    ('add_my_team',         'my_team',         NULL, 'Add Request (My Process)',         'Add request from My Process view',                 true),
+    ('edit_my_team',        'my_team',         NULL, 'Edit Request (My Process)',        'Edit request in My Process view',                  true),
     ('delete_my_team',      'my_team',         NULL, 'Delete Request (My Team)',         'Delete request in My Team view',                  true),
 
     ('delete_comment',      'comment',         NULL, 'Delete Comment',                   'Delete a comment record',                         true)
@@ -1112,6 +1169,43 @@ pool.query(`
 
   CREATE INDEX IF NOT EXISTS idx_audit_logs_table_record ON audit_logs(table_name, record_id);
   CREATE INDEX IF NOT EXISTS idx_audit_logs_created_at ON audit_logs(created_at DESC);
+
+  -- Create target_table table if not exists
+  CREATE TABLE IF NOT EXISTS target_table (
+      target_table_id VARCHAR(50) PRIMARY KEY,
+      request VARCHAR(50),
+      type VARCHAR(50),
+      table_name VARCHAR(50),
+      record_ids TEXT[]
+  );
+
+  -- Create assigned_task table if not exists
+  CREATE TABLE IF NOT EXISTS assigned_task (
+      task_id VARCHAR(50) PRIMARY KEY,
+      request_id VARCHAR(50),
+      employee_id VARCHAR(50),
+      deadline DATE,
+      description TEXT,
+      task_info_link TEXT,
+      task_info_guide_file TEXT,
+      task_info_notes TEXT,
+      task_info_report TEXT,
+      task_info_comment TEXT,
+      status VARCHAR(50) DEFAULT 'Not started yet',
+      log JSONB DEFAULT '[]'::jsonb
+  );
+
+  -- Create task_subtask table if not exists
+  CREATE TABLE IF NOT EXISTS task_subtask (
+      subtask_id VARCHAR(50) PRIMARY KEY,
+      task_id VARCHAR(50),
+      description TEXT,
+      status VARCHAR(50) DEFAULT 'Pending',
+      log JSONB DEFAULT '[]'::jsonb
+  );
+
+
+
 
   -- Register / update the audit_log_trigger function and apply to all tables
   CREATE OR REPLACE FUNCTION audit_log_trigger()
@@ -1597,6 +1691,16 @@ pool.query(`
     } catch (e) {
       console.error('Failed to run migrateEmptyEmployeeRoles migration:', e);
     }
+    try {
+      await migrateLegacyTaskPolicyElements();
+    } catch (e) {
+      console.error('Failed to run migrateLegacyTaskPolicyElements migration:', e);
+    }
+    try {
+      await migrateTaskInfoComment();
+    } catch (e) {
+      console.error('Failed to run migrateTaskInfoComment migration:', e);
+    }
   })
   .catch(err => {
     console.error('Migration error properties:');
@@ -1857,6 +1961,25 @@ async function migrateEmptyEmployeeRoles() {
   }
 }
 
+async function migrateLegacyTaskPolicyElements() {
+  const client = await pool.connect();
+  try {
+    console.log('[Migration] Starting migrateLegacyTaskPolicyElements...');
+    const res = await client.query(`
+      UPDATE policy_and_program 
+      SET elements = 'ASSIGN_TASK' 
+      WHERE policy_id = '5969' AND (elements IS NULL OR elements = '' OR elements NOT LIKE '%ASSIGN_TASK%');
+    `);
+    if (res.rowCount > 0) {
+      console.log(`[Migration] Updated ${res.rowCount} policy records with ASSIGN_TASK element.`);
+    }
+  } catch (e) {
+    console.error('[Migration] Error in migrateLegacyTaskPolicyElements:', e);
+  } finally {
+    client.release();
+  }
+}
+
 async function migrateCompanyData() {
   try {
     // 1. Fetch all my_company records ordered by their ID
@@ -1934,9 +2057,10 @@ async function seedDefaultPermissions() {
     'invoice', 'mtr', 'operation_program', 'account', 'service',
     'asset', 'exception_rules', 'action_rules', 'my_location',
     'request_activity_log', 'logs', 'finance', 'finance_logs',
+    'target_table', 'request_rating',
     // Virtual dashboard views
     'my_request', 'my_approval', 'my_task', 'my_team',
-    'cms_tenant_info', 'support',
+    'cms_tenant_info', 'support', 'assigned_task', 'task_subtask',
   ];
 
   for (const name of ALL_VIEWS) {
@@ -1944,6 +2068,12 @@ async function seedDefaultPermissions() {
       await pool.query(
         `INSERT INTO exception_rules (name, roles) VALUES ($1, 'Super Admin,Admin')
          ON CONFLICT (name) DO UPDATE SET roles = COALESCE(exception_rules.roles, 'Super Admin,Admin')`,
+        [name]
+      );
+    } else if (name === 'assigned_task' || name === 'task_subtask') {
+      await pool.query(
+        `INSERT INTO exception_rules (name, roles) VALUES ($1, 'Super Admin,Admin,HR,Staff')
+         ON CONFLICT (name) DO UPDATE SET roles = COALESCE(exception_rules.roles, 'Super Admin,Admin,HR,Staff')`,
         [name]
       );
     } else {
@@ -1994,5 +2124,21 @@ async function seedDefaultPermissions() {
      )`,
     EXCLUDED_TABLES
   );
+}
+
+async function migrateTaskInfoComment() {
+  const client = await pool.connect();
+  try {
+    console.log('[Migration] Checking and adding task_info_comment column to assigned_task...');
+    await client.query(`
+      ALTER TABLE assigned_task 
+      ADD COLUMN IF NOT EXISTS task_info_comment TEXT;
+    `);
+    console.log('[Migration] task_info_comment column check/addition complete.');
+  } catch (err) {
+    console.error('Failed to run migrateTaskInfoComment:', err);
+  } finally {
+    client.release();
+  }
 }
 

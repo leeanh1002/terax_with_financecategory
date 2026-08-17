@@ -7,7 +7,7 @@ metadata:
     app: crc-web-app
 type: Opaque
 stringData:
-  DATABASE_URL: "postgres://teraxadmin:TeraX123!%40%23@10.91.1.100:30543/crcdevdb"
+  DATABASE_URL: "postgres://teraxadmin:TeraX123!%40%23@10.91.1.51:30543/crcdevdb"
   PORT: "5221"
   JWT_SECRET: "f61b0048e7ecc1456badb69a872b51b6ad2f092041482dd5d19f3c3bafa8e25127aa6416bb88df3d0d44f157496184f195c3145014f20ac430f912cf14484400"
   TUNNEL_TOKEN: "eyJhIjoiN2NiYjQ2ZDllOTdkOGZlMmU2NTkwYWMwZTU1ODMzZTgiLCJ0IjoiM2Q2ZDMzNjEtMTBhYi00ODZkLWFlY2YtZWNkMzkyMTJhNzIwIiwicyI6Ik1tTmpZVFUxWVdJdE9ETTJNQzAwWkdJd0xUZzFZell0T0ROallUY3pORGt4WWpRMyJ9"

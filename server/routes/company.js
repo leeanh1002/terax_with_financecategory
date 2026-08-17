@@ -27,6 +27,8 @@ router.get('/', async (req, res) => {
     const typeValues = [];
     const countryWhereClauses = [];
     const countryValues = [];
+    const provinceWhereClauses = [];
+    const provinceValues = [];
     const cityWhereClauses = [];
     const cityValues = [];
 
@@ -44,6 +46,10 @@ router.get('/', async (req, res) => {
       if (key !== 'country') {
         countryWhereClauses.push(clause);
         countryValues.push(isTypeFilter ? String(value).split(',').filter(Boolean) : value);
+      }
+      if (key !== 'province') {
+        provinceWhereClauses.push(clause);
+        provinceValues.push(isTypeFilter ? String(value).split(',').filter(Boolean) : value);
       }
       if (key !== 'city') {
         cityWhereClauses.push(clause);
@@ -103,18 +109,21 @@ router.get('/', async (req, res) => {
 
       const typeQuery = buildFacetQuery('type', typeWhereClauses, typeValues);
       const countryQuery = buildFacetQuery('country', countryWhereClauses, countryValues);
+      const provinceQuery = buildFacetQuery('province', provinceWhereClauses, provinceValues);
       const cityQuery = buildFacetQuery('city', cityWhereClauses, cityValues);
 
-      const [countResult, typeResult, countryResult, cityResult] = await Promise.all([
+      const [countResult, typeResult, countryResult, provinceResult, cityResult] = await Promise.all([
         pool.query(`SELECT COUNT(*) FROM COMPANY ${whereStr}`, values),
         pool.query(typeQuery.sql, typeQuery.values),
         pool.query(countryQuery.sql, countryQuery.values),
+        pool.query(provinceQuery.sql, provinceQuery.values),
         pool.query(cityQuery.sql, cityQuery.values)
       ]);
 
       const totalCount = parseInt(countResult.rows[0].count);
       const type_counts = Object.fromEntries(typeResult.rows.map(row => [row.key, row.count]));
       const country_counts = Object.fromEntries(countryResult.rows.map(row => [row.key, row.count]));
+      const province_counts = Object.fromEntries(provinceResult.rows.map(row => [row.key, row.count]));
       const city_counts = Object.fromEntries(cityResult.rows.map(row => [row.key, row.count]));
 
       const queryParams = [...values, l, offset];
@@ -131,6 +140,7 @@ router.get('/', async (req, res) => {
           faceted_summary: {
             type: type_counts,
             country: country_counts,
+            province: province_counts,
             city: city_counts
           }
         }
