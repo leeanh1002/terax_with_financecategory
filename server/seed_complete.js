@@ -25,15 +25,16 @@ const { z } = require('zod');
 const pool = new Pool({ connectionString: process.env.DATABASE_URL });
 
 // ─── Zod Schemas (matching actual DB columns) ──────────────────────────────────
-const STATUS_SR     = ['Draft', 'Pending Approval', 'Approved', 'Rejected', 'Closed', 'Cancelled'];
-const STATUS_PROC   = ['Not started yet', 'Processing', 'Completed'];
+const STATUS_SR     = [1, 2, 3, 4, 5, 6];
+const STATUS_PROC   = [7, 8, 9];
 const PRIORITY_LIST = ['Low','Medium','High','Critical','Urgent'];
+const CURRENCIES    = ['VND','USD','EUR'];
 
 const requestSchema = z.object({
   request_id:      z.string().min(1),
   request_type:    z.string().min(1),
-  sr_status:       z.enum(STATUS_SR),
-  process_status:  z.enum(STATUS_PROC).nullable().optional(),
+  sr_status:       z.union([z.number(), z.string()]),
+  process_status:  z.union([z.number(), z.string()]).nullable().optional(),
   description:     z.string().nullable().optional(),
   requester:       z.string().nullable().optional(),
   sr_owner:        z.string().nullable().optional(),
@@ -52,28 +53,28 @@ const paymentSchema = z.object({
   payment_id:          z.string().min(1),
   payment_description: z.string().min(1),
   value:               z.number().nonnegative(),
-  payment_status:      z.string().nullable().optional(),
+  payment_status:      z.union([z.number(), z.string()]).nullable().optional(),
   request:             z.string().nullable().optional(),
 });
 
 const serviceSchema = z.object({
   service_id:   z.string().min(1),
   service_name: z.string().min(1),
-  status:       z.string().nullable().optional(),
+  status:       z.union([z.number(), z.string()]).nullable().optional(),
   request:      z.string().nullable().optional(),
 });
 
 const assetSchema = z.object({
   office_asset_id: z.string().min(1),
   asset_name:      z.string().min(1),
-  status:          z.string().nullable().optional(),
+  status:          z.union([z.number(), z.string()]).nullable().optional(),
   request:         z.string().nullable().optional(),
 });
 
 const ticketSchema = z.object({
   ticket_id:   z.string().min(1),
   ticket_type: z.string().min(1),
-  sr_status:   z.string().nullable().optional(),
+  sr_status:   z.union([z.number(), z.string()]).nullable().optional(),
 });
 
 function validate(schema, data, label) {
@@ -102,9 +103,7 @@ const CREATOR = 'EMP-1001'; // Neo Duong
 (async () => {
   const client = await pool.connect();
   try {
-    await client.query('BEGIN');
-
-    // ── 0. Clear all data ─────────────────────────────────────────────────────
+    // ── 0. Clear all data (outside transaction to avoid aborting on missing relations) ──
     console.log('\n=== CLEARING DATA ===');
     for (const t of ['comment','ticket','asset','service','payment','expense','request','policy_and_program','audit_logs','notification','push_subscriptions']) {
       try { await client.query('DELETE FROM "' + t + '"'); console.log('  cleared: ' + t); }
@@ -116,6 +115,8 @@ const CREATOR = 'EMP-1001'; // Neo Duong
       catch(e) {}
     }
 
+    await client.query('BEGIN');
+
     // ── 1. Load employees ─────────────────────────────────────────────────────
     console.log('\n=== LOADING EMPLOYEES ===');
     const empRes = await client.query("SELECT employee_id, full_name, email, username FROM employee WHERE deleted_at IS NULL ORDER BY employee_id");
@@ -126,6 +127,10 @@ const CREATOR = 'EMP-1001'; // Neo Duong
     await client.query("UPDATE employee SET app_user_enabled = false WHERE deleted_at IS NULL");
     await client.query("UPDATE employee SET app_user_enabled = true WHERE username ILIKE 'Neo.duong' OR username ILIKE 'leeanh1002%'");
     console.log('  app_user_enabled => true: Neo.duong + leeanh1002% only');
+
+    const tableCheckRes = await client.query("SELECT table_name FROM information_schema.tables WHERE table_schema='public'");
+    const existingTables = new Set(tableCheckRes.rows.map(r => r.table_name));
+    const hasExpenseTable = existingTables.has('expense');
 
     // Pick random approvers for tier assignments
     const pool9 = [...empIds].sort(() => Math.random() - 0.5).slice(0, 9);
@@ -152,15 +157,15 @@ const CREATOR = 'EMP-1001'; // Neo Duong
           (policy_id, policy_name, policy_type, description,
            tier1_approval, tier2_approval, tier3_approval,
            approval_level, elements, priority, department_id,
-           policy_lead, sr_owner, created_by, created_date, company_id, log)
-        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,'MYCOMP-001','[]')
+           policy_lead, sr_owner, company_id, log)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'MYCOMP-001','[]')
         ON CONFLICT (policy_id) DO UPDATE SET
           policy_name=EXCLUDED.policy_name, description=EXCLUDED.description,
           tier1_approval=EXCLUDED.tier1_approval, tier2_approval=EXCLUDED.tier2_approval,
           tier3_approval=EXCLUDED.tier3_approval, approval_level=EXCLUDED.approval_level,
-          elements=EXCLUDED.elements, priority=EXCLUDED.priority, company_id=EXCLUDED.company_id, updated_by=$14, updated_date=now()
+          elements=EXCLUDED.elements, priority=EXCLUDED.priority, company_id=EXCLUDED.company_id
       `, [p.id, p.name, p.type, desc, p.t1, p.t2, p.t3, p.lvl,
-          JSON.stringify(p.els), p.pri, p.dept, p.t1, p.t1, CREATOR, randDate(180)]);
+          JSON.stringify(p.els), p.pri, p.dept, p.t1, p.t1]);
       console.log('  [' + p.id + '] ' + p.name + ' | T1:' + p.t1 + ' T2:' + p.t2 + (p.t3 ? ' T3:'+p.t3 : ''));
     }
 
@@ -197,13 +202,13 @@ const CREATOR = 'EMP-1001'; // Neo Duong
       const [title, policyId] = requestDefs[i % requestDefs.length];
       const rid        = 'SR-2026-' + String(i+1).padStart(3,'0');
       const srStatus   = pick(STATUS_SR);
-      const pStatus    = srStatus === 'Draft' ? 'Not started yet'
-                       : srStatus === 'Pending Approval' ? 'Not started yet'
-                       : srStatus === 'Approved' ? pick(['Not started yet', 'Processing', 'Completed'])
-                       : srStatus === 'Rejected' ? 'Not started yet'
-                       : srStatus === 'Closed' ? 'Completed'
-                       : srStatus === 'Cancelled' ? 'Not started yet'
-                       : 'Not started yet';
+      const pStatus    = srStatus === 1 ? 7
+                       : srStatus === 2 ? 7
+                       : srStatus === 3 ? pick([7, 8, 9])
+                       : srStatus === 4 ? 7
+                       : srStatus === 5 ? 9
+                       : srStatus === 6 ? 7
+                       : 7;
       const requester  = pick(empIds);
       const owner      = pick(empIds.filter(e => e !== requester));
       const proc       = processes.find(p => p.id === policyId);
@@ -218,10 +223,10 @@ const CREATOR = 'EMP-1001'; // Neo Duong
       if (proc) {
         const lvlApprovers = [proc.t1, proc.t2, proc.t3].filter(Boolean).slice(0, parseInt(proc.lvl));
         lvlApprovers.forEach((approver, li) => {
-          const st = srStatus === 'Approved' || srStatus === 'Closed' ? 'Approved'
-                   : srStatus === 'Rejected' ? 'Rejected'
-                   : srStatus === 'Cancelled' ? 'Rejected'
-                   : srStatus === 'Draft' ? 'Not started yet'
+          const st = srStatus === 3 || srStatus === 5 ? 'Approved'
+                   : srStatus === 4 ? 'Rejected'
+                   : srStatus === 6 ? 'Rejected'
+                   : srStatus === 1 ? 'Not started yet'
                    : li === 0 ? pick(['Approved','Pending','Not started yet'])
                    : 'Not started yet';
           flowSteps.push({ level: li+1, approver, status: st, updated_at: randDate(30) });
@@ -233,15 +238,15 @@ const CREATOR = 'EMP-1001'; // Neo Duong
           (request_id, request_type, requester, sr_owner, description,
            sr_status, process_status, approval_level, approval_flow,
            policy_lead, elements,
-           created_by, created_date, updated_by, updated_date, company_id, log)
-        VALUES ($1,$2,$3,$4::text[],$5,$6,$7,$8,$9::jsonb,$10,$11::text[],$12,$13,$14,$15,'1','[]')
+           sr_creater, sr_created_date, company_id, log)
+        VALUES ($1,$2,$3,$4::text[],$5,$6,$7,$8,$9::jsonb,$10,$11::text[],$12,$13,'1','[]')
       `, [rid, policyId, requester, [owner],
           'Request for '+title+'. Submitted for departmental processing.',
           srStatus, pStatus, proc ? proc.lvl : '1',
           JSON.stringify({steps: flowSteps}),
           proc ? proc.t1 : null,
           proc ? proc.els : [],
-          CREATOR, randDate(90), CREATOR, randDate(15)]);
+          CREATOR, randDate(90)]);
 
       seededReqs.push(rid);
       console.log('  ' + rid + ' [' + srStatus + '/' + pStatus + ']');
@@ -249,24 +254,27 @@ const CREATOR = 'EMP-1001'; // Neo Duong
 
     // ── 4. Seed Expenses ──────────────────────────────────────────────────────
     console.log('\n=== SEEDING EXPENSES ===');
-    const EXP_TYPES  = ['Hardware','Software','Travel','Training','Office','Marketing','Consulting','Utilities'];
-    const CURRENCIES = ['VND','USD','EUR'];
-    const COST_TYPES = ['CAPEX','OPEX'];
-    let expCount = 0;
-    for (let i = 0; i < 110; i++) {
-      const rid = seededReqs[i % seededReqs.length];
-      expCount++;
-      const eid  = 'EXP-2026-' + String(expCount).padStart(3,'0');
-      const etype = pick(EXP_TYPES);
-      const val  = Math.round(Math.random() * 50000000 + 500000);
-      const exp  = { expense_id:eid, expense:etype+' - '+eid, description:etype+' expense for '+rid, value_before_vat:val, request:rid };
-      if (!validate(expenseSchema, exp, eid)) continue;
-      await client.query(`
-        INSERT INTO expense (expense_id, request, expense, description, employee, value_before_vat, currency, expense_type, cost_type, created_by, created_date, log, my_company)
-        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'[]','Terax Tech Group')
-      `, [eid, rid, exp.expense, exp.description, pick(empIds), val, pick(CURRENCIES), etype, pick(COST_TYPES), CREATOR, randDate(60)]);
+    if (hasExpenseTable) {
+      const EXP_TYPES  = ['Hardware','Software','Travel','Training','Office','Marketing','Consulting','Utilities'];
+      const COST_TYPES = ['CAPEX','OPEX'];
+      let expCount = 0;
+      for (let i = 0; i < 110; i++) {
+        const rid = seededReqs[i % seededReqs.length];
+        expCount++;
+        const eid  = 'EXP-2026-' + String(expCount).padStart(3,'0');
+        const etype = pick(EXP_TYPES);
+        const val  = Math.round(Math.random() * 50000000 + 500000);
+        const exp  = { expense_id:eid, expense:etype+' - '+eid, description:etype+' expense for '+rid, value_before_vat:val, request:rid };
+        if (!validate(expenseSchema, exp, eid)) continue;
+        await client.query(`
+          INSERT INTO expense (expense_id, request, expense, description, employee, value_before_vat, currency, expense_type, cost_type, created_by, created_date, log, my_company)
+          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'[]','Terax Tech Group')
+        `, [eid, rid, exp.expense, exp.description, pick(empIds), val, pick(CURRENCIES), etype, pick(COST_TYPES), CREATOR, randDate(60)]);
+      }
+      console.log('  Seeded ' + expCount + ' expenses');
+    } else {
+      console.log('  Skipping expenses (table does not exist)');
     }
-    console.log('  Seeded ' + expCount + ' expenses');
 
     // ── 5. Seed Payments ──────────────────────────────────────────────────────
     console.log('\n=== SEEDING PAYMENTS ===');
@@ -285,16 +293,16 @@ const CREATOR = 'EMP-1001'; // Neo Duong
       pmtCount++;
       const pid  = 'PAY-2026-' + String(pmtCount).padStart(3,'0');
       const amt  = Math.round(Math.random() * 100000000 + 1000000);
-      const parentSrStatus = reqStatusMap[rid] || 'Draft';
-      const pmtStatus = parentSrStatus === 'Closed' ? 'Paid'
-                      : parentSrStatus === 'Approved' ? pick(['Ready for payment', 'Paid'])
-                      : 'Draft';
+      const parentSrStatus = reqStatusMap[rid] || 1;
+      const pmtStatus = parentSrStatus === 5 ? 32
+                      : parentSrStatus === 3 ? pick([31, 32])
+                      : 30;
       const pmt  = { payment_id:pid, payment_description:'Payment for '+rid+' item '+(i+1), value:amt, payment_status:pmtStatus, request:rid };
       if (!validate(paymentSchema, pmt, pid)) continue;
       await client.query(`
-        INSERT INTO payment (payment_id, request, payment_type, payment_description, value, currency, payment_method, payment_status, payment_request, created_by, created_date, log, my_company)
-        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'[]','Terax Tech Group')
-      `, [pid, rid, pick(PMT_TYPES), pmt.payment_description, amt, pick(CURRENCIES), pick(PMT_METHODS), pmtStatus, null, CREATOR, randDate(45)]);
+        INSERT INTO payment (payment_id, request, payment_type, payment_description, value, currency, payment_method, payment_status, payment_request, log, my_company)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'[]','Terax Tech Group')
+      `, [pid, rid, pick(PMT_TYPES), pmt.payment_description, amt, pick(CURRENCIES), pick(PMT_METHODS), pmtStatus, null]);
     }
     console.log('  Seeded ' + pmtCount + ' payments');
 
@@ -309,12 +317,13 @@ const CREATOR = 'EMP-1001'; // Neo Duong
       svcCount++;
       const sid = 'SVC-2026-' + String(svcCount).padStart(3,'0');
       const baseName = svcNames[i % svcNames.length];
-      const svc = { service_id:sid, service_name:baseName, status:pick(['Pending','In Progress','Completed','Draft']), request:seededReqs[i % seededReqs.length] };
+      const svcStatus = pick([27, 28, 29, 26]); // Pending=27, In Progress=28, Completed=29, Draft=26
+      const svc = { service_id:sid, service_name:baseName, status:svcStatus, request:seededReqs[i % seededReqs.length] };
       if (!validate(serviceSchema, svc, sid)) continue;
       await client.query(`
-        INSERT INTO service (service_id, request, service_type, service_name, status, created_by, created_date, log, my_company)
-        VALUES ($1,$2,$3,$4,$5,$6,$7,'[]','Terax Tech Group')
-      `, [sid, svc.request, pick(SVC_TYPES), svc.service_name, svc.status, CREATOR, randDate(60)]);
+        INSERT INTO service (service_id, request, service_type, service_name, status, log, my_company)
+        VALUES ($1,$2,$3,$4,$5,'[]','Terax Tech Group')
+      `, [sid, svc.request, pick(SVC_TYPES), svc.service_name, svc.status]);
     }
     console.log('  Seeded ' + svcCount + ' services');
 
@@ -330,13 +339,14 @@ const CREATOR = 'EMP-1001'; // Neo Duong
       astCount++;
       const aid = 'AST-2026-' + String(astCount).padStart(3,'0');
       const baseName = astNames[i % astNames.length];
-      const ast = { office_asset_id:aid, asset_name:baseName, status:pick(['Pending','In Progress','Completed','Draft','Approved']), request:seededReqs[i % seededReqs.length] };
+      const astStatus = pick([22, 23, 25, 21, 24]); // Pending=22, In Progress=23, Completed=25, Draft=21, Approved=24
+      const ast = { office_asset_id:aid, asset_name:baseName, status:astStatus, request:seededReqs[i % seededReqs.length] };
       if (!validate(assetSchema, ast, aid)) continue;
       await client.query(`
-        INSERT INTO asset (office_asset_id, asset_name, request, type, qty, status, purchase_cost, currency, created_by, created_date, log)
-        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'[]')
+        INSERT INTO asset (office_asset_id, asset_name, request, type, qty, status, purchase_cost, currency, log)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'[]')
       `, [aid, ast.asset_name, ast.request, pick(AST_TYPES), Math.floor(Math.random()*5)+1,
-          ast.status, Math.round(Math.random()*80000000+2000000), pick(CURRENCIES), CREATOR, randDate(60)]);
+          ast.status, Math.round(Math.random()*80000000+2000000), pick(CURRENCIES)]);
     }
     console.log('  Seeded ' + astCount + ' assets');
 
@@ -355,13 +365,14 @@ const CREATOR = 'EMP-1001'; // Neo Duong
       const [desc, pri, fullDesc] = tktDefs[i % tktDefs.length];
       tktCount++;
       const tid = 'TKT-2026-' + String(tktCount).padStart(3,'0');
-      const tkt = { ticket_id:tid, ticket_type:pick(TKT_TYPES), sr_status:pick(['Draft','Pending','In Progress','Completed']) };
+      const tktStatus = pick([10, 11, 12, 13]); // Draft=10, Pending=11, In Progress=12, Completed=13
+      const tkt = { ticket_id:tid, ticket_type:pick(TKT_TYPES), sr_status:tktStatus };
       if (!validate(ticketSchema, tkt, tid)) continue;
       await client.query(`
-        INSERT INTO ticket (ticket_id, ticket_type, sr_creater, requester, description, sr_status, process_status, approval_level, created_by, created_date, log)
-        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'[]')
+        INSERT INTO ticket (ticket_id, ticket_type, sr_creater, requester, description, sr_status, process_status, approval_level, sr_created_date, log)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'[]')
         ON CONFLICT (ticket_id) DO NOTHING
-      `, [tid, tkt.ticket_type, pick(empIds), pick(empIds), fullDesc, tkt.sr_status, 'Not started yet', '1', CREATOR, randDate(30)]);
+      `, [tid, tkt.ticket_type, pick(empIds), pick(empIds), fullDesc, tkt.sr_status, 14, '1', randDate(30)]);
     }
     console.log('  Seeded ' + tktCount + ' tickets');
 
@@ -384,10 +395,10 @@ const CREATOR = 'EMP-1001'; // Neo Duong
       const cid      = 'CMT-2026-' + String(cmtCount).padStart(4,'0');
       const commenter = pick(empIds);
       await client.query(`
-        INSERT INTO comment (comment_id, request, comment, comment_by, comment_date, created_by, created_date, logs)
-        VALUES ($1,$2,$3,$4,$5,$6,$7,'[]')
+        INSERT INTO comment (comment_id, request, comment, comment_by, comment_date, logs)
+        VALUES ($1,$2,$3,$4,$5,'[]')
         ON CONFLICT (comment_id) DO NOTHING
-      `, [cid, rid, pick(cmtTexts), commenter, randDate(15), commenter, randDate(15)]);
+      `, [cid, rid, pick(cmtTexts), commenter, randDate(15)]);
     }
     console.log('  Seeded ' + cmtCount + ' comments');
 

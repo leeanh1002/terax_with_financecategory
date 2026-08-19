@@ -147,7 +147,7 @@ class RequestModel {
         max_tiers = 3;
       }
 
-      const isSubmitted = ['pending approval', 'submitted', 'pending'].includes(String(data.sr_status || '').toLowerCase());
+      const isSubmitted = Number(data.sr_status) === 2; // 2=Pending Approval
 
       const approverMap = {
         1: t1Approval,
@@ -204,21 +204,31 @@ class RequestModel {
   static enrichRequest(record) {
     if (!record) return record;
     let approval_status = 'Pending Approval';
-    const status = record.sr_status || '';
-    if (status === 'Draft' || status === 'Cancelled' || status === 'Closed' || status === 'Approved' || status === 'Rejected') {
-      approval_status = status;
-    } else if (status === 'Pending Approval' || status === 'Submitted' || status === 'Pending') {
+    const statusNum = Number(record.sr_status);
+
+    if (statusNum === 1) {
+      approval_status = 'Draft';
+    } else if (statusNum === 3) {
+      approval_status = 'Approved';
+    } else if (statusNum === 4) {
+      approval_status = 'Rejected';
+    } else if (statusNum === 5) {
+      approval_status = 'Closed';
+    } else if (statusNum === 6) {
+      approval_status = 'Cancelled';
+    } else if (statusNum === 2) {
       approval_status = 'Pending Approval';
     } else {
-      approval_status = status || 'Pending Approval';
+      approval_status = 'Pending Approval';
     }
+
     record.approval_status = approval_status;
     if (record.policy_approval_level && !record.approval_level) {
       record.approval_level = record.policy_approval_level;
     }
-    // Default process_status to 'Not started yet' if null/empty
-    if (!record.process_status) {
-      record.process_status = 'Not started yet';
+    // Default process_status to 7 (Not started) if null/empty
+    if (record.process_status === null || record.process_status === undefined) {
+      record.process_status = 7;
     }
     return record;
   }

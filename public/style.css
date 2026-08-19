@@ -2408,9 +2408,12 @@ body .data-table tbody tr.hidden-by-group {
   box-shadow: var(--shadow-md) !important;
 }
 
-/* Action button style overrides - NEUTRALIZED (Clean Gray Borders Everywhere) */
+/* Action button style overrides (white background, black text, orange border) */
 .btn,
+.btn-primary,
 .btn-secondary,
+.btn-success,
+.btn-danger,
 .btn-outline,
 .btn-login,
 button.btn,
@@ -2420,14 +2423,17 @@ button.btn,
 .comment-box button,
 .modal-actions button {
   background: #ffffff !important;
-  color: #374151 !important;
-  border: 1px solid #D1D5DB !important;
-  box-shadow: none !important;
+  color: #000000 !important;
+  border: 1px solid rgba(234, 88, 12, 0.35) !important;
+  box-shadow: 0 4px 12px rgba(234, 88, 12, 0.08) !important;
   transition: all 0.2s ease-in-out !important;
 }
 
 .btn:hover,
+.btn-primary:hover,
 .btn-secondary:hover,
+.btn-success:hover,
+.btn-danger:hover,
 .btn-outline:hover,
 .btn-login:hover,
 button.btn:hover,
@@ -2436,10 +2442,49 @@ button.btn:hover,
 .form-actions button:hover,
 .comment-box button:hover,
 .modal-actions button:hover {
-  background: #F3F4F6 !important;
-  color: #111827 !important;
-  border-color: #9CA3AF !important;
-  box-shadow: none !important;
+  background: #ea580c !important;
+  color: #ffffff !important;
+  border-color: #ea580c !important;
+  box-shadow: 0 6px 16px rgba(234, 88, 12, 0.25) !important;
+  transform: translateY(-1px) !important;
+}
+
+/* Neutral overrides for all status badges to remove harsh colors */
+.badge,
+.badge-active,
+.badge-inactive,
+.badge-blue,
+.badge-purple,
+.badge-orange {
+  background: #f3f4f6 !important;
+  color: var(--text-primary) !important;
+  border: 1px solid #e5e7eb !important;
+  font-weight: 700 !important;
+}
+
+/* Status rows: transparent normally, subtle tint on hover */
+tr.status-success, tr.status-failure, tr.status-warning {
+  background: transparent !important;
+}
+tr.status-success:hover {
+  background: rgba(22, 163, 74, 0.06) !important;
+}
+tr.status-success td:first-child {
+  border-left: 3px solid #16a34a !important;
+}
+
+tr.status-failure:hover {
+  background: rgba(239, 68, 68, 0.05) !important;
+}
+tr.status-failure td:first-child {
+  border-left: 3px solid #ef4444 !important;
+}
+
+tr.status-warning:hover {
+  background: rgba(245, 158, 11, 0.06) !important;
+}
+tr.status-warning td:first-child {
+  border-left: 3px solid #f59e0b !important;
 }
 
 .modern-card.status-warning {
@@ -3753,7 +3798,7 @@ body {
 .sidebar-section { padding: 5px 8px 2px; }
 .nav-item { min-height: 34px; margin-bottom: 2px; padding: 7px 12px; font-size: 12px; }
 .nav-item.active {
-  border-left: 2px solid var(--border);
+  border-left: 2px solid var(--terax-orange);
   border-radius: 4px;
   background: rgba(255, 255, 255, .10);
   padding-left: 10px;
@@ -3825,11 +3870,10 @@ body {
   font-weight: 600 !important;
 }
 .dashboard-filter-toggle:hover,
-.dashboard-filter-toggle[aria-expanded="false"],
-.dashboard-filter-toggle[aria-expanded="true"] {
-  border-color: #D1D5DB !important;
-  color: #111827 !important;
-  background: #F3F4F6 !important;
+.dashboard-filter-toggle[aria-expanded="false"] {
+  border-color: var(--terax-orange) !important;
+  color: var(--terax-orange) !important;
+  background: #FFF7ED !important;
 }
 .dv-filter-sidebar.is-hidden { display: none !important; }
 
@@ -4986,10 +5030,9 @@ button.btn-danger,
 /* Table actions button sizing unification */
 .table-actions-wrapper .btn,
 .table-actions-wrapper button {
-  height: 40px !important;
-  min-height: 40px !important;
+  height: 32px !important;
+  min-height: 32px !important;
   line-height: normal !important;
-  border-radius: 8px !important;
   padding: 0 14px !important;
   font-size: 11px !important;
   font-weight: 600 !important;
@@ -5538,10 +5581,10 @@ button[onclick*="openEditModal"].btn-custom-action {
    CLEANED SYSTEM CONTROLS, GREETING & ORANGE BRANDING
    ========================================================================= */
 :root {
-  --terax-orange: #FF6A00 !important;
+  --terax-orange: #F97316 !important;
   --terax-orange-hover: #EA580C !important;
-  --accent: #FF6A00 !important;
-  --primary: #FF6A00 !important;
+  --accent: #F97316 !important;
+  --primary: #F97316 !important;
 }
 
 /* Primary Action Buttons (Vibrant Orange Brand) */
@@ -5552,8 +5595,8 @@ button.btn-custom-action,
 #form-modal-save,
 .btn-save,
 .btn-submit {
-  background: #FF6A00 !important;
-  border: 1px solid #FF6A00 !important;
+  background: #F97316 !important;
+  border: 1px solid #F97316 !important;
   color: #FFFFFF !important;
   font-weight: 600 !important;
   border-radius: 6px !important;
@@ -5862,7 +5905,7 @@ button.btn-custom-action,
 #form-modal-save,
 .btn-save,
 .btn-submit {
-  background: #FF6A00 !important;
+  background: #F97316 !important;
   border: 1px solid #D1D5DB !important;
   color: #FFFFFF !important;
   font-weight: 600 !important;
@@ -6440,3 +6483,21 @@ button.btn-custom-action:hover:not(:disabled),
   padding: 4px 0 !important;
   display: inline-block !important;
 }
+
+/* --- Sidebar Resizer --- */
+.dv-sidebar-resizer {
+  width: 4px;
+  cursor: col-resize;
+  background: transparent;
+  position: relative;
+  flex-shrink: 0;
+  transition: background 0.15s ease;
+  z-index: 10;
+  margin-right: -2px;
+  margin-left: -2px;
+}
+.dv-sidebar-resizer:hover,
+.dv-sidebar-resizer.is-dragging {
+  background: rgba(249, 115, 22, 0.4);
+}
+

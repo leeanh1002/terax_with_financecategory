@@ -79,8 +79,8 @@ class TicketModel {
       }
 
       data.approval_level = 'Standard';
-      data.sr_status = 'Processing';
-      data.process_status = 'Processing';
+      data.sr_status = 12; // in_progress
+      data.process_status = 15; // processing
 
       // --- SETUP JSONB PROCESSING FLOW ---
       const max_tiers = parseInt(policy.processing_tier, 10) || 3; 

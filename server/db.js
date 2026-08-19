@@ -391,12 +391,12 @@ pool.query(`
         CREATE OR REPLACE FUNCTION public.enforce_request_submit_status()
         RETURNS trigger AS $trg$
         BEGIN
-          IF LOWER(COALESCE(NEW.sr_status, '''')) IN (''submit'', ''submitted'', ''pending approval'') THEN
-            NEW.sr_status := ''Pending Approval'';
+          IF NEW.sr_status = 2 OR LOWER(COALESCE(NEW.sr_status::text, '''')) IN (''submit'', ''submitted'', ''pending approval'', ''2'') THEN
+            NEW.sr_status := 2;
             IF NEW.sr_submitted_date IS NULL THEN
               NEW.sr_submitted_date := CURRENT_TIMESTAMP;
             END IF;
-          ELSIF LOWER(COALESCE(NEW.sr_status, '''')) = ''draft''
+          ELSIF NEW.sr_status = 1 OR LOWER(COALESCE(NEW.sr_status::text, '''')) IN (''draft'', ''1'')
             AND LOWER(COALESCE(NEW.tier_1_status, '''')) NOT LIKE ''approved%'' THEN
             NEW.tier_1_status := ''Not started yet'';
             NEW.tier_1_update_date := NULL;
@@ -404,7 +404,7 @@ pool.query(`
             NEW.tier_2_update_date := NULL;
             NEW.tier_3_status := ''Not started yet'';
             NEW.tier_3_update_date := NULL;
-            NEW.process_status := ''Not started yet'';
+            NEW.process_status := 7;
 
             IF NEW.approval_flow IS NOT NULL AND jsonb_typeof(NEW.approval_flow) = ''object'' AND NEW.approval_flow ? ''steps'' THEN
               NEW.approval_flow := jsonb_set(
@@ -440,7 +440,7 @@ pool.query(`
             tier_2_update_date = NULL,
             tier_3_status = ''Not started yet'',
             tier_3_update_date = NULL,
-            process_status = ''Not started yet'',
+            process_status = 7,
             approval_flow = CASE
               WHEN approval_flow IS NOT NULL AND jsonb_typeof(approval_flow) = ''object'' AND approval_flow ? ''steps''
               THEN jsonb_set(
@@ -463,7 +463,7 @@ pool.query(`
               )
               ELSE approval_flow
             END
-        WHERE LOWER(COALESCE(sr_status, '''')) = ''draft''
+        WHERE sr_status = 1 OR COALESCE(sr_status::text, '''') IN (''draft'', ''1'')
           AND LOWER(COALESCE(tier_1_status, '''')) NOT LIKE ''approved%'';
       ';
     ELSE
@@ -471,13 +471,13 @@ pool.query(`
         CREATE OR REPLACE FUNCTION public.enforce_request_submit_status()
         RETURNS trigger AS $trg$
         BEGIN
-          IF LOWER(COALESCE(NEW.sr_status, '''')) IN (''submit'', ''submitted'', ''pending approval'') THEN
-            NEW.sr_status := ''Pending Approval'';
+          IF NEW.sr_status = 2 OR LOWER(COALESCE(NEW.sr_status::text, '''')) IN (''submit'', ''submitted'', ''pending approval'', ''2'') THEN
+            NEW.sr_status := 2;
             IF NEW.sr_submitted_date IS NULL THEN
               NEW.sr_submitted_date := CURRENT_TIMESTAMP;
             END IF;
-          ELSIF LOWER(COALESCE(NEW.sr_status, '''')) = ''draft'' THEN
-            NEW.process_status := ''Not started yet'';
+          ELSIF NEW.sr_status = 1 OR LOWER(COALESCE(NEW.sr_status::text, '''')) IN (''draft'', ''1'') THEN
+            NEW.process_status := 7;
 
             IF NEW.approval_flow IS NOT NULL AND jsonb_typeof(NEW.approval_flow) = ''object'' AND NEW.approval_flow ? ''steps'' THEN
               NEW.approval_flow := jsonb_set(
@@ -507,7 +507,7 @@ pool.query(`
 
       EXECUTE '
         UPDATE public.request
-        SET process_status = ''Not started yet'',
+        SET process_status = 7,
             approval_flow = CASE
               WHEN approval_flow IS NOT NULL AND jsonb_typeof(approval_flow) = ''object'' AND approval_flow ? ''steps''
               THEN jsonb_set(
@@ -530,7 +530,7 @@ pool.query(`
               )
               ELSE approval_flow
             END
-        WHERE LOWER(COALESCE(sr_status, '''')) = ''draft'';
+        WHERE sr_status = 1 OR COALESCE(sr_status::text, '''') IN (''draft'', ''1'');
       ';
     END IF;
   END $dyn_trg$;
@@ -544,10 +544,10 @@ pool.query(`
   EXECUTE FUNCTION public.enforce_request_submit_status();
 
   UPDATE public.request
-  SET sr_status = 'Pending Approval',
+  SET sr_status = 2,
       sr_submitted_date = COALESCE(sr_submitted_date, CURRENT_TIMESTAMP)
-  WHERE LOWER(COALESCE(sr_status, '')) IN ('submit', 'submitted', 'pending approval')
-    AND sr_status IS DISTINCT FROM 'Pending Approval';
+  WHERE (sr_status = 2 OR sr_status::text IN ('submit', 'submitted', 'pending approval', '2'))
+    AND sr_status IS DISTINCT FROM 2;
 
   -- Rename sr_owner to sr_coordinator in ticket table if it exists
   DO $$
@@ -576,10 +576,10 @@ pool.query(`
     "sr_start_date" TIMESTAMP,
     "policy_lead" TEXT,
     "sr_coordinator" TEXT[],
-    "sr_status" VARCHAR(100) DEFAULT 'Draft',
+    "sr_status" INTEGER DEFAULT 10,
     "sr_created_date" TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     "sr_close_date" TIMESTAMP,
-    "process_status" VARCHAR(100) DEFAULT 'Not started yet',
+    "process_status" INTEGER DEFAULT 14,
     "process_start_date" TIMESTAMP,
     "process_end_date" TIMESTAMP,
     "approval_level" TEXT,
@@ -728,11 +728,9 @@ pool.query(`
         d.log,
         d.deleted_at,
         CONCAT(
-          c.company_shortname,
-          '' -('',
-          COALESCE(d.department_code, ''''),
-          '')- '',
-          d.department_name
+          d.department_name,
+          '' | '',
+          c.company_shortname
         ) AS department_label
       FROM public.department d
       LEFT JOIN public.my_company c
@@ -1673,6 +1671,29 @@ pool.query(`
   CREATE TRIGGER trg_propagate_contract_request
   AFTER UPDATE OF request ON public.contract
   FOR EACH ROW EXECUTE FUNCTION public.propagate_contract_request_change();
+
+  -- Notification table schema
+  CREATE TABLE IF NOT EXISTS "notification" (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_employee_id VARCHAR(255),
+    title VARCHAR(255),
+    body TEXT,
+    link VARCHAR(512),
+    is_read BOOLEAN DEFAULT FALSE,
+    created_date TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    is_pinned BOOLEAN DEFAULT FALSE,
+    is_flagged BOOLEAN DEFAULT FALSE,
+    flagged_note TEXT,
+    deleted_at TIMESTAMP,
+    log JSONB
+  );
+  ALTER TABLE "notification" ADD COLUMN IF NOT EXISTS created_date TIMESTAMP DEFAULT CURRENT_TIMESTAMP;
+  ALTER TABLE "notification" ADD COLUMN IF NOT EXISTS user_employee_id VARCHAR(255);
+  ALTER TABLE "notification" ADD COLUMN IF NOT EXISTS is_read BOOLEAN DEFAULT FALSE;
+  ALTER TABLE "notification" ADD COLUMN IF NOT EXISTS is_pinned BOOLEAN DEFAULT FALSE;
+  ALTER TABLE "notification" ADD COLUMN IF NOT EXISTS is_flagged BOOLEAN DEFAULT FALSE;
+  ALTER TABLE "notification" ADD COLUMN IF NOT EXISTS flagged_note TEXT;
+  ALTER TABLE "notification" ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMP;
 `).then(async () => {
     console.log('Auto-migration finished.');
     try {
@@ -1704,6 +1725,11 @@ pool.query(`
       await migrateTaskInfoComment();
     } catch (e) {
       console.error('Failed to run migrateTaskInfoComment migration:', e);
+    }
+    try {
+      await migrateHeadManagerColumn();
+    } catch (e) {
+      console.error('Failed to run migrateHeadManagerColumn migration:', e);
     }
   })
   .catch(err => {
@@ -2141,6 +2167,29 @@ async function migrateTaskInfoComment() {
     console.log('[Migration] task_info_comment column check/addition complete.');
   } catch (err) {
     console.error('Failed to run migrateTaskInfoComment:', err);
+  } finally {
+    client.release();
+  }
+}
+
+async function migrateHeadManagerColumn() {
+  const client = await pool.connect();
+  try {
+    console.log('[Migration] Checking and adding head_manager column to employee...');
+    await client.query(`
+      ALTER TABLE public.employee ADD COLUMN IF NOT EXISTS head_manager character varying(50);
+    `);
+    // Drop old constraint if exists, then re-add
+    await client.query(`
+      ALTER TABLE public.employee DROP CONSTRAINT IF EXISTS employee_head_manager_fkey;
+    `);
+    await client.query(`
+      ALTER TABLE public.employee ADD CONSTRAINT employee_head_manager_fkey
+        FOREIGN KEY (head_manager) REFERENCES employee(employee_id) ON DELETE SET NULL;
+    `);
+    console.log('[Migration] head_manager column check/addition complete.');
+  } catch (err) {
+    console.error('Failed to run migrateHeadManagerColumn:', err);
   } finally {
     client.release();
   }
