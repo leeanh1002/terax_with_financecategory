@@ -4037,8 +4037,8 @@ function buildTableStatusCards(moduleKey, data) {
     const icon = icons[status] || 'info';
     const bgLight = getBgLight(color);
 
-    // Capitalize status to Title Case
-    const label = status.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
+    // Capitalize status to Title Case or translate if possible
+    const label = typeof t_val === 'function' ? t_val(status) : status.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
 
     html += `
       <div class="dv-status-card" style="flex:1; min-width:120px; height:64px; background:#ffffff; border:1px solid #E5E7EB; border-radius:12px; padding:10px 12px; display:flex; align-items:center; gap:12px; box-shadow: 0 1px 2px rgba(16,24,40,0.04); border-bottom: 3px solid ${color}; transition: all 0.2s ease;">
@@ -5554,7 +5554,7 @@ async function renderTableView(moduleKey, page = 1, skipFetch = false) {
           <table class="data-table">
             <thead>
               <tr class="header-row">
-                ${['permissions', 'exception_rules', 'action_rules', 'contract', 'request', 'payment', 'invoice', 'my_request', 'my_approval', 'my_task', 'my_team'].includes(moduleKey) ? `
+                ${['permissions', 'exception_rules', 'action_rules', 'contract', 'request', 'payment', 'invoice', 'my_request', 'my_approval', 'my_task', 'my_team', 'finance_logs'].includes(moduleKey) ? `
                   <th style="width: 40px; text-align: center;">
                     <input type="checkbox" id="bulk-select-all" onclick="toggleSelectAllRows('${moduleKey}', this)">
                   </th>
@@ -5608,7 +5608,7 @@ async function renderTableView(moduleKey, page = 1, skipFetch = false) {
         <table class="data-table">
           <thead>
             <tr class="header-row">
-              ${['permissions', 'exception_rules', 'action_rules', 'contract', 'request', 'payment', 'invoice', 'my_request', 'my_approval', 'my_task', 'my_team'].includes(moduleKey) ? `
+              ${['permissions', 'exception_rules', 'action_rules', 'contract', 'request', 'payment', 'invoice', 'my_request', 'my_approval', 'my_task', 'my_team', 'finance_logs'].includes(moduleKey) ? `
                 <th style="width: 40px; text-align: center;">
                   <input type="checkbox" id="bulk-select-all" onclick="toggleSelectAllRows('${moduleKey}', this)">
                 </th>
@@ -6035,7 +6035,7 @@ function buildSingleRowHTML(moduleKey, row, parentGroupId = '', visibleCols = nu
     }
   }
 
-  const checkboxHTML = ['permissions', 'exception_rules', 'action_rules', 'contract', 'request', 'payment', 'invoice', 'my_request', 'my_approval', 'my_task', 'my_team'].includes(moduleKey) ? `
+  const checkboxHTML = ['permissions', 'exception_rules', 'action_rules', 'contract', 'request', 'payment', 'invoice', 'my_request', 'my_approval', 'my_task', 'my_team', 'finance_logs'].includes(moduleKey) ? `
     <td style="width: 40px; text-align: center;" onclick="event.stopPropagation()">
       <input type="checkbox" class="row-bulk-checkbox" data-pk="${pkVal}" onchange="handleRowCheckboxChange('${moduleKey}')">
     </td>
@@ -6261,27 +6261,7 @@ window.toggleRowActionMenu = async function (moduleKey, pkVal, btn, event) {
       `);
     }
 
-    if (['contract', 'invoice', 'payment'].includes(moduleKey)) {
-      const allocateActionId = moduleKey === 'payment' ? 'split_payment' : `allocate_${moduleKey}`;
-      if (window.isActionAllowed(moduleKey, allocateActionId)) {
-        allItems.push(`
-          <button class="row-action-dropdown-item" onclick="closeRowActionDropdown(); openAllocateProgramModal('${moduleKey}', '${pkVal}')" style="color: #2563EB;">
-            <span class="material-symbols-rounded" style="font-size:15px; color: #2563EB;">bolt</span>
-            <span>Quick Allocate</span>
-          </button>
-        `);
-      }
-      if (moduleKey === 'payment') {
-        if (window.isActionAllowed('payment', 'split_payment')) {
-          allItems.push(`
-            <button class="row-action-dropdown-item" onclick="closeRowActionDropdown(); showSplitPaymentModal('${pkVal}').then(() => applyAllFilters('${moduleKey}'))" style="color: #4b5563;">
-              <span class="material-symbols-rounded" style="font-size:15px; color: #4b5563;">call_split</span>
-              <span>Manual Allocate</span>
-            </button>
-          `);
-        }
-      }
-    }
+
 
     if (Array.isArray(dynamicActions)) {
       dynamicActions.forEach(act => {
@@ -8798,8 +8778,8 @@ window.executeAction = async function (actionId, moduleKey, pkVal) {
     const pStatus = await showCustomPrompt("Re-update Process Status", "Please select new process status:", currentProcessStatus, "", fieldConfig);
     if (!pStatus) return;
     extraData.process_status = pStatus;
-  } else if (actionId === 'split_payment') {
-    await showSplitPaymentModal(currentRecord);
+  } else if (actionId === 'split_payment' || actionId === 'allocate_contract' || actionId === 'allocate_invoice') {
+    await openAllocateProgramModal(moduleKey, pkVal);
     return;
   } else if (actionId === 'payment_paid' || actionId === 'payment_change_mtr') {
     // Lấy danh sách MTR thuộc account của payment này
@@ -9372,10 +9352,22 @@ function buildDetailViewHTML(moduleKey, record) {
     // Dynamically build Status Grid
     let statusGridHTML = '';
     const buildStatusColumn = (label, val) => {
+      let labelKey = '';
+      if (label === 'Status') labelKey = 'col.status';
+      else if (label === 'Process') labelKey = 'col.process_status';
+      else if (label === 'Process Status') labelKey = 'col.process_status';
+      else if (label === 'Payment Status') labelKey = 'col.payment_status';
+      else if (label === 'Account Status') labelKey = 'col.account_status';
+      else if (label === 'Action') labelKey = 'col.action';
+      else labelKey = 'col.' + String(label).toLowerCase().replace(/\s+/g, '_');
+
+      const translatedLabel = typeof t === 'function' ? t(labelKey, label) : label;
+      const translatedVal = typeof t_val === 'function' ? t_val(val) : val;
+
       return `
         <div style="font-size:10px; display: flex; flex-direction: column; justify-content: space-between; gap: 4px; align-items: center; flex: 1; min-width: 0; text-align: center;">
-          <span style="color: #6B7280; font-size:9px; font-weight:600; text-transform:uppercase; letter-spacing:0.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; width: 100%;">${label}</span>
-          <span style="display:inline-flex; align-items:center; justify-content:center; padding: 4px 8px; border-radius: 6px; font-size: 11px; font-weight: 600; margin-top: 2px; ${getBadgeStyles(val)}">${escapeHTML(val)}</span>
+          <span style="color: #6B7280; font-size:9px; font-weight:600; text-transform:uppercase; letter-spacing:0.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; width: 100%;">${translatedLabel}</span>
+          <span style="display:inline-flex; align-items:center; justify-content:center; padding: 4px 8px; border-radius: 6px; font-size: 11px; font-weight: 600; margin-top: 2px; ${getBadgeStyles(val)}">${escapeHTML(translatedVal)}</span>
         </div>
       `;
     };
@@ -9480,8 +9472,8 @@ function buildDetailViewHTML(moduleKey, record) {
           if (childKey === 'service') return activeElements.includes('SERVICE');
           if (childKey === 'asset') return activeElements.includes('ASSET');
           if (childKey === 'contract') return activeElements.includes('CONTRACT');
-          if (childKey === 'invoice') return activeElements.includes('CONTRACT');
-          if (childKey === 'mtr') return activeElements.includes('CONTRACT');
+          if (childKey === 'invoice') return activeElements.includes('INVOICE') || activeElements.includes('CONTRACT');
+          if (childKey === 'mtr') return activeElements.includes('MTR');
           if (childKey === 'target_table') return activeElements.includes('TARGET TABLE');
           if (childKey === 'assigned_task') return activeElements.includes('ASSIGN_TASK');
         }
@@ -9720,10 +9712,11 @@ function buildDetailViewHTML(moduleKey, record) {
       }
       const colLabel = (typeof t === 'function' ? t(labelKey, labelRaw) : labelRaw);
 
-      // Proper Case: capitalize first letter of every word
-      let displayLabel = colLabel.replace(/_/g, ' ')
-        .toLowerCase()
-        .replace(/\b\w/g, c => c.toUpperCase());
+      // Proper Case: only apply to raw untranslated English labels to avoid corrupting translated languages (like Vietnamese)
+      let displayLabel = colLabel.replace(/_/g, ' ');
+      if (colLabel === labelRaw) {
+        displayLabel = displayLabel.toLowerCase().replace(/\b\w/g, c => c.toUpperCase());
+      }
 
       let valHTML = '';
       if (val === null || val === undefined || val === '') {
@@ -10791,6 +10784,7 @@ async function loadChildTable(childKey, parentKey, parentPkVal, customData) {
       try {
         const logsRes = await apiGet(`/table/finance_logs?payment_id=${encodeURIComponent(parentPkVal)}&source=${sourceName}&summary=false&limit=1000`);
         logs = logsRes.data && Array.isArray(logsRes.data) ? logsRes.data : (Array.isArray(logsRes) ? logsRes : []);
+        logs = logs.filter(s => !s.deleted_at);
       } catch (e) {
         console.warn('Failed to fetch finance logs for payment splits:', e);
         logs = [];
@@ -11768,7 +11762,7 @@ async function loadChildTable(childKey, parentKey, parentPkVal, customData) {
               ['payment', 'contract', 'invoice'].includes(childKey) ||
               (childKey === 'mtr' && parentKey === 'account') ||
               (['request', 'my_request', 'my_approval', 'my_task', 'my_team', 'my_company'].includes(parentKey) && isChildTableActionAllowed(childKey, 'add', parentKey))
-            ) ? `<th style="padding: 12px 14px; text-align: center; font-size:11px; font-weight: 600; text-transform: uppercase; color: #64748B; letter-spacing: 0.5px; white-space: nowrap; width: 50px;">Actions</th>` : ''}
+            ) ? `<th style="padding: 12px 14px; text-align: center; font-size:11px; font-weight: 600; text-transform: uppercase; color: #64748B; letter-spacing: 0.5px; white-space: nowrap; width: 50px;">${t('col.actions', 'Actions')}</th>` : ''}
                          ${cols.map(c => `<th style="padding: 12px 14px; text-align: left; font-size:11px; font-weight: 600; text-transform: uppercase; color: #64748B; letter-spacing: 0.5px; white-space: nowrap;">${escapeHTML(t(c.labelKey || ('col.' + c.key), c.label))}</th>`).join('')}
                        </tr>
                      </thead>
@@ -15064,7 +15058,7 @@ window.showCustomConfirm = function (title, message, confirmText = 'Confirm', on
             <div id="custom-confirm-title" class="confirm-title" style="margin-bottom:6px; font-weight:600; font-size:16px;"></div>
             <div id="custom-confirm-message" class="confirm-message" style="margin-bottom:24px; color:var(--text-secondary); font-size:13px; white-space:pre-wrap;"></div>
             <div class="modal-actions" style="justify-content: center;">
-              <button class="btn btn-secondary" id="custom-confirm-cancel-btn">Cancel</button>
+              <button class="btn btn-secondary" id="custom-confirm-cancel-btn">${t('form.cancel', 'Cancel')}</button>
               <button class="btn btn-primary" id="custom-confirm-btn" style="background:var(--accent-red);"></button>
             </div>
           </div>
@@ -15099,8 +15093,8 @@ window.showCustomConfirm = function (title, message, confirmText = 'Confirm', on
   });
 };
 
-window.deleteSelected = async function (moduleKey) {
-  const count = selectedIds.size;
+window.deleteSelected = async function (moduleKey, ids) {
+  const count = ids ? ids.length : selectedIds.size;
   if (count === 0) return;
 
   showCustomConfirm('Delete Records', `Are you sure you want to delete ${count} selected records? This action cannot be undone.`, 'Delete', async () => {
@@ -15117,11 +15111,16 @@ window.deleteSelected = async function (moduleKey) {
     try {
       showToast(`Deleting ${count} records...`, 'info');
       await apiPost(bulkEndpoint, {
-        ids: Array.from(selectedIds),
+        ids: ids ? ids : Array.from(selectedIds),
         pk: mod.pk
       });
       showToast(`Successfully deleted ${count} records.`, 'success');
-      selectedIds.clear();
+      if (!ids) {
+        selectedIds.clear();
+      } else {
+        const selectAll = document.getElementById('bulk-select-all');
+        if (selectAll) selectAll.checked = false;
+      }
       await renderTableView(moduleKey);
     } catch (err) {
       showToast(err.message, 'error');
@@ -16863,7 +16862,7 @@ function renderDashboardView(viewKey, data) {
         <div class="table-actions-wrapper" id="table-actions-${viewKey}" style="display:flex; gap:8px; align-items:center;">
           <button class="btn dashboard-filter-toggle" id="dashboard-filter-toggle-${viewKey}" type="button" aria-expanded="${!window.dashboardFilterSidebarHidden[viewKey]}" onclick="toggleDashboardFilterSidebar('${viewKey}')"><span class="material-symbols-rounded">filter_list</span><span class="dashboard-filter-toggle-label">${window.dashboardFilterSidebarHidden[viewKey] ? t('table.show_filter', 'Hiện filter') : t('table.hide_filter', 'Ẩn filter')}</span></button>
           ${isActionAllowed(viewKey, 'add') && !['my_approval', 'my_task', 'my_team'].includes(viewKey) ?
-      `<button class="btn" onclick="openAddModal('request')" style="background:#FF6A00 !important; color:#ffffff !important; border:none !important; border-radius:8px !important; padding:8px 24px !important; font-weight:600 !important; font-size:13px !important; height:40px !important; display:inline-flex !important; align-items:center !important; justify-content:center !important; box-shadow: 0 4px 12px rgba(255, 106, 0, 0.15) !important; transition: all 0.2s ease !important;" onmouseover="this.style.background='#ea580c !important'" onmouseout="this.style.background='#FF6A00 !important'">+ Add</button>` : ''
+      `<button class="btn" onclick="openAddModal('request')" style="background:#FF6A00 !important; color:#ffffff !important; border:none !important; border-radius:8px !important; padding:8px 24px !important; font-weight:600 !important; font-size:13px !important; height:40px !important; display:inline-flex !important; align-items:center !important; justify-content:center !important; box-shadow: 0 4px 12px rgba(255, 106, 0, 0.15) !important; transition: all 0.2s ease !important;" onmouseover="this.style.background='#ea580c !important'" onmouseout="this.style.background='#FF6A00 !important'">+ ${t('table.add', 'Add')}</button>` : ''
     }
         </div>
       </div>
@@ -16876,7 +16875,7 @@ function renderDashboardView(viewKey, data) {
             <span class="material-symbols-rounded" style="font-size:14px; color:#FF6A00;">filter_list</span>
             <span style="font-family: 'Inter', sans-serif; text-transform: uppercase; font-size: 11.5px; letter-spacing: 0.5px;">Filters</span>
             <span id="dv-filter-collapse-btn" class="material-symbols-rounded" style="font-size:16px; color:#9CA3AF; transition: transform 0.2s; margin-left:4px;">expand_less</span>
-            <button class="dv-filter-clear" onclick="event.stopPropagation(); clearDashboardFilters('${viewKey}')" style="margin-left:auto; background:none; border:none; color:#FF6A00; font-size:10px; font-weight:600; cursor:pointer; padding:2px 6px; border-radius:4px;">Clear all</button>
+            <button class="dv-filter-clear" onclick="event.stopPropagation(); clearDashboardFilters('${viewKey}')" style="margin-left:auto; background:none; border:none; color:#FF6A00; font-size:10px; font-weight:600; cursor:pointer; padding:2px 6px; border-radius:4px;">${t('table.clear_all', 'Clear all')}</button>
           </div>
           <div class="dv-filter-groups-container">
             ${filterSidebar}
@@ -17242,7 +17241,7 @@ function buildRequestCards(viewKey, data) {
   if (data.length === 0) {
     if (isDashboard) {
       const emptyColspan = viewKey === 'my_request' ? 8 : (showDashboardActions ? 7 : 5);
-      return `<tr><td colspan="${emptyColspan}" style="padding:40px; text-align:center; color:var(--text-muted);"><div class="empty-state"><div class="empty-icon material-symbols-rounded">inbox</div><div class="empty-title">No requests found</div></div></td></tr>`;
+      return `<tr><td colspan="${emptyColspan}" style="padding:40px; text-align:center; color:var(--text-muted);"><div class="empty-state"><div class="empty-icon material-symbols-rounded">inbox</div><div class="empty-title">${t('table.no_records', 'No records found')}</div></div></td></tr>`;
     }
     return `<div class="empty-state" style="padding:40px;"><div class="empty-icon material-symbols-rounded">inbox</div><div class="empty-title">No requests found</div></div>`;
   }
@@ -17388,7 +17387,7 @@ function applyDashboardFilters(viewKey) {
     const colspanVal = showRatingHeader ? 7 : 6;
     const ratingHeaderHTML = showRatingHeader ? `<th style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: left; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">${typeof t === 'function' ? t('col.rating', 'Rating') : 'Rating'}</th>` : '';
     const actionMenuHeaderHTML = showDashboardActions ? `<th style="width: 44px; padding: 12px 6px; text-align: center; border-bottom: 1px solid #E5E7EB;"></th>` : '';
-    const actionHeaderHTML = showDashboardActions ? `<th style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: center; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">Actions</th>` : '';
+    const actionHeaderHTML = showDashboardActions ? `<th style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: center; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">${t('col.actions', 'Actions')}</th>` : '';
     const dateHeaderLabel = ['my_task', 'my_approval'].includes(viewKey) ? (typeof t === 'function' ? t('col.submit_date', 'Submit Date') : 'Submit Date') : (typeof t === 'function' ? t('col.created_date', 'Created Date') : 'Created Date');
 
     if (paginatedData.length === 0) {
@@ -17399,11 +17398,11 @@ function applyDashboardFilters(viewKey) {
           <thead>
             <tr style="height: 48px; border-bottom: 1px solid #E5E7EB; background: #F8FAFC;">
               ${actionMenuHeaderHTML}
-              <th style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: left; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">Description</th>
-              <th style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: left; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">Type</th>
+              <th style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: left; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">${t('col.description', 'Description')}</th>
+              <th style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: left; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">${t('col.type', 'Type')}</th>
               <!-- <th style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: left; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">Requester</th> -->
-              <th style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: left; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">Process Status</th>
-              <th style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: left; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">SR Status</th>
+              <th style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: left; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">${t('col.process_status', 'Process Status')}</th>
+              <th style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: left; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">${t('col.sr_status', 'SR Status')}</th>
               ${ratingHeaderHTML}
               <th style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: left; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">${dateHeaderLabel}</th>
             </tr>
@@ -17436,7 +17435,7 @@ function applyDashboardFilters(viewKey) {
           Showing <strong style="color: #111827;">${start + 1}-${Math.min(start + DASHBOARD_PAGE_SIZE, total)}</strong> of <strong style="color: #111827;">${total}</strong> records
         </div>
         <div style="display: flex; gap: 8px; align-items: center; height: 48px;">
-          <button class="btn" onclick="changeDashboardPage('${viewKey}', ${currentDashboardPage - 1})" ${currentDashboardPage <= 1 ? 'disabled' : ''} style="height: 36px !important; padding: 6px 12px !important; font-size: 13px !important; border: 1px solid #E5E7EB !important; border-radius: 6px !important; background: #FFFFFF !important; color: #374151 !important; font-weight: 500 !important; cursor: pointer; transition: all 0.2s ease;">Prev</button>
+          <button class="btn" onclick="changeDashboardPage('${viewKey}', ${currentDashboardPage - 1})" ${currentDashboardPage <= 1 ? 'disabled' : ''} style="height: 36px !important; padding: 6px 12px !important; font-size: 13px !important; border: 1px solid #E5E7EB !important; border-radius: 6px !important; background: #FFFFFF !important; color: #374151 !important; font-weight: 500 !important; cursor: pointer; transition: all 0.2s ease;">${t('table.prev', 'Prev')}</button>
           
           ${Array.from({ length: totalPages }).map((_, i) => {
         const pageNum = i + 1;
@@ -17452,7 +17451,7 @@ function applyDashboardFilters(viewKey) {
             `;
       }).join('')}
           
-          <button class="btn" onclick="changeDashboardPage('${viewKey}', ${currentDashboardPage + 1})" ${currentDashboardPage >= totalPages ? 'disabled' : ''} style="height: 36px !important; padding: 6px 12px !important; font-size: 13px !important; border: 1px solid #E5E7EB !important; border-radius: 6px !important; background: #FFFFFF !important; color: #374151 !important; font-weight: 500 !important; cursor: pointer; transition: all 0.2s ease;">Next</button>
+          <button class="btn" onclick="changeDashboardPage('${viewKey}', ${currentDashboardPage + 1})" ${currentDashboardPage >= totalPages ? 'disabled' : ''} style="height: 36px !important; padding: 6px 12px !important; font-size: 13px !important; border: 1px solid #E5E7EB !important; border-radius: 6px !important; background: #FFFFFF !important; color: #374151 !important; font-weight: 500 !important; cursor: pointer; transition: all 0.2s ease;">${t('table.next', 'Next')}</button>
         </div>
       `;
       pagination.innerHTML = paginationHTML;
@@ -17595,7 +17594,11 @@ window.handleRowCheckboxChange = async function (moduleKey) {
         }
 
         const firstList = results[0] || [];
-        const commonActions = firstList.filter(a => commonActionIds.includes(a.action_id || a.id));
+        const commonActions = firstList.filter(a => {
+          const actionId = a.action_id || a.id;
+          if (['allocate_contract', 'allocate_invoice', 'split_payment'].includes(actionId)) return false;
+          return commonActionIds.includes(actionId);
+        });
 
         let actionsHTML = '';
         if (commonActions.length > 0) {
@@ -17619,6 +17622,24 @@ window.handleRowCheckboxChange = async function (moduleKey) {
               <button class="btn btn-sm" style="background: #2563EB; color: white; border: none; display: inline-flex; align-items: center; gap: 4px; height: 32px; padding: 0 12px; border-radius: 6px; font-size: 12px; font-weight: 500; cursor: pointer; transition: opacity 0.2s;" onmouseover="this.style.opacity='0.85'" onmouseout="this.style.opacity='1'" onclick="openBulkAllocateProgramModal('${moduleKey}', ${JSON.stringify(ids).replace(/"/g, '&quot;')})">
                 <span class="material-symbols-rounded" style="font-size:15px; color: white;">bolt</span>
                 <span>Quick Allocate (${ids.length})</span>
+              </button>
+            `;
+          }
+        }
+
+        if (window.isActionAllowed(moduleKey, 'delete')) {
+          actionsHTML += `
+            <button class="btn btn-sm" style="background: #EF4444; color: white; border: none; display: inline-flex; align-items: center; gap: 4px; height: 32px; padding: 0 12px; border-radius: 6px; font-size: 12px; font-weight: 500; cursor: pointer; transition: opacity 0.2s;" onmouseover="this.style.opacity='0.85'" onmouseout="this.style.opacity='1'" onclick="deleteSelected('${moduleKey}', ${JSON.stringify(ids).replace(/"/g, '&quot;')})">
+              <span class="material-symbols-rounded" style="font-size:15px; color: white;">delete_sweep</span>
+              <span>Delete (${ids.length})</span>
+            </button>
+          `;
+          const isSuperAdmin = authUser && authUser.role && authUser.role.toUpperCase() === 'SUPER ADMIN';
+          if (isSuperAdmin) {
+            actionsHTML += `
+              <button class="btn btn-sm" style="background: #FFF5F5; border: 1px solid #FECACA; color: #EF4444; display: inline-flex; align-items: center; gap: 4px; height: 32px; padding: 0 12px; border-radius: 6px; font-size: 12px; font-weight: 700; cursor: pointer; transition: opacity 0.2s;" onmouseover="this.style.opacity='0.85'" onmouseout="this.style.opacity='1'" onclick="deleteSelected('${moduleKey}', ${JSON.stringify(ids).replace(/"/g, '&quot;')}, true)">
+                <span class="material-symbols-rounded" style="font-size:15px; color: #EF4444;">delete_forever</span>
+                <span>Hard Delete (${ids.length})</span>
               </button>
             `;
           }
@@ -18919,8 +18940,8 @@ function setFormModalButtons(moduleKey, pkVal = null) {
   if (['request', 'my_request', 'my_approval', 'my_task', 'my_team'].includes(moduleKey)) {
     footer.innerHTML = `
       <button class="btn btn-secondary" onclick="handleFormClose('form-modal')" data-i18n="form.cancel">${t('form.cancel', 'Cancel')}</button>
-      <button class="btn btn-secondary" style="border: 1px solid #CBD5E1; background: #F8FAFC;" id="form-modal-draft" onclick="submitRequestForm('Draft', '${moduleKey}', ${pkVal ? `'${pkVal}'` : 'null'})">Save Draft</button>
-      <button class="btn btn-primary" id="form-modal-save" onclick="submitRequestForm('Submitted', '${moduleKey}', ${pkVal ? `'${pkVal}'` : 'null'})">Submit</button>
+      <button class="btn btn-secondary" style="border: 1px solid #CBD5E1; background: #F8FAFC;" id="form-modal-draft" onclick="submitRequestForm('Draft', '${moduleKey}', ${pkVal ? `'${pkVal}'` : 'null'})">${t('form.save_draft', 'Save Draft')}</button>
+      <button class="btn btn-primary" id="form-modal-save" onclick="submitRequestForm('Submitted', '${moduleKey}', ${pkVal ? `'${pkVal}'` : 'null'})">${t('form.submit', 'Submit')}</button>
     `;
   } else {
     footer.innerHTML = `
@@ -19362,16 +19383,18 @@ window.openAllocateProgramModal = function (moduleKey, pkVal) {
     let total = 0;
     let currency = 'VND';
 
+    const exchangeRate = parseFloat(record.exchange_rate || record.exchance_rate) || 1.0;
+
     if (moduleKey === 'contract' || moduleKey === 'invoice') {
-      val = parseFloat(record.value_before_vat) || 0;
-      vat = parseFloat(record.vat_value) || 0;
+      val = (parseFloat(record.value_before_vat) || 0) * exchangeRate;
+      vat = (parseFloat(record.vat_value) || 0) * exchangeRate;
       total = val + vat;
-      currency = record.currency || 'VND';
+      currency = 'VND';
     } else if (moduleKey === 'payment') {
-      val = parseFloat(record.value) || 0;
-      vat = parseFloat(record.vat) || 0;
-      total = parseFloat(record.total_value) || (val + vat);
-      currency = record.currency || 'VND';
+      val = (parseFloat(record.value) || 0) * exchangeRate;
+      vat = (parseFloat(record.vat) || 0) * exchangeRate;
+      total = (parseFloat(record.total_value) || ((parseFloat(record.value) || 0) + (parseFloat(record.vat) || 0))) * exchangeRate;
+      currency = 'VND';
     }
 
     // Create modal DOM structure
@@ -19416,8 +19439,8 @@ window.openAllocateProgramModal = function (moduleKey, pkVal) {
         </div>
 
         <div style="display:flex;justify-content:flex-end;gap:12px;border-top:1px solid #E5E7EB;padding-top:16px;flex-shrink:0;">
-          <button id="alloc-cancel-btn" style="padding:8px 18px;border:1px solid #D1D5DB;background:#fff;color:#374151;border-radius:6px;font-size:13px;font-weight:600;cursor:pointer;">Cancel</button>
-          <button id="alloc-save-btn" disabled style="padding:8px 18px;background:#9CA3AF;color:#fff;border:none;border-radius:6px;font-size:13px;font-weight:600;cursor:not-allowed;">Confirm & Accept</button>
+          <button id="alloc-cancel-btn" style="padding:8px 18px;border:1px solid #D1D5DB;background:#fff;color:#374151;border-radius:6px;font-size:13px;font-weight:600;cursor:pointer;">${t('form.cancel', 'Cancel')}</button>
+          <button id="alloc-save-btn" disabled style="padding:8px 18px;background:#9CA3AF;color:#fff;border:none;border-radius:6px;font-size:13px;font-weight:600;cursor:not-allowed;">${t('allocation.confirm_accept', 'Confirm & Accept')}</button>
         </div>
       </div>
     `;
@@ -19799,8 +19822,8 @@ window.openBulkAllocateProgramModal = function (moduleKey, ids) {
         </div>
 
         <div style="display:flex;justify-content:flex-end;gap:12px;border-top:1px solid #E5E7EB;padding-top:16px;flex-shrink:0;">
-          <button id="bulk-alloc-cancel-btn" style="padding:8px 18px;border:1px solid #D1D5DB;background:#fff;color:#374151;border-radius:6px;font-size:13px;font-weight:600;cursor:pointer;">Cancel</button>
-          <button id="bulk-alloc-save-btn" style="padding:8px 18px;background:#2563EB;color:#fff;border:none;border-radius:6px;font-size:13px;font-weight:600;cursor:pointer;">Confirm & Allocate All</button>
+          <button id="bulk-alloc-cancel-btn" style="padding:8px 18px;border:1px solid #D1D5DB;background:#fff;color:#374151;border-radius:6px;font-size:13px;font-weight:600;cursor:pointer;">${t('form.cancel', 'Cancel')}</button>
+          <button id="bulk-alloc-save-btn" style="padding:8px 18px;background:#2563EB;color:#fff;border:none;border-radius:6px;font-size:13px;font-weight:600;cursor:pointer;">${t('allocation.confirm_allocate_all', 'Confirm & Allocate All')}</button>
         </div>
       </div>
     `;
@@ -19846,14 +19869,16 @@ window.openBulkAllocateProgramModal = function (moduleKey, ids) {
           let vatAmt = 0;
           let totAmt = 0;
 
+          const exchangeRate = parseFloat(record.exchange_rate || record.exchance_rate) || 1.0;
+
           if (moduleKey === 'contract' || moduleKey === 'invoice') {
-            valAmt = parseFloat(record.value_before_vat) || 0;
-            vatAmt = parseFloat(record.vat_value) || 0;
+            valAmt = (parseFloat(record.value_before_vat) || 0) * exchangeRate;
+            vatAmt = (parseFloat(record.vat_value) || 0) * exchangeRate;
             totAmt = valAmt + vatAmt;
           } else if (moduleKey === 'payment') {
-            valAmt = parseFloat(record.value) || 0;
-            vatAmt = parseFloat(record.vat) || 0;
-            totAmt = parseFloat(record.total_value) || (valAmt + vatAmt);
+            valAmt = (parseFloat(record.value) || 0) * exchangeRate;
+            vatAmt = (parseFloat(record.vat) || 0) * exchangeRate;
+            totAmt = (parseFloat(record.total_value) || ((parseFloat(record.value) || 0) + (parseFloat(record.vat) || 0))) * exchangeRate;
           }
 
           const splits = mappings.map(m => {

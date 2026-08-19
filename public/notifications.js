@@ -13,20 +13,20 @@ document.addEventListener('DOMContentLoaded', () => {
             
             // Check HTTPS/Localhost requirement
             if (window.location.protocol !== 'https:' && window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1') {
-                showToast('Web Push yêu cầu kết nối HTTPS (ổ khóa xanh). Vui lòng dùng link Ngrok/HTTPS để nhận thông báo.', 'error');
+                showToast(t('noti.https_required', 'Web Push yêu cầu kết nối HTTPS (ổ khóa xanh). Vui lòng dùng link Ngrok/HTTPS để nhận thông báo.'), 'error');
             } else if (!("Notification" in window)) {
-                showToast('Trình duyệt của bạn không hỗ trợ chức năng Thông báo (Notification).', 'error');
+                showToast(t('noti.not_supported', 'Trình duyệt của bạn không hỗ trợ chức năng Thông báo (Notification).'), 'error');
             } else if (Notification.permission === "default") {
                 Notification.requestPermission().then(permission => {
                     if (permission === 'granted') {
                         subscribeUserToPush();
-                        showToast('Đã cấp quyền thông báo thành công!', 'success');
+                        showToast(t('noti.permission_granted', 'Đã cấp quyền thông báo thành công!'), 'success');
                     } else {
-                        showToast('Bạn đã từ chối cấp quyền thông báo.', 'error');
+                        showToast(t('noti.permission_denied', 'Bạn đã từ chối cấp quyền thông báo.'), 'error');
                     }
                 });
             } else if (Notification.permission === "denied") {
-                showToast('Quyền thông báo đang bị CHẶN. Vui lòng vào Cài đặt trình duyệt để mở khóa.', 'error');
+                showToast(t('noti.permission_blocked', 'Quyền thông báo đang bị CHẶN. Vui lòng vào Cài đặt trình duyệt để mở khóa.'), 'error');
             }
 
             toggleNotificationDropdown();
@@ -385,11 +385,11 @@ function urlBase64ToUint8Array(base64String) {
 
 async function subscribeUserToPush() {
     if (!('serviceWorker' in navigator)) {
-        showToast('Trình duyệt không hỗ trợ Service Worker.', 'error');
+        showToast(t('noti.sw_not_supported', 'Trình duyệt không hỗ trợ Service Worker.'), 'error');
         return;
     }
     if (!('PushManager' in window)) {
-        showToast('Trình duyệt không hỗ trợ Web Push (Safari cần Add to Home Screen + HTTPS).', 'error');
+        showToast(t('noti.push_not_supported', 'Trình duyệt không hỗ trợ Web Push (Safari cần Add to Home Screen + HTTPS).'), 'error');
         return;
     }
 
@@ -405,9 +405,9 @@ async function subscribeUserToPush() {
         // Send to backend
         await apiFetch('/notifications/subscribe', 'POST', { subscription });
         console.log('[Web Push] Subscribed successfully!');
-        showToast('Đăng ký nhận Thông báo ngầm thành công!', 'success');
+        showToast(t('noti.subscribe_success', 'Đăng ký nhận Thông báo ngầm thành công!'), 'success');
     } catch (error) {
         console.error('[Web Push] Failed to subscribe:', error);
-        showToast('Lỗi khi đăng ký thông báo: ' + error.message, 'error');
+        showToast(t('noti.subscribe_failed', 'Lỗi khi đăng ký thông báo: ') + error.message, 'error');
     }
 }

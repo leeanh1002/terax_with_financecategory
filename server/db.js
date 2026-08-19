@@ -891,6 +891,10 @@ pool.query(`
     ('edit_payment', 'request', NULL, 'Edit Payment', 'Edit payment records'),
     ('delete_payment', 'request', NULL, 'Delete Payment', 'Delete payment records'),
 
+    ('add_contract', 'request', '[Super Admin],[Admin],[HR],[Staff]', 'Add Contract', 'Add new contract records'),
+    ('edit_contract', 'request', '[Super Admin],[Admin],[HR],[Staff]', 'Edit Contract', 'Edit contract records'),
+    ('delete_contract', 'request', '[Super Admin],[Admin],[HR],[Staff]', 'Delete Contract', 'Delete contract records'),
+
     -- add/edit/delete for request table with correct views & roles per Excel spec
     -- Add: only my_request; Edit & Delete: view split handled by frontend canUserEditRecord
     ('add_request', 'my_request', '[sr_creater],[requester]', 'Add Request', 'Add new request records'),

@@ -3426,6 +3426,40 @@ router.post('/:tableName/bulk-delete', async (req, res) => {
     return res.status(400).json({ error: 'Expected an array of IDs' });
   }
 
+  // Support hard delete in bulk delete
+  if (req.query.hard === 'true') {
+    const userRole = req.user && req.user.role ? req.user.role : '';
+    const isSuperAdmin = userRole.toUpperCase() === 'SUPER ADMIN';
+    if (!isSuperAdmin) {
+      return res.status(403).json({ error: 'Access denied: Only Super Admin can perform permanent deletions.' });
+    }
+    const client = await getPoolForTable(tableName).connect();
+    try {
+      await client.query('BEGIN');
+      const deletedRecords = [];
+      for (const id of ids) {
+        const result = await executeCascadeHardDelete(client, tableName, id);
+        if (result.rows.length > 0) {
+          deletedRecords.push(result.rows[0]);
+        }
+      }
+      await client.query('COMMIT');
+      if (['action_rules', 'exception_rules', 'column_permissions'].includes(tableName)) {
+        clearPermissionCache();
+      }
+      for (const record of deletedRecords) {
+        broadcastSSE('db_change', { action: 'delete', table: tableName, id: record[pk] || record.id || ids[0], record });
+      }
+      return res.json({ message: `Successfully permanently deleted ${ids.length} records from ${tableName}` });
+    } catch (err) {
+      await client.query('ROLLBACK');
+      console.error('Error in bulk hard delete:', err);
+      return res.status(500).json({ error: err.message });
+    } finally {
+      client.release();
+    }
+  }
+
   try {
     if (tableName === 'request') {
       const checkRes = await pool.query('SELECT request_id, sr_status FROM "request" WHERE request_id = ANY($1) AND deleted_at IS NULL', [ids]);
