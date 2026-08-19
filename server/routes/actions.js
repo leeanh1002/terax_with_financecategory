@@ -649,7 +649,7 @@ router.get('/:tableName/:recordId', async (req, res) => {
               let valArr = [];
               if (targetField.startsWith('tier_') && targetField.endsWith('_approval')) {
                 try {
-                  const flow = typeof record.approval_flow === 'string' ? JSON.parse(record.approval_flow) : record.approval_flow;
+                  const flow = typeof record.approval_flow === 'string' ? JSON.parse(record.approval_flow) : JSON.parse(JSON.stringify(record.approval_flow || {}));
                   if (flow && Array.isArray(flow.steps)) {
                     const level = parseInt(targetField.replace('tier_', '').replace('_approval', ''));
                     const step = flow.steps.find(s => s.level === level);
@@ -680,7 +680,7 @@ router.get('/:tableName/:recordId', async (req, res) => {
 
       if (!hasAccess && actionId === 'ACT-REQUEST-016' && viewName === 'my_approval') {
         try {
-          const flow = typeof record.approval_flow === 'string' ? JSON.parse(record.approval_flow) : record.approval_flow;
+          const flow = typeof record.approval_flow === 'string' ? JSON.parse(record.approval_flow) : JSON.parse(JSON.stringify(record.approval_flow || {}));
           const userIds = [user.employee_id]
             .filter(Boolean)
             .map(v => String(v).toLowerCase());
@@ -745,7 +745,7 @@ router.get('/:tableName/:recordId', async (req, res) => {
           // Append Tier dynamically if the action is approve_request or reject_request
           if (actionId === 'approve_request' || actionId === 'reject_request') {
             try {
-              const flow = typeof record.approval_flow === 'string' ? JSON.parse(record.approval_flow) : record.approval_flow;
+              const flow = typeof record.approval_flow === 'string' ? JSON.parse(record.approval_flow) : JSON.parse(JSON.stringify(record.approval_flow || {}));
               if (flow && flow.current_level) {
                 if (actionId === 'approve_request') {
                   const level = flow.current_level;
@@ -1040,7 +1040,7 @@ router.post('/execute', async (req, res) => {
                   let valArr = [];
                   if (targetField.startsWith('tier_') && targetField.endsWith('_approval')) {
                     try {
-                      const flow = typeof record.approval_flow === 'string' ? JSON.parse(record.approval_flow) : record.approval_flow;
+                      const flow = typeof record.approval_flow === 'string' ? JSON.parse(record.approval_flow) : JSON.parse(JSON.stringify(record.approval_flow || {}));
                       if (flow && Array.isArray(flow.steps)) {
                         const level = parseInt(targetField.replace('tier_', '').replace('_approval', ''));
                         const step = flow.steps.find(s => s.level === level);
@@ -1176,7 +1176,7 @@ router.post('/execute', async (req, res) => {
       // Submit
       let flow = null;
       try {
-        flow = typeof record.approval_flow === 'string' ? JSON.parse(record.approval_flow) : record.approval_flow;
+        flow = typeof record.approval_flow === 'string' ? JSON.parse(record.approval_flow) : JSON.parse(JSON.stringify(record.approval_flow || {}));
       } catch (e) {
         console.warn('Error parsing approval_flow:', e);
       }
@@ -1208,7 +1208,7 @@ router.post('/execute', async (req, res) => {
       // Withdraw
       let flow = null;
       try {
-        flow = typeof record.approval_flow === 'string' ? JSON.parse(record.approval_flow) : record.approval_flow;
+        flow = typeof record.approval_flow === 'string' ? JSON.parse(record.approval_flow) : JSON.parse(JSON.stringify(record.approval_flow || {}));
       } catch (e) {
         console.warn('Error parsing approval_flow:', e);
       }
@@ -1285,7 +1285,7 @@ router.post('/execute', async (req, res) => {
     } else if (action_id === 'approve_request' || action_id === 'reject_request') {
       let flow = null;
       try {
-        flow = typeof record.approval_flow === 'string' ? JSON.parse(record.approval_flow) : record.approval_flow;
+        flow = typeof record.approval_flow === 'string' ? JSON.parse(record.approval_flow) : JSON.parse(JSON.stringify(record.approval_flow || {}));
       } catch (e) {
         throw new Error("Approval Flow data is missing or invalid");
       }
@@ -1531,10 +1531,10 @@ router.post('/execute', async (req, res) => {
           tasksList = tasks;
         } else {
           if (!assign_to) {
-            throw new Error("Vui lòng chọn nhân viên thực hiện (Assign to)");
+            throw new Error("task.err.select_assignee");
           }
           if (!description) {
-            throw new Error("Vui lòng điền mô tả công việc (Description)");
+            throw new Error("task.err.enter_description");
           }
           let assignToArr = [];
           if (Array.isArray(assign_to)) {
@@ -1543,7 +1543,7 @@ router.post('/execute', async (req, res) => {
             assignToArr = assign_to.split(',').map(s => String(s).trim().replace(/^\[|\]$/g, '')).filter(Boolean);
           }
           if (assignToArr.length === 0) {
-            throw new Error("Vui lòng chọn ít nhất một nhân viên");
+            throw new Error("task.err.require_at_least_one");
           }
           tasksList = assignToArr.map(empId => ({
             employee_id: empId,
@@ -1565,7 +1565,7 @@ router.post('/execute', async (req, res) => {
 
           if (!employeeId) continue;
           if (!taskDesc) {
-            throw new Error("Vui lòng điền mô tả công việc cho mỗi nhân viên");
+            throw new Error("task.err.enter_description");
           }
 
           // Process guide file upload if it is a base64 string
@@ -1588,8 +1588,8 @@ router.post('/execute', async (req, res) => {
           );
 
           // Trigger notification to this employee
-          const title = `Bạn được giao công việc mới: ${taskId}`;
-          const body = `Yêu cầu: ${record.description || record_id}. Hạn hoàn thành: ${taskDeadline || 'Không có'}.`;
+          const title = '[New Task / Công việc mới]';
+          const body = 'Request/Yêu cầu: ' + (record_id || '') + '. Deadline/Hạn hoàn thành: ' + (taskDeadline || 'N/A') + '.';
           const link = `#assigned_task/${taskId}`;
           await createNotification([employeeId], title, body, link);
         }
@@ -1916,7 +1916,7 @@ router.post('/execute', async (req, res) => {
     } else if (action_id === 'withdraw_ticket') {
       let flow = null;
       try {
-        flow = typeof record.processing_flow === 'string' ? JSON.parse(record.processing_flow) : record.processing_flow;
+        flow = typeof record.processing_flow === 'string' ? JSON.parse(record.processing_flow) : JSON.parse(JSON.stringify(record.processing_flow || {}));
       } catch (e) {
         console.warn('Error parsing processing_flow:', e);
       }

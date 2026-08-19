@@ -692,5 +692,13 @@
   "rating.err.select_at_least": "Vui lòng chọn ít nhất một người để đánh giá",
   "rating.err.choose_stars": "Vui lòng chọn số sao đánh giá cho nhân viên {0}",
   "rating.err.comment_required": "Nhận xét là bắt buộc khi đánh giá dưới 3 sao cho nhân viên {0}",
-  "nav.request_rating": "Đánh giá"
+  "nav.request_rating": "Đánh giá",
+  "access_denied.title": "Từ chối truy cập",
+  "access_denied.message": "Bạn không có quyền xem mục này.",
+  "common.close": "Đóng",
+  "loading.provinces": "Đang tải tỉnh thành...",
+  "loading.cities": "Đang tải thành phố...",
+  "task.err.select_assignee": "Vui l�ng ch?n nh�n vi�n th?c hi?n",
+  "task.err.enter_description": "Vui l�ng di?n m� t? c�ng vi?c",
+  "task.err.require_at_least_one": "Vui l�ng ch?n �t nh?t m?t nh�n vi�n"
 }

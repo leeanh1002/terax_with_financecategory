@@ -35,6 +35,7 @@ async function loadLocale(lang) {
  *        t('field.full_name', 'Full Name')  →  uses 'Full Name' if key not found
  */
 function t(key, fallback) {
+  if (!key || key === 'col.undefined' || key === 'col.null' || key === 'col.') return fallback || '';
   let result = key;
   if (key in _translations) {
     result = _translations[key];

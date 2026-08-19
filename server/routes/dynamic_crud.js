@@ -1055,7 +1055,8 @@ router.get('/:tableName', async (req, res) => {
                     LOWER(requester) = $${valIdx} OR
                     LOWER(sr_creater) = $${valIdx} OR
                     $${valIdx} = ANY(SELECT LOWER(x) FROM UNNEST(sr_owner) x) OR
-                    LOWER(policy_lead) = $${valIdx}
+                    LOWER(policy_lead) = $${valIdx} OR
+                    EXISTS (SELECT 1 FROM jsonb_array_elements(approval_flow->'steps') AS step WHERE LOWER(step->>'approver') = $${valIdx})
                 )
               )`);
               values.push(userEmpId);
@@ -1066,6 +1067,7 @@ router.get('/:tableName', async (req, res) => {
             whereClauses.push(`LOWER("assigned_task"."employee_id") = $${valIdx}`);
             values.push(userEmpId);
             valIdx++;
+            whereClauses.push(`LOWER("assigned_task"."request_status") IN ('processing', 'completed')`);
           }
         } else if (tableName === 'task_subtask') {
           const hasTaskFilter = req.query.task_id || req.query.task;
@@ -1084,7 +1086,8 @@ router.get('/:tableName', async (req, res) => {
                         LOWER(requester) = $${valIdx} OR
                         LOWER(sr_creater) = $${valIdx} OR
                         $${valIdx} = ANY(SELECT LOWER(x) FROM UNNEST(sr_owner) x) OR
-                        LOWER(policy_lead) = $${valIdx}
+                        LOWER(policy_lead) = $${valIdx} OR
+                        EXISTS (SELECT 1 FROM jsonb_array_elements(approval_flow->'steps') AS step WHERE LOWER(step->>'approver') = $${valIdx})
                     )
                 )
               )`);
@@ -1170,6 +1173,12 @@ router.get('/:tableName', async (req, res) => {
         LEFT JOIN "my_company" mc ON e.company_id = mc.my_company_id
       ) as "${tableName}"`;
 
+    } else if (tableName === 'assigned_task') {
+      baseTableOrCTE = `(
+        SELECT t.*, r.process_status AS request_status
+        FROM "assigned_task" t
+        LEFT JOIN "request" r ON t.request_id = r.request_id
+      ) AS "${tableName}"`;
     } else if (tableName === 'request') {
       baseTableOrCTE = `(
         SELECT r.*, mc.company_shortname as company_id, p.policy_name, p.approval_level as policy_approval_level, p.elements as policy_elements,
@@ -1563,13 +1572,25 @@ router.get('/:tableName/:id', async (req, res) => {
   try {
     const user = getUserFromReq(req);
     const isSuperAdmin = user && user.role && user.role.toUpperCase() === 'SUPER ADMIN';
-    let query = `SELECT * FROM "${tableName}" WHERE (${pk} = $1`;
-    if (hasIdCol && pk !== 'id') {
-      query += ` OR id = $1`;
-    }
-    query += `)`;
-    if (dbCols.includes('deleted_at') && !isSuperAdmin) {
-      query += ` AND deleted_at IS NULL`;
+    let query;
+    if (tableName === 'assigned_task') {
+      query = `SELECT t.*, r.process_status AS request_status FROM "${tableName}" t LEFT JOIN "request" r ON t.request_id = r.request_id WHERE (t.${pk} = $1`;
+      if (hasIdCol && pk !== 'id') {
+        query += ` OR t.id = $1`;
+      }
+      query += `)`;
+      if (dbCols.includes('deleted_at') && !isSuperAdmin) {
+        query += ` AND t.deleted_at IS NULL`;
+      }
+    } else {
+      query = `SELECT * FROM "${tableName}" WHERE (${pk} = $1`;
+      if (hasIdCol && pk !== 'id') {
+        query += ` OR id = $1`;
+      }
+      query += `)`;
+      if (dbCols.includes('deleted_at') && !isSuperAdmin) {
+        query += ` AND deleted_at IS NULL`;
+      }
     }
     const result = await getPoolForTable(tableName).query(query, [id]);
     if (result.rows.length === 0) return res.status(404).json({ error: 'Record not found' });

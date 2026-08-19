@@ -668,5 +668,13 @@
   "rating.err.select_at_least": "Please select at least one person to rate",
   "rating.err.choose_stars": "Please select a star rating for employee {0}",
   "rating.err.comment_required": "Comment is required for rating below 3 stars for employee {0}",
-  "nav.request_rating": "Ratings"
+  "nav.request_rating": "Ratings",
+  "access_denied.title": "Access Denied",
+  "access_denied.message": "You do not have permission to view this section.",
+  "common.close": "Close",
+  "loading.provinces": "Loading provinces...",
+  "loading.cities": "Loading cities...",
+  "task.err.select_assignee": "Please select an assignee",
+  "task.err.enter_description": "Please enter a task description",
+  "task.err.require_at_least_one": "Please select at least one employee"
 }

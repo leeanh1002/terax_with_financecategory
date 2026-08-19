@@ -2279,6 +2279,13 @@ function getModuleMeta(moduleKey) {
 // ============================================================
 window.appNavHistory = window.appNavHistory || [];
 
+function isRootPath(pathStr) {
+  if (!pathStr) return true;
+  const cleanPath = pathStr.split('&')[0];
+  const parts = cleanPath.split('/');
+  return parts.length <= 1 || !parts[1];
+}
+
 window.goBack = function (fallbackModule) {
   if (window.appNavHistory && window.appNavHistory.length > 1) {
     window.location.hash = window.appNavHistory[window.appNavHistory.length - 2];
@@ -2286,6 +2293,7 @@ window.goBack = function (fallbackModule) {
     window.location.hash = fallbackModule;
   }
 };
+
 window.closeTabPane = function (paneId, event) {
   if (event) event.stopPropagation();
   const pane = document.getElementById(paneId);
@@ -2306,42 +2314,236 @@ window.closeTabPane = function (paneId, event) {
   }
 };
 
+window.closeOtherTabs = function (keepPaneId) {
+  const panes = Array.from(document.querySelectorAll('.main > .content, .main > [id^="pane-"]'));
+  panes.forEach(p => {
+    if (p.id !== keepPaneId) {
+      p.remove();
+    }
+  });
+  const remaining = document.getElementById(keepPaneId) || document.getElementById('content');
+  if (remaining && remaining.id !== 'content') {
+    remaining.id = 'content';
+    remaining.style.display = '';
+    window.location.hash = remaining.dataset.hash || 'my_request';
+  }
+  renderTabsBar();
+  hideTabContextMenu();
+};
+
+window.closeTabsToRight = function (currentPaneId) {
+  const panes = Array.from(document.querySelectorAll('.main > .content, .main > [id^="pane-"]'));
+  const currentIndex = panes.findIndex(p => p.id === currentPaneId);
+  if (currentIndex !== -1) {
+    for (let i = currentIndex + 1; i < panes.length; i++) {
+      panes[i].remove();
+    }
+  }
+  if (!document.getElementById('content')) {
+    const pane = document.getElementById(currentPaneId);
+    if (pane) {
+      pane.id = 'content';
+      pane.style.display = '';
+      window.location.hash = pane.dataset.hash || 'my_request';
+    }
+  }
+  renderTabsBar();
+  hideTabContextMenu();
+};
+
+window.closeAllDetailTabs = function () {
+  const panes = Array.from(document.querySelectorAll('.main > .content, .main > [id^="pane-"]'));
+  let rootPane = null;
+  panes.forEach(p => {
+    const hash = p.dataset.hash || p.id.replace('pane-', '').replace(/-/, '/');
+    if (!isRootPath(hash)) {
+      p.remove();
+    } else if (!rootPane) {
+      rootPane = p;
+    }
+  });
+  if (!document.getElementById('content') && rootPane) {
+    rootPane.id = 'content';
+    rootPane.style.display = '';
+    window.location.hash = rootPane.dataset.hash || 'my_request';
+  } else if (!document.getElementById('content')) {
+    window.location.hash = 'my_request';
+  }
+  renderTabsBar();
+  hideTabContextMenu();
+};
+
+window.closeAllTabs = function () {
+  const panes = Array.from(document.querySelectorAll('.main > [id^="pane-"]'));
+  panes.forEach(p => p.remove());
+  const content = document.getElementById('content');
+  if (content) content.remove();
+  window.location.hash = 'my_request';
+  hideTabContextMenu();
+};
+
+window.reloadCurrentTabPane = function (paneId) {
+  const pane = document.getElementById(paneId);
+  if (pane) {
+    const hash = pane.dataset.hash || '';
+    pane.remove();
+    const content = document.getElementById('content');
+    if (content && content.id === paneId) content.remove();
+    window.location.hash = '';
+    setTimeout(() => {
+      window.location.hash = hash || 'my_request';
+    }, 10);
+  }
+  hideTabContextMenu();
+};
+
+window.hideTabContextMenu = function () {
+  const menu = document.getElementById('tab-context-menu-dropdown');
+  if (menu) menu.remove();
+};
+
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('#tab-context-menu-dropdown')) {
+    hideTabContextMenu();
+  }
+});
+document.addEventListener('contextmenu', (e) => {
+  if (!e.target.closest('.topbar-tab-item')) {
+    hideTabContextMenu();
+  }
+});
+
+window.showTabContextMenu = function (event, paneId) {
+  if (event) {
+    event.preventDefault();
+    event.stopPropagation();
+  }
+  hideTabContextMenu();
+
+  const pane = document.getElementById(paneId);
+  if (!pane) return;
+
+  const hash = pane.dataset.hash || '';
+  const isRoot = isRootPath(hash);
+  const panes = Array.from(document.querySelectorAll('.main > .content, .main > [id^="pane-"]'));
+  const currentIndex = panes.findIndex(p => p.id === paneId);
+  const hasRightTabs = currentIndex !== -1 && currentIndex < panes.length - 1;
+  const hasOtherTabs = panes.length > 1;
+  const hasDetailTabs = panes.some(p => !isRootPath(p.dataset.hash || ''));
+
+  const menu = document.createElement('div');
+  menu.id = 'tab-context-menu-dropdown';
+  menu.className = 'tab-context-menu';
+
+  let menuHtml = `
+    <div class="tab-context-menu-item" onclick="closeTabPane('${paneId}', event); hideTabContextMenu();">
+      <span class="material-symbols-rounded" style="font-size:16px; opacity:0.7;">close</span>
+      <span>Đóng tab này</span>
+    </div>
+  `;
+
+  if (hasOtherTabs) {
+    menuHtml += `
+      <div class="tab-context-menu-item" onclick="closeOtherTabs('${paneId}')">
+        <span class="material-symbols-rounded" style="font-size:16px; opacity:0.7;">tab_close</span>
+        <span>Đóng các tab khác</span>
+      </div>
+    `;
+  }
+
+  if (hasRightTabs) {
+    menuHtml += `
+      <div class="tab-context-menu-item" onclick="closeTabsToRight('${paneId}')">
+        <span class="material-symbols-rounded" style="font-size:16px; opacity:0.7;">tab_close_right</span>
+        <span>Đóng các tab bên phải</span>
+      </div>
+    `;
+  }
+
+  if (hasDetailTabs) {
+    menuHtml += `
+      <div class="tab-context-menu-item" onclick="closeAllDetailTabs()">
+        <span class="material-symbols-rounded" style="font-size:16px; opacity:0.7;">clear_all</span>
+        <span>Đóng tất cả tab chi tiết</span>
+      </div>
+    `;
+  }
+
+  menuHtml += `
+    <div class="tab-context-menu-divider"></div>
+    <div class="tab-context-menu-item" onclick="reloadCurrentTabPane('${paneId}')">
+      <span class="material-symbols-rounded" style="font-size:16px; opacity:0.7;">refresh</span>
+      <span>Tải lại tab</span>
+    </div>
+  `;
+
+  if (hasOtherTabs) {
+    menuHtml += `
+      <div class="tab-context-menu-item danger" onclick="closeAllTabs()">
+        <span class="material-symbols-rounded" style="font-size:16px;">delete_sweep</span>
+        <span>Đóng tất cả tab</span>
+      </div>
+    `;
+  }
+
+  menu.innerHTML = menuHtml;
+  document.body.appendChild(menu);
+
+  // Position calculation
+  const clickX = event.clientX || 100;
+  const clickY = event.clientY || 100;
+  const x = Math.min(clickX, window.innerWidth - 210);
+  const y = Math.min(clickY, window.innerHeight - 260);
+  menu.style.left = `${Math.max(10, x)}px`;
+  menu.style.top = `${Math.max(10, y)}px`;
+};
+
+window.showTabQuickMenu = function (event) {
+  const activePane = document.getElementById('content') || document.querySelector('.main > [id^="pane-"]');
+  if (activePane) {
+    showTabContextMenu(event, activePane.id);
+  }
+};
+
 function renderTabsBar() {
-  const tabsBar = document.getElementById('tabs-bar');
+  const tabsBar = document.getElementById('topbar-tabs-container') || document.getElementById('tabs-bar');
   if (!tabsBar) return;
   const panes = Array.from(document.querySelectorAll('.main > .content, .main > [id^="pane-"]'));
 
-  if (panes.length <= 1) {
-    tabsBar.style.display = 'none';
+  if (panes.length === 0) {
+    tabsBar.innerHTML = '';
     return;
   }
-  tabsBar.style.display = 'flex';
 
   let html = '';
   panes.forEach(p => {
     const isActive = p.id === 'content';
-    const hash = p.dataset.hash || '';
+    const hash = p.dataset.hash || p.id.replace('pane-', '').replace(/-/, '/');
     let title = p.dataset.title || 'Tab';
-    if (title.length > 25) title = title.substring(0, 25) + '...';
+    if (title.length > 20) title = title.substring(0, 20) + '...';
 
-    const bg = isActive ? 'var(--bg-card)' : 'rgba(255,255,255,0.06)';
-    const color = isActive ? 'var(--accent)' : 'var(--text-secondary)';
-    const border = isActive ? '1px solid var(--border)' : '1px solid var(--border-light)';
-    const borderBottom = isActive ? '1px solid var(--bg-card)' : '1px solid transparent';
-    const fontWeight = isActive ? '600' : '500';
-    const boxShadow = isActive ? '0 -2px 5px rgba(0,0,0,0.02)' : 'inset 0 -2px 5px rgba(0,0,0,0.02)';
-    const marginBottom = isActive ? '-1px' : '0';
-    const padding = isActive ? '8px 14px 7px 14px' : '6px 14px';
-    const opacity = isActive ? '1' : '0.85';
+    const isRoot = isRootPath(hash);
+    const icon = isRoot ? 'grid_view' : 'description';
 
     html += `
-      <div onclick="window.location.hash = '${hash}'" title="${escapeHTML(p.dataset.title || '')}" style="display:flex; align-items:center; gap:8px; padding:${padding}; background:${bg}; border:${border}; border-bottom:${borderBottom}; border-radius:8px 8px 0 0; margin-bottom:${marginBottom}; cursor:pointer; color:${color}; font-size:11px; font-weight:${fontWeight}; max-width:200px; box-shadow:${boxShadow}; opacity:${opacity}; transition:all 0.2s;">
-        <span style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHTML(title)}</span>
-        <span class="material-symbols-rounded" style="font-size:13px; opacity:0.6; cursor:pointer;" onclick="closeTabPane('${p.id}', event)" onmouseover="this.style.opacity=1" onmouseout="this.style.opacity=0.6">close</span>
+      <div class="topbar-tab-item ${isActive ? 'active' : ''}" onclick="window.location.hash = '${hash}'" oncontextmenu="showTabContextMenu(event, '${p.id}')" title="${escapeHTML(p.dataset.title || '')} (Chuột phải để mở menu thao tác)">
+        <span class="material-symbols-rounded" style="font-size:13px; opacity:${isActive ? '0.8' : '0.6'}; flex-shrink:0;">${icon}</span>
+        <span style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:130px;">${escapeHTML(title)}</span>
+        ${panes.length > 1 ? `<span class="material-symbols-rounded topbar-tab-close-btn" style="font-size:13px;" onclick="closeTabPane('${p.id}', event)" title="Đóng tab">close</span>` : ''}
       </div>
     `;
   });
+
+  if (panes.length > 1) {
+    html += `
+      <div class="topbar-tab-item" style="padding:0 6px; height:26px; border-radius:5px; opacity:0.75;" onclick="showTabQuickMenu(event)" title="Tùy chọn quản lý tab">
+        <span class="material-symbols-rounded" style="font-size:16px;">more_horiz</span>
+      </div>
+    `;
+  }
+
   tabsBar.innerHTML = html;
+  tabsBar.style.display = 'flex';
 }
 
 function updatePaneMeta(title, hashOverride) {
@@ -2349,6 +2551,7 @@ function updatePaneMeta(title, hashOverride) {
   if (content) {
     if (title) content.dataset.title = title.replace(/<[^>]*>?/gm, ''); // Strip HTML if any
     content.dataset.hash = hashOverride || window.location.hash.substring(1);
+    content.dataset.isRoot = isRootPath(content.dataset.hash) ? 'true' : 'false';
     if (content.dataset.statusCardsHTML !== undefined) {
       updateGlobalStatusCards(content.dataset.statusCardsHTML);
     }
@@ -2411,26 +2614,36 @@ async function handleHashChange() {
   const [pathForCheck] = hash.split('&');
   const pkValCheck = pathForCheck.split('/')[1];
 
-  // If navigating to a List View (no ID) and NOT going back, CLEAR the tab stack
-  if ((!pkValCheck || moduleKey === 'cms_tenant_info') && !isBackNavigation) {
-    window.appNavHistory = [hash];
-    document.querySelectorAll('.main > .content, .main > [id^="pane-"]').forEach(p => {
-      const pHash = p.dataset.hash || p.id.replace('pane-', '').replace(/-/, '/');
-      const isDetailPane = pHash.split('/')[1] !== undefined;
-      if (pHash.split('&')[0] !== pathForCheck && !isDetailPane) p.remove();
-    });
-  }
-
   let oldPathForCheck = oldHash ? oldHash.split('&')[0] : null;
 
-  // TAB / PANE MANAGEMENT FOR INSTANT BACK NAVIGATION
+  const isCurrentTargetRoot = isRootPath(pathForCheck);
+
+  // TAB / PANE MANAGEMENT FOR INSTANT NAVIGATION & ROOT VS DETAIL RULES
   if (oldHash && oldHash !== hash && oldPathForCheck !== pathForCheck) {
     const oldPane = document.getElementById('content');
     if (oldPane) {
-      const scrollEl = oldPane.querySelector('.table-container') || oldPane.querySelector('.detail-scroll') || oldPane;
-      oldPane.dataset.scrollTop = scrollEl ? scrollEl.scrollTop : 0;
-      oldPane.id = 'pane-' + oldPathForCheck.replace(/[^a-zA-Z0-9_-]/g, '-');
-      oldPane.style.display = 'none';
+      const isOldRoot = isRootPath(oldPathForCheck);
+
+      // If opening a new Root view, remove any previous root panes to keep only 1 list tab
+      if (isCurrentTargetRoot && isOldRoot) {
+        oldPane.remove();
+      } else {
+        const scrollEl = oldPane.querySelector('.table-container') || oldPane.querySelector('.detail-scroll') || oldPane;
+        oldPane.dataset.scrollTop = scrollEl ? scrollEl.scrollTop : 0;
+        oldPane.id = 'pane-' + oldPathForCheck.replace(/[^a-zA-Z0-9_-]/g, '-');
+        oldPane.style.display = 'none';
+      }
+    }
+
+    // Clean up any other old root panes when navigating to a new root view
+    if (isCurrentTargetRoot) {
+      const allPanes = Array.from(document.querySelectorAll('.main > [id^="pane-"]'));
+      allPanes.forEach(p => {
+        const pHash = p.dataset.hash || p.id.replace('pane-', '').replace(/-/, '/');
+        if (isRootPath(pHash)) {
+          p.remove();
+        }
+      });
     }
   }
 
@@ -2553,7 +2766,7 @@ async function handleHashChange() {
       openDetailInternal(moduleKey, pkVal);
     } else if (moduleKey === 'cms_tenant_info') {
       // Fetch the single record from the backend, then navigate to detail
-      apiGet(MODULES.cms_tenant_info.endpoint)
+      apiGet(MODULES.cms_tenant_info?.endpoint || '/table/cms_tenant_info')
         .then(res => {
           const data = res.data && Array.isArray(res.data) ? res.data : (Array.isArray(res) ? res : []);
           if (data.length > 0) {
@@ -2866,9 +3079,9 @@ async function loadModule(moduleKey, skipFetch = false) {
   const mod = MODULES[moduleKey];
   const meta = getModuleMeta(moduleKey);
   const titleText = meta.title || (mod ? mod.label : '') || moduleKey;
-  document.getElementById('topbar-title').innerHTML = titleText;
-  document.getElementById('topbar-subtitle').textContent = meta.subtitle || '';
-  document.getElementById('topbar-actions-custom').innerHTML = ''; // Clear old actions
+  const topbarTitle = document.getElementById('topbar-title'); if (topbarTitle) topbarTitle.innerHTML = titleText;
+  const _tbSub = document.getElementById('topbar-subtitle'); if (_tbSub) _tbSub.textContent = meta.subtitle || '';
+  const _tbAct = document.getElementById('topbar-actions-custom'); if (_tbAct) _tbAct.innerHTML = ''; // Clear old actions
   updatePaneMeta(titleText);
 
   if (moduleKey === 'home') {
@@ -3334,7 +3547,7 @@ window.updateGlobalStatusCards = function (html) {
     content.dataset.statusCardsHTML = html;
   }
   if (html && html.trim()) {
-    globalContainer.innerHTML = `<div class="dv-status-cards-outer" style="flex-shrink:0; padding:12px 24px 8px 24px;">${html}</div>`;
+    globalContainer.innerHTML = `<div class="dv-status-cards-outer" style="flex-shrink:0; padding:10px 16px; width:100%; box-sizing:border-box;">${html}</div>`;
     globalContainer.style.display = 'block';
   } else {
     globalContainer.innerHTML = '';
@@ -4936,7 +5149,7 @@ window.drawFilterSidebar = function (moduleKey) {
   const dropdownFiltersHTML = buildDropdownFiltersHTML(moduleKey);
 
   sidebar.innerHTML = `
-    <div class="dv-filter-header" onclick="toggleMobileFilterSidebarCollapse('${moduleKey}', this)" style="display:flex; align-items:center; gap:6px; padding:2px 2px; font-size:12px; font-weight:700; color:var(--text-primary); border-bottom:1px solid var(--border-light); flex-shrink:0; cursor:pointer; user-select:none;">
+    <div class="dv-filter-header" onclick="toggleMobileFilterSidebarCollapse('${moduleKey}', this)">
       <span class="material-symbols-rounded" style="font-size:14px; color:var(--accent);">filter_list</span>
       <span>Filters</span>
       <span id="dv-filter-collapse-btn" class="material-symbols-rounded" style="font-size:16px; color:var(--text-muted); transition: transform 0.2s; margin-left:4px;">${isCollapsed ? 'expand_more' : 'expand_less'}</span>
@@ -5111,46 +5324,6 @@ async function renderTableView(moduleKey, page = 1, skipFetch = false) {
   const content = document.getElementById('content');
 
   let seatWidgetHTML = '';
-  if (moduleKey === 'employee') {
-    try {
-      const summary = await apiGet('/employees/seat-summary');
-      if (summary) {
-        const limitStr = summary.seat_limit === -1 ? (typeof t === 'function' ? t('seat.unlimited', 'Unlimited') : 'Unlimited') : summary.seat_limit;
-        const isOver = summary.seat_limit !== -1 && summary.seat_count >= summary.seat_limit;
-        const statusColor = isOver ? '#EF4444' : '#10B981';
-        const bgColor = isOver ? '#FEF2F2' : '#ECFDF5';
-        const borderColor = isOver ? '#FCA5A5' : '#A7F3D0';
-        const progressPercent = summary.seat_limit > 0 ? Math.min(100, Math.round((summary.seat_count / summary.seat_limit) * 100)) : 0;
-
-        seatWidgetHTML = `
-          <div class="seat-summary-banner" style="margin: 16px 24px 0 24px; padding: 16px; background: ${bgColor}; border: 1px solid ${borderColor}; border-radius: 12px; display: flex; align-items: center; justify-content: space-between; font-family: 'Inter', sans-serif; flex-shrink: 0;">
-            <div style="display: flex; align-items: center; gap: 12px;">
-              <div style="width: 48px; height: 48px; border-radius: 10px; background: ${isOver ? '#FEE2E2' : '#D1FAE5'}; display: flex; align-items: center; justify-content: center;">
-                <span class="material-symbols-rounded" style="color: ${statusColor}; font-size: 24px;">group</span>
-              </div>
-              <div>
-                <h4 style="margin: 0 0 4px 0; font-size: 14px; font-weight: 600; color: #1F2937;">${t('seat.banner_title', 'App Access Seat Status')}</h4>
-                <p style="margin: 0; font-size: 12px; color: #4B5563;">
-                  ${t('seat.current_plan', 'Plan')}: <strong>${summary.plan_name || 'Starter'}</strong> | 
-                  ${t('seat.usage', 'Usage')}: <strong style="color: ${statusColor};">${summary.seat_count}</strong> / <strong>${limitStr}</strong>
-                </p>
-              </div>
-            </div>
-            ${summary.seat_limit > 0 ? `
-            <div style="display: flex; flex-direction: column; align-items: flex-end; gap: 6px; width: 180px;">
-              <div style="width: 100%; background: #E5E7EB; height: 8px; border-radius: 4px; overflow: hidden;">
-                <div style="width: ${progressPercent}%; background: ${statusColor}; height: 100%; border-radius: 4px; transition: width 0.3s ease;"></div>
-              </div>
-              <span style="font-size: 11px; color: #6B7280; font-weight: 500;">${progressPercent}% ${t('seat.used_label', 'Used')}</span>
-            </div>
-            ` : ''}
-          </div>
-        `;
-      }
-    } catch (err) {
-      console.warn('Failed to load seat summary widget:', err);
-    }
-  }
 
   if (moduleKey === 'finance_logs') {
     getSelectOptions('contract').catch(() => { });
@@ -5303,7 +5476,7 @@ async function renderTableView(moduleKey, page = 1, skipFetch = false) {
     ` : '';
 
     // Keep topbar clean
-    document.getElementById('topbar-actions-custom').innerHTML = '';
+    const _tbAct = document.getElementById('topbar-actions-custom'); if (_tbAct) _tbAct.innerHTML = '';
 
     const dropdownFiltersHTML = buildDropdownFiltersHTML(moduleKey);
     const isSidebarModule = (moduleKey === 'employee' || moduleKey === 'employee_active' || moduleKey === 'payment' || moduleKey === 'invoice' || moduleKey === 'request' || moduleKey === 'service' || moduleKey === 'asset' || moduleKey === 'mtr' || moduleKey === 'account' || moduleKey === 'my_company' || moduleKey === 'request_activity_log' || moduleKey === 'finance' || moduleKey === 'operation_program' || moduleKey === 'contract' || !!(mod && mod.groupBy));
@@ -5359,9 +5532,7 @@ async function renderTableView(moduleKey, page = 1, skipFetch = false) {
       content.innerHTML = `
   <div class="view active" id="view-${moduleKey}" style="display:flex; flex-direction:column; height:100%; overflow:hidden; background:#FFFFFF; font-family:'Inter',sans-serif;">
 
-    <!-- User Seat Banner (if employee module) -->
-    ${seatWidgetHTML}
-
+    
     <!-- Search Header (full width, below KPI cards) -->
     <div class="dv-search-header" style="padding:12px 24px; display:flex; gap:12px; align-items:center; border-bottom:1px solid #E5E7EB; background:#ffffff; flex-shrink:0; height:72px;">
       <div style="position:relative; flex:1; min-width:200px; height:48px;">
@@ -5374,7 +5545,7 @@ async function renderTableView(moduleKey, page = 1, skipFetch = false) {
     <!-- Split Layout: Filter Sidebar (left 260px) + Table Area (right) -->
     <div class="dv-main-layout" style="flex:1; display:flex; min-height:0; overflow:hidden; background:#ffffff; gap:0;">
       <!-- Left Filter Sidebar -->
-      <div class="dv-filter-sidebar ${window.tableFilterSidebarHidden[moduleKey] ? 'is-hidden' : ''}" id="table-filter-sidebar-${moduleKey}" style="width:260px; flex-shrink:0; background:#ffffff; border-right:1px solid #E5E7EB; overflow-y:auto; display:flex; flex-direction:column; padding:16px;">
+      <div class="dv-filter-sidebar ${window.tableFilterSidebarHidden[moduleKey] ? 'is-hidden' : ''}" id="table-filter-sidebar-${moduleKey}">
       </div>
 
       <!-- Right: Table Area -->
@@ -5727,6 +5898,18 @@ function buildSingleRowHTML(moduleKey, row, parentGroupId = '', visibleCols = nu
     // Formatting for specific columns
     const k = String(col.key).toLowerCase();
     const l = String(col.label).toLowerCase();
+
+    if ((col.key === 'point' || col.key === 'rating_point') && (moduleKey === 'request_rating' || moduleKey === 'rating')) {
+      const pointVal = parseInt(val) || 0;
+      let starsHTML = '';
+      for (let i = 1; i <= 5; i++) {
+        const starColor = i <= pointVal ? '#EAB308' : '#D1D5DB';
+        starsHTML += `<span class="material-symbols-rounded" style="font-size:16px; color:${starColor}; vertical-align:middle; line-height:1;">star</span>`;
+      }
+      const displayStars = `${starsHTML} <span style="font-size:11px; color:var(--text-muted); font-weight:600; margin-left:4px; vertical-align:middle;">(${pointVal})</span>`;
+      let tdStyle = getStickyTableColumnStyle(moduleKey, col.key, false, mod);
+      return `<td class="col-${col.key}" data-label="${escapeHTML(col.label)}" style="${tdStyle}">${displayStars}</td>`;
+    }
 
     if (col.key === 'log_time') {
       val = formatDateTime(val);
@@ -10306,6 +10489,15 @@ function renderChildCardHTML(childKey, row, displayName, pkVal, visibleCols, mod
     if (val === null || val === undefined) return '';
     const l = String(col.label).toLowerCase();
     const k = String(col.key).toLowerCase();
+    if ((col.key === 'point' || col.key === 'rating_point') && (childKey === 'request_rating' || childKey === 'rating')) {
+      const pointVal = parseInt(val) || 0;
+      let starsHTML = '';
+      for (let i = 1; i <= 5; i++) {
+        const starColor = i <= pointVal ? '#EAB308' : '#D1D5DB';
+        starsHTML += `<span class="material-symbols-rounded" style="font-size:16px; color:${starColor}; vertical-align:middle; line-height:1;">star</span>`;
+      }
+      return `${starsHTML} <span style="font-size:11px; color:var(--text-muted); font-weight:600; margin-left:4px; vertical-align:middle;">(${pointVal})</span>`;
+    }
     if (['due_date', 'payment_date', 'start_date', 'end_date', 'purchase_date', 'contract_signed_date', 'transaction_date', 'invoice_date'].includes(col.key)) {
       return formatDateMON(val);
     } else if (l.includes('date') || k.endsWith('_date')) {
@@ -11637,6 +11829,17 @@ async function loadChildTable(childKey, parentKey, parentPkVal, customData) {
                   displayVal = formatNumber(val);
                 }
 
+                if ((c.key === 'point' || c.key === 'rating_point') && (childKey === 'request_rating' || childKey === 'rating')) {
+                  const pointVal = parseInt(val) || 0;
+                  let starsHTML = '';
+                  for (let i = 1; i <= 5; i++) {
+                    const starColor = i <= pointVal ? '#EAB308' : '#D1D5DB';
+                    starsHTML += `<span class="material-symbols-rounded" style="font-size:16px; color:${starColor}; vertical-align:middle; line-height:1;">star</span>`;
+                  }
+                  const cellContent = `${starsHTML} <span style="font-size:11px; color:#64748B; font-weight:600; margin-left:4px; vertical-align:middle;">(${pointVal})</span>`;
+                  return `<td style="padding: 12px 14px; font-size: 13px; color: #334155; white-space: nowrap;">${cellContent}</td>`;
+                }
+
                 let cellContentHTML = '';
                 if (c.badge && val) {
                   const valLower = String(val).toLowerCase();
@@ -12504,6 +12707,7 @@ async function openEditModal(moduleKey, pkVal) {
 }
 
 async function renderFieldHTML(moduleKey, fieldOrig, record) {
+  if (!fieldOrig || fieldOrig.section || !fieldOrig.key) return '';
   let field = { ...fieldOrig };
   const mod = MODULES[moduleKey];
   let html = '';
@@ -13342,37 +13546,72 @@ async function buildFormHTML(moduleKey, record) {
       html += '</div></div>';
     }
   } else if (useRequestSections) {
-    // Request forms retain their field order but present every configured section
-    // in one continuous form, matching the approved Add Request layout.
-    html += '<div class="request-form-sections">';
-
+    // 3-Tab Request Wizard: 1. Request, 2. Request detail, 3. Assign task
     let isEdit = false;
     if (record && mod && mod.pk && record[mod.pk] !== undefined && record[mod.pk] !== null) {
       isEdit = true;
     }
 
-    for (const sec of activeSections) {
-      const visibleFields = [];
-      for (const field of sec.fields) {
-        if (isEdit) {
-          const allowedEditFields = ['requester', 'company_id', 'request_type', 'description', 'sr_status'];
-          if (field.key && !allowedEditFields.includes(field.key)) {
-            continue;
-          }
-        }
-        visibleFields.push(field);
-      }
+    const tab2Keys = ['comment', 'file', 'attachment', 'procedure_file', 'files', 'attachments'];
+    const tab1Fields = [];
+    const tab2Fields = [];
 
-      if (visibleFields.length === 0) continue;
-
-      const secLabel = (typeof t === 'function' ? t('section.' + sec.name.toLowerCase().replace(/[^a-z0-9]/g, '_'), sec.name) : sec.name).toUpperCase();
-      html += `<section class="request-form-section"><h3 class="request-form-section-title">${secLabel}</h3><div class="form-grid">`;
-      for (const field of visibleFields) {
-        html += await renderFieldHTML(moduleKey, field, record);
+    for (const field of mod.fields) {
+      if (!field || field.section || !field.key) continue;
+      if (shouldHideFormField(moduleKey, field)) continue;
+      if (field.key === 'elements' && !isEdit) continue;
+      if (isEdit) {
+        const allowedEditFields = ['requester', 'company_id', 'request_type', 'description', 'sr_status', 'comment', 'file'];
+        if (!allowedEditFields.includes(field.key)) continue;
       }
-      html += '</div></section>';
+      if (tab2Keys.includes(field.key)) {
+        tab2Fields.push(field);
+      } else {
+        tab1Fields.push(field);
+      }
     }
-    html += '</div>';
+
+    html += `
+      <div class="wizard-header" style="display:flex; border-bottom:1px solid #E5E7EB; margin-bottom:20px; gap:8px;">
+        <button type="button" class="wizard-tab active" onclick="switchWizardTab('request')" style="padding:10px 16px; font-size:13px; font-weight:600; color:#111827; background:none; border:none; border-bottom:2px solid #FF6A00; cursor:pointer; font-family:'Inter',sans-serif;">
+          1. Request
+        </button>
+        <button type="button" class="wizard-tab" onclick="switchWizardTab('detail')" style="padding:10px 16px; font-size:13px; font-weight:600; color:#6B7280; background:none; border:none; border-bottom:2px solid transparent; cursor:pointer; font-family:'Inter',sans-serif;">
+          2. Request detail
+        </button>
+        <button type="button" class="wizard-tab" id="wizard-tab-assign" onclick="switchWizardTab('assign')" style="display:none; padding:10px 16px; font-size:13px; font-weight:600; color:#6B7280; background:none; border:none; border-bottom:2px solid transparent; cursor:pointer; font-family:'Inter',sans-serif;">
+          3. Assign task
+        </button>
+      </div>
+
+      <div id="wizard-request" class="wizard-content active" style="display:block;">
+        <div class="form-grid">
+    `;
+
+    for (const field of tab1Fields) {
+      html += await renderFieldHTML(moduleKey, field, record);
+    }
+
+    html += `
+        </div>
+      </div>
+
+      <div id="wizard-detail" class="wizard-content" style="display:none;">
+        <div class="form-grid">
+    `;
+
+    for (const field of tab2Fields) {
+      html += await renderFieldHTML(moduleKey, field, record);
+    }
+
+    html += `
+        </div>
+      </div>
+
+      <div id="wizard-assign" class="wizard-content" style="display:none; min-height:260px; overflow:visible !important;">
+        <div id="embedded-assign-task-wizard-container"></div>
+      </div>
+    `;
   } else {
     // Render standard single form-grid
     html += '<div class="form-grid">';
@@ -14399,7 +14638,37 @@ async function submitAdd(moduleKey, extraData = {}) {
       const sep = postEndpoint.includes('?') ? '&' : '?';
       postEndpoint += `${sep}view=${currentModule}`;
     }
-    const newRecord = await apiPost(postEndpoint, data);
+        const newRecord = await apiPost(postEndpoint, data);
+    
+    // Auto-create assigned tasks if any were configured in the wizard
+    if (moduleKey === 'request' && newRecord) {
+      const requestId = newRecord.request_id || newRecord.id || data.request_id || data.sr_id;
+      const assigneeCards = document.querySelectorAll('#atm-assignees-container .assignee-card');
+      if (assigneeCards.length > 0 && requestId) {
+        for (const card of assigneeCards) {
+          const empId = card.getAttribute('data-employee-id');
+          const desc = card.querySelector('.assignee-description')?.value || '';
+          const deadline = card.querySelector('.assignee-deadline')?.value || null;
+          const link = card.querySelector('.assignee-info-link')?.value || null;
+          const fileB64 = card.querySelector('.assignee-guide-file-b64')?.value || null;
+          const notes = card.querySelector('.assignee-info-notes')?.value || null;
+          try {
+            await apiPost('/table/assigned_task?view=request', {
+              request_id: requestId,
+              employee_id: empId,
+              description: desc || 'Assigned Task',
+              deadline: deadline,
+              task_info_link: link,
+              task_info_guide_file: fileB64,
+              task_info_notes: notes,
+              status: 'Not started yet'
+            });
+          } catch(e) {
+            console.warn('Failed to auto-assign task for employee:', empId, e);
+          }
+        }
+      }
+    }
     closeModal('form-modal');
     showToast(`${getModuleMeta(moduleKey).title} ${t('toast.record_added', 'record added successfully!')}`, 'success');
     delete selectCache[moduleKey]; // Clear only current module cache
@@ -15748,11 +16017,13 @@ function updateApprovalLevelVisibility(policy) {
 }
 
 async function initProcessDescriptionAndVisibility() {
-  const typeEl = document.getElementById('f-request_type');
+  const typeEl = document.getElementById('f-ticket_type') || document.getElementById('f-request_type');
   const policyId = typeEl ? typeEl.value : null;
   if (!policyId) {
     updateProcessDescriptionDetails(null);
     updateApprovalLevelVisibility(null);
+    const assignTabBtn = document.getElementById('wizard-tab-assign');
+    if (assignTabBtn) assignTabBtn.style.display = 'none';
     return;
   }
   try {
@@ -15761,9 +16032,21 @@ async function initProcessDescriptionAndVisibility() {
     if (policy) {
       updateProcessDescriptionDetails(policy);
       updateApprovalLevelVisibility(policy);
+      const rawElements = policy ? (policy.elements || policy.element || '') : '';
+      const elementsStr = Array.isArray(rawElements) ? rawElements.join(' ').toLowerCase() : String(rawElements).toLowerCase();
+      const hasAssignTask = elementsStr.includes('assign_task') || elementsStr.includes('assign task');
+      const assignTabBtn = document.getElementById('wizard-tab-assign');
+      if (assignTabBtn) {
+        assignTabBtn.style.display = hasAssignTask ? 'inline-block' : 'none';
+        if (hasAssignTask && typeof window.initEmbeddedAssignTask === 'function') {
+          window.initEmbeddedAssignTask('embedded-assign-task-wizard-container');
+        }
+      }
     } else {
       updateProcessDescriptionDetails(null);
       updateApprovalLevelVisibility(null);
+      const assignTabBtn = document.getElementById('wizard-tab-assign');
+      if (assignTabBtn) assignTabBtn.style.display = 'none';
     }
   } catch (err) {
     console.warn('Error during initProcessDescriptionAndVisibility:', err);
@@ -15823,9 +16106,20 @@ window.handleRequestTypeChange = async function (sourceField) {
         if (input) input.value = val;
       }
 
-      // Update visible details
+                  // Update visible details
       updateProcessDescriptionDetails(policy);
       updateApprovalLevelVisibility(policy);
+
+      const rawElements = policy ? (policy.elements || policy.element || '') : '';
+      const elementsStr = Array.isArray(rawElements) ? rawElements.join(' ').toLowerCase() : String(rawElements).toLowerCase();
+      const hasAssignTask = elementsStr.includes('assign_task') || elementsStr.includes('assign task');
+      const assignTabBtn = document.getElementById('wizard-tab-assign');
+      if (assignTabBtn) {
+        assignTabBtn.style.display = hasAssignTask ? 'inline-block' : 'none';
+        if (hasAssignTask && typeof window.initEmbeddedAssignTask === 'function') {
+          window.initEmbeddedAssignTask('embedded-assign-task-wizard-container');
+        }
+      }
     }
 
     // 3. Resolve Approvers (Tier 1, 2, 3)
@@ -16494,9 +16788,9 @@ async function loadDashboardView(viewKey) {
   // Update topbar
   const title = t(`nav.${viewKey}`, meta.title);
   const subtitle = t(`module.${viewKey}.subtitle`, meta.subtitle);
-  document.getElementById('topbar-title').innerHTML = title;
-  document.getElementById('topbar-subtitle').textContent = subtitle;
-  document.getElementById('topbar-actions-custom').innerHTML = '';
+  const _tbTitle = document.getElementById('topbar-title'); if (_tbTitle) _tbTitle.innerHTML = title;
+  const _tbSub = document.getElementById('topbar-subtitle'); if (_tbSub) _tbSub.textContent = subtitle;
+  const _tbAct = document.getElementById('topbar-actions-custom'); if (_tbAct) _tbAct.innerHTML = '';
   updatePaneMeta(title);
 
   const content = document.getElementById('content');
@@ -16577,10 +16871,10 @@ function renderDashboardView(viewKey, data) {
       <!-- Split Area: Sidebar (left) + Table (right) -->
       <div class="dv-main-layout" style="flex: 1; display: flex; min-height: 0; overflow: hidden; background: #ffffff; gap: 0;">
         <!-- Left Filter Sidebar -->
-        <div class="dv-filter-sidebar ${window.dashboardFilterSidebarHidden[viewKey] ? 'is-hidden' : ''}" id="dashboard-filter-sidebar-${viewKey}" style="width: 260px; flex-shrink: 0; background: #ffffff; border-right: 1px solid #E5E7EB; overflow-y: auto; display: flex; flex-direction: column; padding: 16px; border: none; border-right: 1px solid #E5E7EB; border-radius: 0; box-shadow: none; backdrop-filter: none;">
-          <div class="dv-filter-header" onclick="toggleMobileFilterSidebarCollapse('${viewKey}', this)" style="display:flex; align-items:center; gap:6px; padding:2px 2px; font-size:12px; font-weight:700; color:#111827; border-bottom:1px solid #E5E7EB; flex-shrink:0; cursor:pointer; user-select:none; padding-bottom: 8px;">
+        <div class="dv-filter-sidebar ${window.dashboardFilterSidebarHidden[viewKey] ? 'is-hidden' : ''}" id="dashboard-filter-sidebar-${viewKey}">
+          <div class="dv-filter-header" onclick="toggleMobileFilterSidebarCollapse('${viewKey}', this)">
             <span class="material-symbols-rounded" style="font-size:14px; color:#FF6A00;">filter_list</span>
-            <span style="font-family: 'Inter', sans-serif; text-transform: uppercase; font-size: 12px; letter-spacing: 0.5px;">Filters</span>
+            <span style="font-family: 'Inter', sans-serif; text-transform: uppercase; font-size: 11.5px; letter-spacing: 0.5px;">Filters</span>
             <span id="dv-filter-collapse-btn" class="material-symbols-rounded" style="font-size:16px; color:#9CA3AF; transition: transform 0.2s; margin-left:4px;">expand_less</span>
             <button class="dv-filter-clear" onclick="event.stopPropagation(); clearDashboardFilters('${viewKey}')" style="margin-left:auto; background:none; border:none; color:#FF6A00; font-size:10px; font-weight:600; cursor:pointer; padding:2px 6px; border-radius:4px;">Clear all</button>
           </div>
@@ -17098,10 +17392,10 @@ function applyDashboardFilters(viewKey) {
     const dateHeaderLabel = ['my_task', 'my_approval'].includes(viewKey) ? (typeof t === 'function' ? t('col.submit_date', 'Submit Date') : 'Submit Date') : (typeof t === 'function' ? t('col.created_date', 'Created Date') : 'Created Date');
 
     if (paginatedData.length === 0) {
-      container.innerHTML = `<table class="dv-table-container" style="width: 100%; border-collapse: collapse; background: #ffffff; font-family: 'Inter', sans-serif;"><tbody><tr><td colspan="${colspanVal}" style="padding:40px; text-align:center; color:var(--text-muted);"><div class="empty-state"><div class="empty-icon material-symbols-rounded">inbox</div><div class="empty-title">No requests found</div></div></td></tr></tbody></table>`;
+      container.innerHTML = `<table class="data-table modern-table dv-table-container" style="width: 100%; border-collapse: collapse; background: #ffffff; font-family: 'Inter', sans-serif;"><tbody><tr><td colspan="${colspanVal}" style="padding:40px; text-align:center; color:var(--text-muted);"><div class="empty-state"><div class="empty-icon material-symbols-rounded">inbox</div><div class="empty-title">No requests found</div></div></td></tr></tbody></table>`;
     } else {
       container.innerHTML = `
-        <table class="dv-table-container" style="width: 100%; border-collapse: collapse; background: #ffffff; font-family: 'Inter', sans-serif;">
+        <table class="data-table modern-table dv-table-container" style="width: 100%; border-collapse: collapse; background: #ffffff; font-family: 'Inter', sans-serif;">
           <thead>
             <tr style="height: 48px; border-bottom: 1px solid #E5E7EB; background: #F8FAFC;">
               ${actionMenuHeaderHTML}
@@ -19778,3 +20072,283 @@ window.loadTargetTableActualRecords = async function (configRecord) {
     container.innerHTML = `<div style="padding:16px; color:#DC2626; font-size:12.5px;">Lỗi tải bản ghi thực tế: ${err.message}</div>`;
   }
 };
+
+
+
+window.switchWizardTab = function(tabName) {
+  document.querySelectorAll('.wizard-tab').forEach(el => {
+    el.classList.remove('active');
+    el.style.borderBottomColor = 'transparent';
+    el.style.color = '#6B7280';
+  });
+  document.querySelectorAll('.wizard-content').forEach(el => {
+    el.classList.remove('active');
+    el.style.display = 'none';
+  });
+  
+  const activeBtn = document.querySelector(`.wizard-tab[onclick*="${tabName}"]`);
+  if (activeBtn) {
+    activeBtn.classList.add('active');
+    activeBtn.style.borderBottomColor = '#FF6A00';
+    activeBtn.style.color = '#111827';
+  }
+  
+  const activeContent = document.getElementById('wizard-' + tabName);
+  if (activeContent) {
+    activeContent.classList.add('active');
+    activeContent.style.display = 'block';
+  }
+
+  if (tabName === 'assign' && typeof window.initEmbeddedAssignTask === 'function') {
+    const container = document.getElementById('embedded-assign-task-wizard-container');
+    if (container && (!container.innerHTML || container.innerHTML.trim() === '')) {
+      if (container._cleanup) { try { container._cleanup(); } catch(e) {} }
+      window.initEmbeddedAssignTask('embedded-assign-task-wizard-container');
+    }
+  }
+};
+
+window.initEmbeddedAssignTask = async function(containerId) {
+  const container = document.getElementById(containerId);
+  if (!container) return;
+  
+  let employees = [];
+  try {
+    employees = await getSelectOptions('employee');
+  } catch(e) {
+    employees = (window.selectCache && window.selectCache['employee']) || [];
+  }
+  if (!employees || employees.length === 0) {
+    try {
+      const res = await apiGet('/table/employee?limit=1000');
+      employees = res.data || (Array.isArray(res) ? res : []);
+    } catch(e) {}
+  }
+  
+  const resolvedOptions = employees.map(emp => ({
+    value: String(emp.employee_id || emp.email),
+    label: typeof formatEmployeeLabel === 'function' ? formatEmployeeLabel(emp) : (emp.full_name || emp.email)
+  }));
+
+  container.innerHTML = `
+    <div style="display:flex; flex-direction:column; gap:16px; padding: 4px 0; min-height: 480px; position: relative;">
+      <div>
+        <label style="display:block;font-size:12px;font-weight:600;color:var(--text-primary);margin-bottom:6px;">SELECT ASSIGNEES <span style="color:#EF4444;">*</span></label>
+        <div class="searchable-multiselect-container" style="position: relative; width: 100%;">
+          <div class="multiselect-trigger" style="display: flex; flex-wrap: wrap; gap: 6px; align-items: center; min-height: 44px; padding: 6px 12px; cursor: pointer; background: var(--bg-primary); border: 1px solid var(--border); border-radius: 8px; box-sizing: border-box;">
+            <div class="selected-pills" style="display: flex; flex-wrap: wrap; gap: 6px;"></div>
+            <input type="text" class="multiselect-search-input" placeholder="Search and select employees..." style="border: none; outline: none; background: transparent; flex: 1; min-width: 120px; font-size: 13px; padding: 0; margin: 0; height: 28px; color: var(--text-primary); font-family: inherit;" autocomplete="off" />
+            <span class="material-symbols-rounded" style="color: var(--text-muted); margin-left: auto; font-size: 20px; pointer-events: none;">arrow_drop_down</span>
+          </div>
+          <div class="multiselect-dropdown-list" style="display: none; position: absolute; top: 100%; left: 0; right: 0; background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 8px; margin-top: 4px; max-height: 180px; overflow-y: auto; z-index: 10000; box-shadow: var(--shadow); box-sizing: border-box; text-align: left;">
+          </div>
+        </div>
+      </div>
+
+      <!-- Dynamic Assignee Cards Container -->
+      <div id="atm-assignees-container" style="display:flex; flex-direction:column; gap:16px;"></div>
+    </div>
+  `;
+
+  const trigger = container.querySelector('.multiselect-trigger');
+  const searchInput = container.querySelector('.multiselect-search-input');
+  const dropdownList = container.querySelector('.multiselect-dropdown-list');
+  const pillsContainer = container.querySelector('.selected-pills');
+  const assigneesContainer = container.querySelector('#atm-assignees-container');
+  const selectedEmployees = new Set();
+
+  const renderPills = () => {
+    pillsContainer.innerHTML = '';
+    const currentCardIds = Array.from(assigneesContainer.querySelectorAll('.assignee-card')).map(c => c.getAttribute('data-employee-id'));
+    
+    currentCardIds.forEach(id => {
+      if (!selectedEmployees.has(id)) {
+        const card = assigneesContainer.querySelector(`.assignee-card[data-employee-id="${id}"]`);
+        if (card) card.remove();
+      }
+    });
+    
+    selectedEmployees.forEach(val => {
+      const opt = resolvedOptions.find(o => o.value === val);
+      const label = opt ? opt.label : val;
+      
+      const pill = document.createElement('span');
+      pill.className = 'multiselect-pill';
+      pill.style.cssText = 'display:inline-flex;align-items:center;gap:4px;background:#EFF6FF;color:#1D4ED8;border:1px solid #BFDBFE;padding:2px 8px;border-radius:4px;font-size:12px;font-weight:500;max-width:180px;white-space:nowrap;overflow:hidden;';
+      pill.innerHTML = `
+        <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:1;">${escapeHTML(label)}</span>
+        <span class="remove-pill-btn" style="cursor:pointer;font-weight:700;margin-left:4px;opacity:0.6;flex-shrink:0;" onmouseover="this.style.opacity=1" onmouseout="this.style.opacity=0.6">✕</span>
+      `;
+      pill.querySelector('.remove-pill-btn').addEventListener('click', (e) => {
+        e.stopPropagation();
+        selectedEmployees.delete(val);
+        renderPills();
+        renderDropdownItems(searchInput.value.trim());
+      });
+      pillsContainer.appendChild(pill);
+      
+      if (!currentCardIds.includes(val)) {
+        const card = document.createElement('div');
+        card.className = 'assignee-card';
+        card.setAttribute('data-employee-id', val);
+        card.style.cssText = 'border: 1px solid var(--border); border-radius: 8px; padding: 16px; background: var(--bg-primary); display: flex; flex-direction: column; gap: 12px; position: relative;';
+        card.innerHTML = `
+          <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border); padding-bottom: 8px;">
+            <span style="font-weight: 700; font-size: 13px; color: var(--text-primary); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:1; padding-right:8px;">👤 ${escapeHTML(label)}</span>
+            <button type="button" class="remove-assignee-card-btn" style="background: none; border: none; cursor: pointer; color: #EF4444; padding: 2px; display: inline-flex; flex-shrink: 0;" title="Remove employee"><span class="material-symbols-rounded" style="font-size: 16px;">delete</span></button>
+          </div>
+          
+          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px;">
+            <div>
+              <label style="display:block; font-size:11px; font-weight:600; color:var(--text-muted); margin-bottom:4px;">DEADLINE</label>
+              <input type="date" class="assignee-deadline" min="${new Date().toISOString().split('T')[0]}" style="width:100%; padding:8px 10px; border:1px solid var(--border); border-radius:6px; font-size:12px; outline:none; box-sizing:border-box; background:var(--bg-secondary); color:var(--text-primary);" />
+            </div>
+
+            <div>
+              <label style="display:block; font-size:11px; font-weight:600; color:var(--text-muted); margin-bottom:4px;">TASK INFO LINK</label>
+              <input type="text" class="assignee-info-link" style="width:100%; padding:8px 10px; border:1px solid var(--border); border-radius:6px; font-size:12px; outline:none; box-sizing:border-box; background:var(--bg-secondary); color:var(--text-primary);" placeholder="https://example.com" />
+            </div>
+          </div>
+
+          <div>
+            <label style="display:block; font-size:11px; font-weight:600; color:var(--text-muted); margin-bottom:4px;">DESCRIPTION <span style="color:#EF4444;">*</span></label>
+            <textarea class="assignee-description" style="width:100%; height:60px; padding:8px 10px; border:1px solid var(--border); border-radius:6px; font-size:12px; outline:none; box-sizing:border-box; resize:none; background:var(--bg-secondary); color:var(--text-primary);" placeholder="Enter task description for this employee..."></textarea>
+          </div>
+
+          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; align-items: end;">
+            <div>
+              <label style="display:block; font-size:11px; font-weight:600; color:var(--text-muted); margin-bottom:4px;">GUIDE FILE / ATTACHMENT</label>
+              <div style="display:flex; align-items:center; gap:8px;">
+                <input type="file" class="assignee-guide-file" style="display:none;" />
+                <input type="hidden" class="assignee-guide-file-b64" />
+                <button type="button" class="assignee-upload-btn" style="padding:6px 12px; border:1px solid var(--border); background:var(--bg-secondary); color:var(--text-primary); border-radius:6px; font-size:12px; font-weight:600; cursor:pointer; display:inline-flex; align-items:center; gap:4px; font-family:inherit;"><span class="material-symbols-rounded" style="font-size:14px;">upload</span> Upload</button>
+                <span class="assignee-file-name" style="font-size:11px; color:var(--text-muted); max-width:120px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">No file selected</span>
+              </div>
+            </div>
+
+            <div>
+              <label style="display:block; font-size:11px; font-weight:600; color:var(--text-muted); margin-bottom:4px;">NOTES</label>
+              <input type="text" class="assignee-info-notes" style="width:100%; padding:8px 10px; border:1px solid var(--border); border-radius:6px; font-size:12px; outline:none; box-sizing:border-box; background:var(--bg-secondary); color:var(--text-primary);" placeholder="Optional notes" />
+            </div>
+          </div>
+        `;
+        
+        const fileInput = card.querySelector('.assignee-guide-file');
+        const uploadBtn = card.querySelector('.assignee-upload-btn');
+        const fileNameSpan = card.querySelector('.assignee-file-name');
+        const fileB64Hidden = card.querySelector('.assignee-guide-file-b64');
+        
+        uploadBtn.addEventListener('click', () => fileInput.click());
+        fileInput.addEventListener('change', (e) => {
+          const file = e.target.files[0];
+          if (file) {
+            fileNameSpan.textContent = `${file.name}`;
+            const reader = new FileReader();
+            reader.onload = (event) => {
+              fileB64Hidden.value = event.target.result;
+            };
+            reader.readAsDataURL(file);
+          } else {
+            fileNameSpan.textContent = 'No file selected';
+            fileB64Hidden.value = '';
+          }
+        });
+        
+        card.querySelector('.remove-assignee-card-btn').addEventListener('click', () => {
+          selectedEmployees.delete(val);
+          renderPills();
+          renderDropdownItems(searchInput.value.trim());
+        });
+        
+        assigneesContainer.appendChild(card);
+      }
+    });
+  };
+
+  const renderDropdownItems = (filterText = '') => {
+    dropdownList.innerHTML = '';
+    const filterLower = filterText.toLowerCase();
+    const filtered = resolvedOptions.filter(o => 
+      !selectedEmployees.has(o.value) && 
+      (o.label.toLowerCase().includes(filterLower) || o.value.toLowerCase().includes(filterLower))
+    );
+
+    if (filtered.length === 0) {
+      dropdownList.innerHTML = `<div style="padding:10px 12px;font-size:13px;color:#9CA3AF;text-align:center;">No matching employees found</div>`;
+      return;
+    }
+
+    filtered.forEach(o => {
+      const item = document.createElement('div');
+      item.style.cssText = 'padding:8px 12px;cursor:pointer;font-size:13px;color:#1F2937;border-bottom:1px solid #F3F4F6;';
+      item.innerHTML = escapeHTML(o.label);
+      item.addEventListener('mouseover', () => item.style.background = '#F9FAFB');
+      item.addEventListener('mouseout', () => item.style.background = 'transparent');
+      item.addEventListener('mousedown', (e) => {
+        e.preventDefault();
+        selectedEmployees.add(o.value);
+        searchInput.value = '';
+        renderPills();
+        dropdownList.style.display = 'none';
+      });
+      dropdownList.appendChild(item);
+    });
+  };
+
+  trigger.addEventListener('click', () => {
+    searchInput.focus();
+    dropdownList.style.display = 'block';
+    renderDropdownItems(searchInput.value.trim());
+  });
+
+  searchInput.addEventListener('input', (e) => {
+    dropdownList.style.display = 'block';
+    renderDropdownItems(e.target.value.trim());
+  });
+
+  const triggerClickOutside = (e) => {
+    if (!trigger.contains(e.target) && !dropdownList.contains(e.target)) {
+      dropdownList.style.display = 'none';
+    }
+  };
+  document.addEventListener('mousedown', triggerClickOutside);
+
+  container._cleanup = () => {
+    document.removeEventListener('mousedown', triggerClickOutside);
+  };
+};;
+
+
+
+
+
+// Universal Dropdown Auto-closer on clicking outside or switching columns
+document.addEventListener('click', function(e) {
+  // Close any searchable dropdowns if not clicked inside
+  document.querySelectorAll('.searchable-dropdown-container').forEach(c => {
+    if (!c.contains(e.target)) {
+      const list = c.querySelector('.searchable-dropdown-list');
+      if (list) list.style.display = 'none';
+    }
+  });
+
+  // Close any multiselect dropdowns if not clicked inside
+  document.querySelectorAll('.searchable-multiselect-container').forEach(c => {
+    if (!c.contains(e.target)) {
+      const list = c.querySelector('.multiselect-dropdown-list');
+      if (list) list.style.display = 'none';
+    }
+  });
+
+  // Close row action menus if not clicked inside
+  if (window.__rowActionDropdown && !window.__rowActionDropdown.contains(e.target) && !e.target.closest('.row-action-menu-btn')) {
+    if (typeof closeRowActionDropdown === 'function') closeRowActionDropdown();
+  }
+
+  // Close table column filter panels if clicking on table headers or cells
+  if (e.target.closest('th') || e.target.closest('td')) {
+    document.querySelectorAll('.multiselect-dropdown-list, .searchable-dropdown-list').forEach(el => {
+      el.style.display = 'none';
+    });
+  }
+}, true);
