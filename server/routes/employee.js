@@ -160,7 +160,7 @@ router.get('/', async (req, res) => {
 
       const queryStr = `
         SELECT e.employee_id, e.username, e.full_name, e.nick_name, e.email, e.gen, e.phone, e.position, e.employee_level, e.role, e.status, e.location_base, e.direct_manager, e.department_id, e.company_id, e.app_user_enabled, e.avatar, e.deleted_at, e.full_name || ' (' || e.username || ' - ' || e.email || ')' AS display_label, d.department_name, mc.company_shortname,
-               (CASE WHEN LOWER(COALESCE(m.status, '')) = 'inactive' THEN COALESCE(m.email, m.username, m.full_name) ELSE CASE WHEN m.email IS NOT NULL AND m.email <> '' THEN m.full_name || ' (' || m.email || ')' ELSE m.full_name END END) AS manager_name
+               (CASE WHEN m.status = 18 OR LOWER(CAST(m.status AS text)) = 'inactive' THEN COALESCE(m.email, m.username, m.full_name) ELSE CASE WHEN m.email IS NOT NULL AND m.email <> '' THEN m.full_name || ' (' || m.email || ')' ELSE m.full_name END END) AS manager_name
         FROM EMPLOYEE e
         LEFT JOIN DEPARTMENT d ON e.department_id = d.department_id
         LEFT JOIN MY_COMPANY mc ON e.company_id = mc.my_company_id
@@ -172,7 +172,7 @@ router.get('/', async (req, res) => {
       const result = await pool.query(queryStr, [...values, limit, offset]);
 
       const statusRes = await pool.query(`
-        SELECT COALESCE(status, 'Unknown') as name, COUNT(*)::int as count 
+        SELECT COALESCE(status::text, 'Unknown') as name, COUNT(*)::int as count 
         FROM EMPLOYEE e 
         ${whereString} 
         GROUP BY status
@@ -229,7 +229,7 @@ router.get('/', async (req, res) => {
 
     const queryStr = `
       SELECT e.employee_id, e.username, e.full_name, e.nick_name, e.email, e.gen, e.phone, e.position, e.employee_level, e.role, e.status, e.location_base, e.direct_manager, e.department_id, e.company_id, e.app_user_enabled, e.avatar, e.deleted_at, e.full_name || ' (' || e.username || ' - ' || e.email || ')' AS display_label, d.department_name, mc.company_shortname,
-             (CASE WHEN LOWER(COALESCE(m.status, '')) = 'inactive' THEN COALESCE(m.email, m.username, m.full_name) ELSE CASE WHEN m.email IS NOT NULL AND m.email <> '' THEN m.full_name || ' (' || m.email || ')' ELSE m.full_name END END) AS manager_name
+             (CASE WHEN m.status = 18 OR LOWER(CAST(m.status AS text)) = 'inactive' THEN COALESCE(m.email, m.username, m.full_name) ELSE CASE WHEN m.email IS NOT NULL AND m.email <> '' THEN m.full_name || ' (' || m.email || ')' ELSE m.full_name END END) AS manager_name
       FROM EMPLOYEE e
       LEFT JOIN DEPARTMENT d ON e.department_id = d.department_id
       LEFT JOIN MY_COMPANY mc ON e.company_id = mc.my_company_id
@@ -276,7 +276,7 @@ router.get('/:id', async (req, res) => {
   try {
     let query = `
       SELECT e.*, e.full_name || ' (' || e.username || ' - ' || e.email || ')' AS display_label, d.department_name, mc.company_shortname,
-             (CASE WHEN LOWER(COALESCE(m.status, '')) = 'inactive' THEN COALESCE(m.email, m.username, m.full_name) ELSE CASE WHEN m.email IS NOT NULL AND m.email <> '' THEN m.full_name || ' (' || m.email || ')' ELSE m.full_name END END) AS manager_name
+             (CASE WHEN m.status = 18 OR LOWER(CAST(m.status AS text)) = 'inactive' THEN COALESCE(m.email, m.username, m.full_name) ELSE CASE WHEN m.email IS NOT NULL AND m.email <> '' THEN m.full_name || ' (' || m.email || ')' ELSE m.full_name END END) AS manager_name
       FROM EMPLOYEE e
       LEFT JOIN DEPARTMENT d ON e.department_id = d.department_id
       LEFT JOIN MY_COMPANY mc ON e.company_id = mc.my_company_id
@@ -303,6 +303,10 @@ router.post('/', async (req, res) => {
   if (validationErrors) {
     return res.status(400).json({ error: 'Dữ liệu không hợp lệ', details: validationErrors });
   }
+
+  const { cleanEmptyStringsForTable, convertStatusFieldsToIds } = require('./dynamic_crud');
+  await cleanEmptyStringsForTable('employee', data);
+  convertStatusFieldsToIds('employee', data);
 
   let {
     employee_id, username, password, full_name, nick_name, avatar, gen, position, employee_level, company_id, department_id,
@@ -449,6 +453,10 @@ router.put('/:id', async (req, res) => {
   if (validationErrors) {
     return res.status(400).json({ error: 'Dữ liệu không hợp lệ', details: validationErrors });
   }
+
+  const { cleanEmptyStringsForTable, convertStatusFieldsToIds } = require('./dynamic_crud');
+  await cleanEmptyStringsForTable('employee', data);
+  convertStatusFieldsToIds('employee', data);
 
   let {
     employee_id, username, password, full_name, nick_name, avatar, gen, position, employee_level, company_id, department_id,

@@ -13,29 +13,16 @@ cron.schedule('0 0 * * *', async () => {
         // OUTGOING PAYMENT RULES
         // ─────────────────────────────────────────────────────────────
 
-        // Rule O-1: Outgoing → Overdue
-        // Khi due_date < TODAY mà status chưa phải Paid, Overdue hoặc Submitted for payment
-        const resOverdue = await client.query(`
-            UPDATE "payment"
-            SET payment_status = 'Overdue',
-                updated_by = 'system_cron'
-            WHERE payment_type = 'Outgoing'
-              AND due_date < CURRENT_DATE
-              AND payment_status NOT IN ('Paid', 'Overdue', 'Submitted for payment')
-        `);
-        console.log(`[CRON] Outgoing: Updated ${resOverdue.rowCount} payment(s) to 'Overdue'.`);
-
-        // Rule O-2: Outgoing Ready for payment → Pending payment (khi due_date <= today)
-        // (giữ lại để đảm bảo Ready for payment cũng bị đánh dấu khi đến hạn)
+        // Rule O-1: Outgoing → Ready for payment when due
         const resOutgoingPending = await client.query(`
             UPDATE "payment"
-            SET payment_status = 'Pending payment',
+            SET payment_status = 31,
                 updated_by = 'system_cron'
-            WHERE payment_type = 'Outgoing'
-              AND payment_status = 'Ready for payment'
+            WHERE payment_type = 61
+              AND payment_status = 30
               AND due_date <= CURRENT_DATE
         `);
-        console.log(`[CRON] Outgoing: Updated ${resOutgoingPending.rowCount} Ready for payment → 'Pending payment'.`);
+        console.log(`[CRON] Outgoing: Updated ${resOutgoingPending.rowCount} Draft payments to Ready for payment.`);
 
         await client.query('COMMIT');
         console.log('[CRON] Daily automation job completed successfully.');

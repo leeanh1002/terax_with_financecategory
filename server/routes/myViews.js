@@ -3,6 +3,7 @@ const router = express.Router();
 const pool = require('../db');
 const RequestModel = require('../models/requestModel');
 const { checkPermission } = require('../helpers/permissionHelper');
+const { enrichRecordWithStatusCatalog } = require('../helpers/statuses');
 
 const DEBUG_MYVIEWS = process.env.DEBUG_MYVIEWS === 'true' || process.env.DEBUG_SQL === 'true';
 
@@ -239,72 +240,90 @@ router.get('/:viewType', async (req, res) => {
     let query = '';
     let values = [];
     const isSuperAdmin = user.role && user.role.toUpperCase() === 'SUPER ADMIN';
+    const userEmpId = (empId || '').toLowerCase();
+    const userEmail = (user.email || '').toLowerCase();
+    const userUsername = (user.username || '').toLowerCase();
 
     if (viewType === 'my-request') {
-      // Requests where user is sr_creater or requester
+      // My request: user is Requester or Sr creator
       query = `
         SELECT r.*, mc.company_shortname as company_id, p.policy_name 
         FROM request r
         LEFT JOIN employee e ON r.requester = e.employee_id
         LEFT JOIN my_company mc ON e.company_id = mc.my_company_id
         LEFT JOIN policy_and_program p ON r.request_type = p.policy_id::text
-        WHERE (LOWER(r.sr_creater) = LOWER($1) OR LOWER(r.requester) = LOWER($1))
+        WHERE (
+          LOWER(r.sr_creater) IN ($1, $2, $3) OR 
+          LOWER(r.requester) IN ($1, $2, $3)
+        )
           ${isSuperAdmin ? '' : 'AND r.deleted_at IS NULL'}
         ORDER BY r.sr_created_date DESC NULLS LAST
         LIMIT 1000
       `;
-      values = [empId];
+      values = [userEmpId, userEmail, userUsername];
     } else if (viewType === 'my-approval') {
-      // Requests where user is an approver in approval_flow with pending approval status
+      // My approvals: user is approver in current or upcoming approval tier (including direct manager tier)
       query = `
         SELECT r.*, mc.company_shortname as company_id, p.policy_name 
         FROM request r
         LEFT JOIN employee e ON r.requester = e.employee_id
         LEFT JOIN my_company mc ON e.company_id = mc.my_company_id
         LEFT JOIN policy_and_program p ON r.request_type = p.policy_id::text
-        WHERE r.sr_status != 'Draft'
+        WHERE r.sr_status != 1
           ${isSuperAdmin ? '' : 'AND r.deleted_at IS NULL'}
-          AND EXISTS (
-            SELECT 1
-            FROM jsonb_array_elements(r.approval_flow->'steps') AS step
-            WHERE LOWER(step->>'status') IN ('pending approval', 'approved', 'rejected')
-              AND (LOWER(step->>'approver') = LOWER($1) OR LOWER(step->>'approver') = LOWER($2))
+          AND (
+            EXISTS (
+              SELECT 1
+              FROM jsonb_array_elements(r.approval_flow->'steps') AS step
+              WHERE (
+                LOWER(step->>'approver') IN ($1, $2, $3)
+                OR LOWER(step->>'approver') = 'vs-120'
+                OR (LOWER(step->>'approver') IN ('direct manager', 'direct_manager', '') AND LOWER(e.direct_manager) IN ($1, $2, $3))
+                OR (step->>'level' = '1' AND LOWER(e.direct_manager) IN ($1, $2, $3))
+              )
+              AND LOWER(step->>'status') IN ('pending approval', 'pending', 'not started yet', 'not started', 'submitted')
+            )
           )
         ORDER BY r.sr_created_date DESC NULLS LAST
         LIMIT 1000
       `;
-      values = [empId, user.email || ''];
+      values = [userEmpId, userEmail, userUsername];
     } else if (viewType === 'my-task') {
-      // Requests where user is sr_owner and SR status is ready for task handling
+      // My process owner: user is in list SR Owner, assigned a task, or policy lead of policy
       query = `
         SELECT r.*, mc.company_shortname as company_id, p.policy_name 
         FROM request r
         LEFT JOIN employee e ON r.requester = e.employee_id
         LEFT JOIN my_company mc ON e.company_id = mc.my_company_id
         LEFT JOIN policy_and_program p ON r.request_type = p.policy_id::text
-        WHERE LOWER($1) = ANY(SELECT LOWER(unnest) FROM unnest(r.sr_owner))
-          AND LOWER(r.sr_status) IN ('approved', 'closed')
+        WHERE (
+          EXISTS (SELECT 1 FROM unnest(r.sr_owner) AS o WHERE LOWER(o) IN ($1, $2, $3) OR LOWER(o) = 'vs-120')
+          OR EXISTS (SELECT 1 FROM assigned_task at WHERE at.request_id = r.request_id AND LOWER(at.employee_id) IN ($1, $2, $3) AND at.deleted_at IS NULL)
+          OR LOWER(p.policy_lead) IN ($1, $2, $3)
+        )
           ${isSuperAdmin ? '' : 'AND r.deleted_at IS NULL'}
         ORDER BY r.sr_created_date DESC NULLS LAST
         LIMIT 1000
       `;
-      values = [empId];
+      values = [userEmpId, userEmail, userUsername];
     } else if (viewType === 'my-team') {
-      // Requests where user is policy_lead
+      // My process: user is policy lead of request or policy
       query = `
         SELECT r.*, mc.company_shortname as company_id, p.policy_name 
         FROM request r
         LEFT JOIN employee e ON r.requester = e.employee_id
         LEFT JOIN my_company mc ON e.company_id = mc.my_company_id
         LEFT JOIN policy_and_program p ON r.request_type = p.policy_id::text
-        WHERE LOWER(r.policy_lead) = LOWER($1)
-          AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(r.approval_flow->'steps') AS step WHERE step->>'status' NOT IN ('Approved', 'approved', 'Not started yet'))
-          AND r.sr_status NOT IN ('Draft', 'Rejected', 'Cancelled')
+        WHERE (
+          LOWER(r.policy_lead) IN ($1, $2, $3)
+          OR LOWER(r.policy_lead) = 'vs-120'
+          OR LOWER(p.policy_lead) IN ($1, $2, $3)
+        )
           ${isSuperAdmin ? '' : 'AND r.deleted_at IS NULL'}
         ORDER BY r.sr_created_date DESC NULLS LAST
         LIMIT 1000
       `;
-      values = [empId];
+      values = [userEmpId, userEmail, userUsername];
     } else {
       return res.status(400).json({ error: 'Invalid view type' });
     }
@@ -350,7 +369,10 @@ router.get('/:viewType', async (req, res) => {
 
     // No post-processing filter needed as database query pre-filters duplicates and tier rejections
 
-    data.forEach(r => RequestModel.enrichRequest(r));
+    data.forEach(r => {
+      RequestModel.enrichRequest(r);
+      enrichRecordWithStatusCatalog('request', r);
+    });
 
     res.json({ data });
   } catch (err) {

@@ -35,6 +35,7 @@ async function loadLocale(lang) {
  *        t('field.full_name', 'Full Name')  →  uses 'Full Name' if key not found
  */
 function t(key, fallback) {
+  if (!key || key === 'col.undefined' || key === 'col.null' || key === 'col.') return fallback || '';
   let result = key;
   if (key in _translations) {
     result = _translations[key];
@@ -75,8 +76,66 @@ function t(key, fallback) {
  */
 function t_val(value) {
   if (!value) return '';
-  const key = 'val.' + String(value).toLowerCase().replace(/\s+/g, '_');
-  return _translations[key] || value;
+  const idToKey = {
+    // request.sr_status
+    '1': 'draft', '2': 'pending_approval', '3': 'approved', '4': 'rejected', '5': 'closed', '6': 'cancelled',
+    // request.process_status
+    '7': 'not_started', '8': 'processing', '9': 'completed', '117': 'canceled',
+    // ticket.sr_status
+    '10': 'draft', '11': 'pending', '12': 'in_progress', '13': 'completed', '118': 'cancelled',
+    // ticket.process_status
+    '14': 'not_started', '15': 'processing', '16': 'completed', '119': 'cancelled', '120': 'draft',
+    // employee.status
+    '17': 'active', '18': 'inactive',
+    // account.account_status
+    '19': 'active', '20': 'inactive',
+    // asset.status
+    '21': 'draft', '22': 'pending', '23': 'in_progress', '24': 'approved', '25': 'completed',
+    // service.status
+    '26': 'draft', '27': 'pending', '28': 'in_progress', '29': 'completed',
+    // payment.payment_status
+    '30': 'draft', '31': 'ready_for_payment', '32': 'paid', '33': 'deleted',
+    // invoice.invoice_status
+    '34': 'draft', '35': 'ready_to_issue', '36': 'issued', '37': 'paid', '38': 'void', '39': 'deleted',
+    // cms_tenant_info.billing_status
+    '40': 'active', '41': 'grace', '42': 'expired', '43': 'canceled', '44': 'inactive',
+    // cms_tenant_info.subscription_status
+    '45': 'active', '46': 'grace', '47': 'expired', '48': 'canceled', '49': 'inactive',
+    // my_location.status
+    '50': 'active', '51': 'inactive',
+    // oppotunity.status
+    '52': 'open', '53': 'closed_won', '54': 'closed_lost',
+    // mtr.status
+    '55': 'draft', '56': 'approved',
+    // finance.status
+    '57': 'active', '58': 'inactive',
+    // payment.payment_type
+    '60': 'incoming', '61': 'outgoing',
+    // assigned_task.status
+    '62': 'not_started', '63': 'processing', '64': 'completed',
+    // task_subtask.status
+    '65': 'pending', '66': 'completed',
+    // my_company.status
+    '67': 'active', '68': 'inactive',
+    // contract.type
+    '69': 'selling', '70': 'buying', '71': 'internal'
+  };
+  const mappedValue = idToKey[String(value)] || value;
+  const key = 'val.' + String(mappedValue).toLowerCase().replace(/\s+/g, '_');
+  if (_translations[key]) {
+    const res = _translations[key];
+    return typeof res === 'string' ? (res.charAt(0).toUpperCase() + res.slice(1)) : res;
+  }
+  if (typeof mappedValue === 'string') {
+    if (mappedValue.toLowerCase() === 'not_started' || mappedValue.toLowerCase() === 'not_started_yet') {
+      return 'Not started yet';
+    }
+    const formatted = mappedValue
+      .replace(/[_-]+/g, ' ')
+      .replace(/\b\w/g, c => c.toUpperCase());
+    return formatted.charAt(0).toUpperCase() + formatted.slice(1);
+  }
+  return mappedValue;
 }
 
 /**

@@ -45,29 +45,12 @@ function sortFilterEntries(filterModuleKey, filterKey, entries) {
     });
   }
 
-  if (filterKey === 'overdue') {
-    const overdueOrder = {
-      '0 - 30 days': 0,
-      '30 - 60 days': 1,
-      '60 - 90 days': 2,
-      'Over 90 days': 3
-    };
-    return entries.sort(([a], [b]) => {
-      const orderA = overdueOrder[a] ?? Number.MAX_SAFE_INTEGER;
-      const orderB = overdueOrder[b] ?? Number.MAX_SAFE_INTEGER;
-      if (orderA !== orderB) return orderA - orderB;
-      return String(a).localeCompare(String(b));
-    });
-  }
-
-  if (filterKey === 'month') {
-    return entries.sort(([a], [b]) => {
-      return String(a).localeCompare(String(b), undefined, { numeric: true });
-    });
-  }
-
-  return entries.sort(([a], [b]) => {
-    return String(a).localeCompare(String(b), undefined, { numeric: true, sensitivity: 'base' });
+  // Sort by count descending. If counts are equal, sort alphabetically
+  return entries.sort((a, b) => {
+    const countA = a[1];
+    const countB = b[1];
+    if (countB !== countA) return countB - countA;
+    return String(a[0]).localeCompare(String(b[0]), undefined, { numeric: true, sensitivity: 'base' });
   });
 }
 
@@ -83,7 +66,7 @@ function getStickyTableColumnStyle(moduleKey, columnKey, isHeader, mod = null) {
     return `position: sticky; left: 60px; background: ${background}; z-index: ${isHeader ? 11 : 7}; border-right: 1px solid #E2E8F0; width: 395px; min-width: 395px; max-width: 395px;${isHeader ? '' : ' white-space: nowrap; overflow: hidden; text-overflow: ellipsis;'}`;
   }
 
-  if (moduleKey === 'contract' && columnKey === 'contract_name_or_description') {
+  if (moduleKey === 'contract' && columnKey === 'contract_label') {
     return `position: sticky; left: 60px; background: ${background}; z-index: ${zIndex}; border-right: 1px solid #E2E8F0;`;
   }
 
@@ -618,8 +601,25 @@ function formatFileNameDisplay(val) {
   return cleanName;
 }
 
-window.getBadgeStyles = function (status) {
-  const s = String(status || '').toLowerCase().trim();
+window.getBadgeStyles = function (status, customColor) {
+  const idToKey = {
+    '1': 'draft', '2': 'pending_approval', '3': 'approved', '4': 'rejected', '5': 'closed', '6': 'cancelled',
+    '7': 'not_started', '8': 'processing', '9': 'completed',
+    '17': 'active', '18': 'inactive',
+    '19': 'active', '20': 'inactive',
+    '21': 'active', '22': 'inactive',
+    '34': 'draft', '35': 'issued', '36': 'issued', '37': 'paid', '38': 'void', '39': 'deleted',
+    '40': 'active', '41': 'grace', '42': 'expired', '43': 'canceled', '44': 'inactive',
+    '45': 'active', '46': 'grace', '47': 'expired', '48': 'canceled', '49': 'inactive',
+    '50': 'active'
+  };
+  const mappedStatus = idToKey[String(status)] || status;
+  const hex = (customColor && String(customColor).startsWith('#')) ? customColor 
+            : (typeof mappedStatus === 'string' && mappedStatus.startsWith('#')) ? mappedStatus : null;
+  if (hex) {
+    return `background: ${hex}15; color: ${hex}; border: 1px solid ${hex}33;`;
+  }
+  const s = String(mappedStatus || '').toLowerCase().trim();
   if (['active', 'approved', 'completed', 'ready for payment', 'ready to issue', 'issued', 'paid', 'yes', 'true', 'success'].includes(s) || s.includes('approved') || s.includes('completed')) {
     return 'background: #ECFDF5; color: #10B981; border: 1px solid rgba(16, 185, 129, 0.2);';
   }
@@ -648,11 +648,11 @@ function renderApprovalFlowWidget(record) {
     const fallbackSteps = [];
     if (record && (record.policy_lead || record.sr_owner)) {
       if (record.policy_lead) {
-        fallbackSteps.push({ level: 1, approver: record.policy_lead, status: record.sr_status === 'Approved' ? 'Approved' : (record.sr_status === 'Rejected' ? 'Rejected' : 'Pending Approval') });
+        fallbackSteps.push({ level: 1, approver: record.policy_lead, status: Number(record.sr_status) === 3 ? 'Approved' : (Number(record.sr_status) === 4 ? 'Rejected' : 'Pending Approval') });
       }
       if (record.sr_owner) {
         const srOwnerVal = Array.isArray(record.sr_owner) ? record.sr_owner.join(', ') : record.sr_owner;
-        fallbackSteps.push({ level: 2, approver: srOwnerVal, status: record.sr_status === 'Approved' ? 'Approved' : 'Not started yet' });
+        fallbackSteps.push({ level: 2, approver: srOwnerVal, status: Number(record.sr_status) === 3 ? 'Approved' : 'Not started yet' });
       }
     }
     if (fallbackSteps.length > 0) {
@@ -667,7 +667,7 @@ function renderApprovalFlowWidget(record) {
   flow.steps.forEach((step, idx) => {
     const level = step.level || (idx + 1);
     const status = step.status || 'Not started yet';
-    const statusLower = status.toLowerCase();
+    const statusLower = String(status).toLowerCase();
 
     let statusIcon = 'radio_button_unchecked';
     if (statusLower === 'approved') {
@@ -692,10 +692,14 @@ function renderApprovalFlowWidget(record) {
       dateStr = actionByName && actionByName !== approverName ? `${actionDate} (By ${actionByName})` : actionDate;
     }
 
+    const approverLabel = typeof t === 'function' ? (t(`col.tier_${level}_approver`, t(`col.tier_${level}_approval`, `Tier ${level} Approver`))) : `Tier ${level} Approver`;
+    const statusLabel = typeof t === 'function' ? t(`col.tier_${level}_status`, `Tier ${level} Status`) : `Tier ${level} Status`;
+    const updateDateLabel = typeof t === 'function' ? t(`col.tier_${level}_update_date`, `Tier ${level} Update Date`) : `Tier ${level} Update Date`;
+
     // Column 1: Tier N Approver
     html += `
       <div class="field-row" style="grid-column: span 1; display: flex; flex-direction: column; gap: 4px; min-height: unset; justify-content: flex-start; box-sizing: border-box; padding: 0;">
-        <div style="font-size: 13px; font-weight: 500; color: #6B7280; line-height: 1.3;">Tier ${level} Approver</div>
+        <div style="font-size: 13px; font-weight: 500; color: #6B7280; line-height: 1.3;">${escapeHTML(approverLabel)}</div>
         <div style="font-size: 14px; font-weight: 400; color: #111827; word-break: break-word; line-height: 1.4;">${escapeHTML(approverName)}</div>
       </div>
     `;
@@ -703,7 +707,7 @@ function renderApprovalFlowWidget(record) {
     // Column 2: Tier N Status
     html += `
       <div class="field-row" style="grid-column: span 1; display: flex; flex-direction: column; gap: 4px; min-height: unset; justify-content: flex-start; box-sizing: border-box; padding: 0;">
-        <div style="font-size: 13px; font-weight: 500; color: #6B7280; line-height: 1.3;">Tier ${level} Status</div>
+        <div style="font-size: 13px; font-weight: 500; color: #6B7280; line-height: 1.3;">${escapeHTML(statusLabel)}</div>
         <div style="font-size: 14px; font-weight: 400; color: #111827; word-break: break-word; line-height: 1.4;">
           <span style="display: inline-flex; align-items: center; padding: 4px 8px; border-radius: 6px; font-size: 12px; font-weight: 600; ${getBadgeStyles(status)}">
             ${escapeHTML(t_val(status))}
@@ -715,7 +719,7 @@ function renderApprovalFlowWidget(record) {
     // Column 3: Tier N Update Date
     html += `
       <div class="field-row" style="grid-column: span 1; display: flex; flex-direction: column; gap: 4px; min-height: unset; justify-content: flex-start; box-sizing: border-box; padding: 0;">
-        <div style="font-size: 13px; font-weight: 500; color: #6B7280; line-height: 1.3;">Tier ${level} Update Date</div>
+        <div style="font-size: 13px; font-weight: 500; color: #6B7280; line-height: 1.3;">${escapeHTML(updateDateLabel)}</div>
         <div style="font-size: 14px; font-weight: 400; color: #111827; word-break: break-word; line-height: 1.4;">${escapeHTML(dateStr)}</div>
       </div>
     `;
@@ -726,10 +730,12 @@ function renderApprovalFlowWidget(record) {
 }
 
 function formatDateTime(val) {
-  if (!val) return '';
+  if (!val || (typeof val === 'object' && !(val instanceof Date))) return '';
 
   let date;
-  if (typeof val === 'string') {
+  if (val instanceof Date) {
+    date = val;
+  } else if (typeof val === 'string') {
     const legacyFormat = /^\d{2}\/\d{2}\/\d{4} \d{2}:\d{2}:\d{2}$/;
     if (legacyFormat.test(val)) {
       date = new Date(val + ' +07:00');
@@ -740,7 +746,7 @@ function formatDateTime(val) {
     date = new Date(val);
   }
 
-  if (isNaN(date.getTime())) return val;
+  if (isNaN(date.getTime())) return '';
 
   const pad = (n) => String(n).padStart(2, '0');
   const h = pad(date.getHours());
@@ -755,15 +761,17 @@ function formatDateTime(val) {
 }
 
 function formatDateMON(val) {
-  if (!val) return '';
+  if (!val || (typeof val === 'object' && !(val instanceof Date))) return '';
   // If the date string does not have time or timezone, e.g. "2026-12-30", append T00:00:00Z to ensure it is parsed as UTC
   let d;
-  if (typeof val === 'string' && val.match(/^\d{4}-\d{2}-\d{2}$/)) {
+  if (val instanceof Date) {
+    d = val;
+  } else if (typeof val === 'string' && val.match(/^\d{4}-\d{2}-\d{2}$/)) {
     d = new Date(val + 'T00:00:00Z');
   } else {
     d = new Date(val);
   }
-  if (isNaN(d.getTime())) return val;
+  if (isNaN(d.getTime())) return '';
   const day = String(d.getUTCDate()).padStart(2, '0');
   const months = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
   const monthStr = months[d.getUTCMonth()];
@@ -858,11 +866,11 @@ function canUserEditRecord(moduleKey, record) {
         isTier1Approved = true;
       }
     } else {
-      const tier1Status = (record.tier_1_status || '').toLowerCase().trim();
+      const tier1Status = String(record.tier_1_status || '').toLowerCase().trim();
       isTier1Approved = tier1Status.startsWith('approved');
     }
-    const srStatus = (record.sr_status || 'Draft').toLowerCase().trim();
-    if (srStatus !== 'draft') {
+    const srStatus = Number(record.sr_status);
+    if (srStatus !== 1 && String(record.sr_status || '').toLowerCase().trim() !== 'draft') {
       return false;
     }
 
@@ -938,8 +946,8 @@ function canUserEditRecord(moduleKey, record) {
     }
 
     if (moduleKey === 'payment') {
-      const payStatus = (record.payment_status || 'Draft').toLowerCase();
-      if (payStatus !== 'draft') return false;
+      const payStatus = Number(record.payment_status);
+      if (payStatus !== 30 && String(record.payment_status || '').toLowerCase() !== 'draft') return false;
     }
 
     if (moduleKey === 'target_table') {
@@ -947,8 +955,8 @@ function canUserEditRecord(moduleKey, record) {
       if (parentId) {
         const parentRequest = selectCache['request']?.find(r => String(r.request_id) === String(parentId));
         if (parentRequest) {
-          const srStatus = (parentRequest.sr_status || '').toLowerCase();
-          if (srStatus !== 'draft' && srStatus !== 'rejected') return false;
+          const srStatus = Number(parentRequest.sr_status);
+          if (![1, 4].includes(srStatus) && !['draft', 'rejected'].includes(String(parentRequest.sr_status || '').toLowerCase())) return false;
         }
       }
     }
@@ -960,8 +968,7 @@ function canUserEditRecord(moduleKey, record) {
     if (parentId) {
       const parentRequest = selectCache['request']?.find(r => String(r.request_id) === String(parentId));
       if (parentRequest) {
-        const srStatus = (parentRequest.sr_status || '').toLowerCase();
-        const processStatus = (parentRequest.process_status || '').toLowerCase();
+        const processStatus = Number(parentRequest.process_status);
         const userEmpId = (authUser.employee_id || '').toLowerCase();
 
         const requester = (parentRequest.requester || '').toLowerCase();
@@ -972,7 +979,7 @@ function canUserEditRecord(moduleKey, record) {
         const policyLead = (parentRequest.policy_lead || '').toLowerCase();
 
         // Processing / Completed: SR Owner or Policy Lead can edit child records
-        const isProcessHandler = (processStatus === 'processing' || processStatus === 'completed') && (srOwnerArr.includes(userEmpId) || userEmpId === policyLead);
+        const isProcessHandler = (processStatus === 8 || processStatus === 9 || ['processing', 'completed'].includes(String(parentRequest.process_status || '').toLowerCase())) && (srOwnerArr.includes(userEmpId) || userEmpId === policyLead);
 
         if (!isProcessHandler) {
           return false;
@@ -1030,11 +1037,10 @@ function canUserDeleteRecord(moduleKey, record) {
         isTier1Approved = true;
       }
     } else {
-      const tier1Status = (record.tier_1_status || '').toLowerCase().trim();
+      const tier1Status = String(record.tier_1_status || '').toLowerCase().trim();
       isTier1Approved = tier1Status.startsWith('approved');
     }
-    const srStatus = (record.sr_status || 'Draft').toLowerCase().trim();
-    const isLockedStatus = ['completed', 'closed', 'cancelled'].includes(srStatus);
+    const isLockedStatus = [5, 6].includes(Number(record.sr_status)) || Number(record.process_status) === 9 || ['completed', 'closed', 'cancelled'].includes(String(record.sr_status || '').toLowerCase());
 
     // Hide delete button ONLY IF Tier 1 has approved, OR request is completed/closed/cancelled
     if (isTier1Approved || isLockedStatus) {
@@ -1082,8 +1088,8 @@ function canUserDeleteRecord(moduleKey, record) {
     }
 
     if (moduleKey === 'payment') {
-      const payStatus = (record.payment_status || 'Draft').toLowerCase();
-      if (payStatus !== 'draft') return false;
+      const payStatus = Number(record.payment_status);
+      if (payStatus !== 30 && String(record.payment_status || '').toLowerCase() !== 'draft') return false;
     }
 
     if (moduleKey === 'target_table') {
@@ -1091,8 +1097,8 @@ function canUserDeleteRecord(moduleKey, record) {
       if (parentId) {
         const parentRequest = selectCache['request']?.find(r => String(r.request_id) === String(parentId));
         if (parentRequest) {
-          const srStatus = (parentRequest.sr_status || '').toLowerCase();
-          if (srStatus !== 'draft' && srStatus !== 'rejected') return false;
+          const srStatus = Number(parentRequest.sr_status);
+          if (![1, 4].includes(srStatus) && !['draft', 'rejected'].includes(String(parentRequest.sr_status || '').toLowerCase())) return false;
         }
       }
     }
@@ -1102,8 +1108,7 @@ function canUserDeleteRecord(moduleKey, record) {
     if (parentId) {
       const parentRequest = selectCache['request']?.find(r => String(r.request_id) === String(parentId));
       if (parentRequest) {
-        const srStatus = (parentRequest.sr_status || '').toLowerCase();
-        const processStatus = (parentRequest.process_status || '').toLowerCase();
+        const processStatus = Number(parentRequest.process_status);
         const userEmpId = (authUser.employee_id || '').toLowerCase();
 
         const requester = (parentRequest.requester || '').toLowerCase();
@@ -1114,7 +1119,7 @@ function canUserDeleteRecord(moduleKey, record) {
         const policyLead = (parentRequest.policy_lead || '').toLowerCase();
 
         // Processing / Completed: SR Owner or Policy Lead can delete child records
-        const isProcessHandler = (processStatus === 'processing' || processStatus === 'completed') && (srOwnerArr.includes(userEmpId) || userEmpId === policyLead);
+        const isProcessHandler = (processStatus === 8 || processStatus === 9 || ['processing', 'completed'].includes(String(parentRequest.process_status || '').toLowerCase())) && (srOwnerArr.includes(userEmpId) || userEmpId === policyLead);
 
         if (!isProcessHandler) {
           return false;
@@ -1471,7 +1476,7 @@ async function getSelectOptions(moduleKey) {
   if (!mod) return [];
 
   let endpointUrl = mod.endpoint;
-  if (['employee', 'my_company', 'department', 'policy', 'company', 'operation_program', 'account', 'v_finance', 'finance', 'cms_country', 'cms_province', 'cms_city', 'cms_currency', 'asset', 'service'].includes(moduleKey)) {
+  if (['employee', 'my_company', 'department', 'policy', 'company', 'operation_program', 'account', 'v_finance', 'finance', 'cms_country', 'cms_province', 'cms_city', 'cms_currency', 'asset', 'service', 'my_location'].includes(moduleKey)) {
     endpointUrl += (endpointUrl.includes('?') ? '&' : '?') + 'limit=1000000';
   }
 
@@ -1922,7 +1927,7 @@ function resolveLookupValue(moduleKey, fieldKey, val) {
     const valStr = String(val).toLowerCase();
     const empMatch = selectCache['employee_index_by_id'].get(valStr);
     if (empMatch) {
-      if (['policy_lead', 'sr_owner', 'tier1_approval', 'tier2_approval', 'tier3_approval', 'requester', 'sr_creater', 'created_by', 'updated_by', 'comment_by', 'employee', 'sr_coordinator', 'transaction_managed_by', 'finance_control', 'current_owner', 'direct_manager', 'manager_email', 'tag', 'exceptions'].includes(fieldKey)) {
+      if (['policy_lead', 'sr_owner', 'tier1_approval', 'tier2_approval', 'tier3_approval', 'requester', 'sr_creater', 'created_by', 'updated_by', 'comment_by', 'employee', 'sr_coordinator', 'transaction_managed_by', 'finance_control', 'current_owner', 'direct_manager', 'head_manager', 'manager_email', 'tag', 'exceptions'].includes(fieldKey)) {
         return empMatch.full_name;
       }
     }
@@ -2279,6 +2284,13 @@ function getModuleMeta(moduleKey) {
 // ============================================================
 window.appNavHistory = window.appNavHistory || [];
 
+function isRootPath(pathStr) {
+  if (!pathStr) return true;
+  const cleanPath = pathStr.split('&')[0];
+  const parts = cleanPath.split('/');
+  return parts.length <= 1 || !parts[1];
+}
+
 window.goBack = function (fallbackModule) {
   if (window.appNavHistory && window.appNavHistory.length > 1) {
     window.location.hash = window.appNavHistory[window.appNavHistory.length - 2];
@@ -2286,6 +2298,7 @@ window.goBack = function (fallbackModule) {
     window.location.hash = fallbackModule;
   }
 };
+
 window.closeTabPane = function (paneId, event) {
   if (event) event.stopPropagation();
   const pane = document.getElementById(paneId);
@@ -2306,42 +2319,236 @@ window.closeTabPane = function (paneId, event) {
   }
 };
 
+window.closeOtherTabs = function (keepPaneId) {
+  const panes = Array.from(document.querySelectorAll('.main > .content, .main > [id^="pane-"]'));
+  panes.forEach(p => {
+    if (p.id !== keepPaneId) {
+      p.remove();
+    }
+  });
+  const remaining = document.getElementById(keepPaneId) || document.getElementById('content');
+  if (remaining && remaining.id !== 'content') {
+    remaining.id = 'content';
+    remaining.style.display = '';
+    window.location.hash = remaining.dataset.hash || 'my_request';
+  }
+  renderTabsBar();
+  hideTabContextMenu();
+};
+
+window.closeTabsToRight = function (currentPaneId) {
+  const panes = Array.from(document.querySelectorAll('.main > .content, .main > [id^="pane-"]'));
+  const currentIndex = panes.findIndex(p => p.id === currentPaneId);
+  if (currentIndex !== -1) {
+    for (let i = currentIndex + 1; i < panes.length; i++) {
+      panes[i].remove();
+    }
+  }
+  if (!document.getElementById('content')) {
+    const pane = document.getElementById(currentPaneId);
+    if (pane) {
+      pane.id = 'content';
+      pane.style.display = '';
+      window.location.hash = pane.dataset.hash || 'my_request';
+    }
+  }
+  renderTabsBar();
+  hideTabContextMenu();
+};
+
+window.closeAllDetailTabs = function () {
+  const panes = Array.from(document.querySelectorAll('.main > .content, .main > [id^="pane-"]'));
+  let rootPane = null;
+  panes.forEach(p => {
+    const hash = p.dataset.hash || p.id.replace('pane-', '').replace(/-/, '/');
+    if (!isRootPath(hash)) {
+      p.remove();
+    } else if (!rootPane) {
+      rootPane = p;
+    }
+  });
+  if (!document.getElementById('content') && rootPane) {
+    rootPane.id = 'content';
+    rootPane.style.display = '';
+    window.location.hash = rootPane.dataset.hash || 'my_request';
+  } else if (!document.getElementById('content')) {
+    window.location.hash = 'my_request';
+  }
+  renderTabsBar();
+  hideTabContextMenu();
+};
+
+window.closeAllTabs = function () {
+  const panes = Array.from(document.querySelectorAll('.main > [id^="pane-"]'));
+  panes.forEach(p => p.remove());
+  const content = document.getElementById('content');
+  if (content) content.remove();
+  window.location.hash = 'my_request';
+  hideTabContextMenu();
+};
+
+window.reloadCurrentTabPane = function (paneId) {
+  const pane = document.getElementById(paneId);
+  if (pane) {
+    const hash = pane.dataset.hash || '';
+    pane.remove();
+    const content = document.getElementById('content');
+    if (content && content.id === paneId) content.remove();
+    window.location.hash = '';
+    setTimeout(() => {
+      window.location.hash = hash || 'my_request';
+    }, 10);
+  }
+  hideTabContextMenu();
+};
+
+window.hideTabContextMenu = function () {
+  const menu = document.getElementById('tab-context-menu-dropdown');
+  if (menu) menu.remove();
+};
+
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('#tab-context-menu-dropdown')) {
+    hideTabContextMenu();
+  }
+});
+document.addEventListener('contextmenu', (e) => {
+  if (!e.target.closest('.topbar-tab-item')) {
+    hideTabContextMenu();
+  }
+});
+
+window.showTabContextMenu = function (event, paneId) {
+  if (event) {
+    event.preventDefault();
+    event.stopPropagation();
+  }
+  hideTabContextMenu();
+
+  const pane = document.getElementById(paneId);
+  if (!pane) return;
+
+  const hash = pane.dataset.hash || '';
+  const isRoot = isRootPath(hash);
+  const panes = Array.from(document.querySelectorAll('.main > .content, .main > [id^="pane-"]'));
+  const currentIndex = panes.findIndex(p => p.id === paneId);
+  const hasRightTabs = currentIndex !== -1 && currentIndex < panes.length - 1;
+  const hasOtherTabs = panes.length > 1;
+  const hasDetailTabs = panes.some(p => !isRootPath(p.dataset.hash || ''));
+
+  const menu = document.createElement('div');
+  menu.id = 'tab-context-menu-dropdown';
+  menu.className = 'tab-context-menu';
+
+  let menuHtml = `
+    <div class="tab-context-menu-item" onclick="closeTabPane('${paneId}', event); hideTabContextMenu();">
+      <span class="material-symbols-rounded" style="font-size:16px; opacity:0.7;">close</span>
+      <span>Đóng tab này</span>
+    </div>
+  `;
+
+  if (hasOtherTabs) {
+    menuHtml += `
+      <div class="tab-context-menu-item" onclick="closeOtherTabs('${paneId}')">
+        <span class="material-symbols-rounded" style="font-size:16px; opacity:0.7;">tab_close</span>
+        <span>Đóng các tab khác</span>
+      </div>
+    `;
+  }
+
+  if (hasRightTabs) {
+    menuHtml += `
+      <div class="tab-context-menu-item" onclick="closeTabsToRight('${paneId}')">
+        <span class="material-symbols-rounded" style="font-size:16px; opacity:0.7;">tab_close_right</span>
+        <span>Đóng các tab bên phải</span>
+      </div>
+    `;
+  }
+
+  if (hasDetailTabs) {
+    menuHtml += `
+      <div class="tab-context-menu-item" onclick="closeAllDetailTabs()">
+        <span class="material-symbols-rounded" style="font-size:16px; opacity:0.7;">clear_all</span>
+        <span>Đóng tất cả tab chi tiết</span>
+      </div>
+    `;
+  }
+
+  menuHtml += `
+    <div class="tab-context-menu-divider"></div>
+    <div class="tab-context-menu-item" onclick="reloadCurrentTabPane('${paneId}')">
+      <span class="material-symbols-rounded" style="font-size:16px; opacity:0.7;">refresh</span>
+      <span>Tải lại tab</span>
+    </div>
+  `;
+
+  if (hasOtherTabs) {
+    menuHtml += `
+      <div class="tab-context-menu-item danger" onclick="closeAllTabs()">
+        <span class="material-symbols-rounded" style="font-size:16px;">delete_sweep</span>
+        <span>Đóng tất cả tab</span>
+      </div>
+    `;
+  }
+
+  menu.innerHTML = menuHtml;
+  document.body.appendChild(menu);
+
+  // Position calculation
+  const clickX = event.clientX || 100;
+  const clickY = event.clientY || 100;
+  const x = Math.min(clickX, window.innerWidth - 210);
+  const y = Math.min(clickY, window.innerHeight - 260);
+  menu.style.left = `${Math.max(10, x)}px`;
+  menu.style.top = `${Math.max(10, y)}px`;
+};
+
+window.showTabQuickMenu = function (event) {
+  const activePane = document.getElementById('content') || document.querySelector('.main > [id^="pane-"]');
+  if (activePane) {
+    showTabContextMenu(event, activePane.id);
+  }
+};
+
 function renderTabsBar() {
-  const tabsBar = document.getElementById('tabs-bar');
+  const tabsBar = document.getElementById('topbar-tabs-container') || document.getElementById('tabs-bar');
   if (!tabsBar) return;
   const panes = Array.from(document.querySelectorAll('.main > .content, .main > [id^="pane-"]'));
 
-  if (panes.length <= 1) {
-    tabsBar.style.display = 'none';
+  if (panes.length === 0) {
+    tabsBar.innerHTML = '';
     return;
   }
-  tabsBar.style.display = 'flex';
 
   let html = '';
   panes.forEach(p => {
     const isActive = p.id === 'content';
-    const hash = p.dataset.hash || '';
+    const hash = p.dataset.hash || p.id.replace('pane-', '').replace(/-/, '/');
     let title = p.dataset.title || 'Tab';
-    if (title.length > 25) title = title.substring(0, 25) + '...';
+    if (title.length > 20) title = title.substring(0, 20) + '...';
 
-    const bg = isActive ? 'var(--bg-card)' : 'rgba(255,255,255,0.06)';
-    const color = isActive ? 'var(--accent)' : 'var(--text-secondary)';
-    const border = isActive ? '1px solid var(--border)' : '1px solid var(--border-light)';
-    const borderBottom = isActive ? '1px solid var(--bg-card)' : '1px solid transparent';
-    const fontWeight = isActive ? '600' : '500';
-    const boxShadow = isActive ? '0 -2px 5px rgba(0,0,0,0.02)' : 'inset 0 -2px 5px rgba(0,0,0,0.02)';
-    const marginBottom = isActive ? '-1px' : '0';
-    const padding = isActive ? '8px 14px 7px 14px' : '6px 14px';
-    const opacity = isActive ? '1' : '0.85';
+    const isRoot = isRootPath(hash);
+    const icon = isRoot ? 'grid_view' : 'description';
 
     html += `
-      <div onclick="window.location.hash = '${hash}'" title="${escapeHTML(p.dataset.title || '')}" style="display:flex; align-items:center; gap:8px; padding:${padding}; background:${bg}; border:${border}; border-bottom:${borderBottom}; border-radius:8px 8px 0 0; margin-bottom:${marginBottom}; cursor:pointer; color:${color}; font-size:11px; font-weight:${fontWeight}; max-width:200px; box-shadow:${boxShadow}; opacity:${opacity}; transition:all 0.2s;">
-        <span style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHTML(title)}</span>
-        <span class="material-symbols-rounded" style="font-size:13px; opacity:0.6; cursor:pointer;" onclick="closeTabPane('${p.id}', event)" onmouseover="this.style.opacity=1" onmouseout="this.style.opacity=0.6">close</span>
+      <div class="topbar-tab-item ${isActive ? 'active' : ''}" onclick="window.location.hash = '${hash}'" oncontextmenu="showTabContextMenu(event, '${p.id}')" title="${escapeHTML(p.dataset.title || '')} (Chuột phải để mở menu thao tác)">
+        <span class="material-symbols-rounded" style="font-size:13px; opacity:${isActive ? '0.8' : '0.6'}; flex-shrink:0;">${icon}</span>
+        <span style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:130px;">${escapeHTML(title)}</span>
+        ${panes.length > 1 ? `<span class="material-symbols-rounded topbar-tab-close-btn" style="font-size:13px;" onclick="closeTabPane('${p.id}', event)" title="Đóng tab">close</span>` : ''}
       </div>
     `;
   });
+
+  if (panes.length > 1) {
+    html += `
+      <div class="topbar-tab-item" style="padding:0 6px; height:26px; border-radius:5px; opacity:0.75;" onclick="showTabQuickMenu(event)" title="Tùy chọn quản lý tab">
+        <span class="material-symbols-rounded" style="font-size:16px;">more_horiz</span>
+      </div>
+    `;
+  }
+
   tabsBar.innerHTML = html;
+  tabsBar.style.display = 'flex';
 }
 
 function updatePaneMeta(title, hashOverride) {
@@ -2349,6 +2556,7 @@ function updatePaneMeta(title, hashOverride) {
   if (content) {
     if (title) content.dataset.title = title.replace(/<[^>]*>?/gm, ''); // Strip HTML if any
     content.dataset.hash = hashOverride || window.location.hash.substring(1);
+    content.dataset.isRoot = isRootPath(content.dataset.hash) ? 'true' : 'false';
     if (content.dataset.statusCardsHTML !== undefined) {
       updateGlobalStatusCards(content.dataset.statusCardsHTML);
     }
@@ -2411,26 +2619,36 @@ async function handleHashChange() {
   const [pathForCheck] = hash.split('&');
   const pkValCheck = pathForCheck.split('/')[1];
 
-  // If navigating to a List View (no ID) and NOT going back, CLEAR the tab stack
-  if ((!pkValCheck || moduleKey === 'cms_tenant_info') && !isBackNavigation) {
-    window.appNavHistory = [hash];
-    document.querySelectorAll('.main > .content, .main > [id^="pane-"]').forEach(p => {
-      const pHash = p.dataset.hash || p.id.replace('pane-', '').replace(/-/, '/');
-      const isDetailPane = pHash.split('/')[1] !== undefined;
-      if (pHash.split('&')[0] !== pathForCheck && !isDetailPane) p.remove();
-    });
-  }
-
   let oldPathForCheck = oldHash ? oldHash.split('&')[0] : null;
 
-  // TAB / PANE MANAGEMENT FOR INSTANT BACK NAVIGATION
+  const isCurrentTargetRoot = isRootPath(pathForCheck);
+
+  // TAB / PANE MANAGEMENT FOR INSTANT NAVIGATION & ROOT VS DETAIL RULES
   if (oldHash && oldHash !== hash && oldPathForCheck !== pathForCheck) {
     const oldPane = document.getElementById('content');
     if (oldPane) {
-      const scrollEl = oldPane.querySelector('.table-container') || oldPane.querySelector('.detail-scroll') || oldPane;
-      oldPane.dataset.scrollTop = scrollEl ? scrollEl.scrollTop : 0;
-      oldPane.id = 'pane-' + oldPathForCheck.replace(/[^a-zA-Z0-9_-]/g, '-');
-      oldPane.style.display = 'none';
+      const isOldRoot = isRootPath(oldPathForCheck);
+
+      // If opening a new Root view, remove any previous root panes to keep only 1 list tab
+      if (isCurrentTargetRoot && isOldRoot) {
+        oldPane.remove();
+      } else {
+        const scrollEl = oldPane.querySelector('.table-container') || oldPane.querySelector('.detail-scroll') || oldPane;
+        oldPane.dataset.scrollTop = scrollEl ? scrollEl.scrollTop : 0;
+        oldPane.id = 'pane-' + oldPathForCheck.replace(/[^a-zA-Z0-9_-]/g, '-');
+        oldPane.style.display = 'none';
+      }
+    }
+
+    // Clean up any other old root panes when navigating to a new root view
+    if (isCurrentTargetRoot) {
+      const allPanes = Array.from(document.querySelectorAll('.main > [id^="pane-"]'));
+      allPanes.forEach(p => {
+        const pHash = p.dataset.hash || p.id.replace('pane-', '').replace(/-/, '/');
+        if (isRootPath(pHash)) {
+          p.remove();
+        }
+      });
     }
   }
 
@@ -2553,7 +2771,7 @@ async function handleHashChange() {
       openDetailInternal(moduleKey, pkVal);
     } else if (moduleKey === 'cms_tenant_info') {
       // Fetch the single record from the backend, then navigate to detail
-      apiGet(MODULES.cms_tenant_info.endpoint)
+      apiGet(MODULES.cms_tenant_info?.endpoint || '/table/cms_tenant_info')
         .then(res => {
           const data = res.data && Array.isArray(res.data) ? res.data : (Array.isArray(res) ? res : []);
           if (data.length > 0) {
@@ -2866,15 +3084,17 @@ async function loadModule(moduleKey, skipFetch = false) {
   const mod = MODULES[moduleKey];
   const meta = getModuleMeta(moduleKey);
   const titleText = meta.title || (mod ? mod.label : '') || moduleKey;
-  document.getElementById('topbar-title').innerHTML = titleText;
-  document.getElementById('topbar-subtitle').textContent = meta.subtitle || '';
-  document.getElementById('topbar-actions-custom').innerHTML = ''; // Clear old actions
+  const topbarTitle = document.getElementById('topbar-title'); if (topbarTitle) topbarTitle.innerHTML = titleText;
+  const _tbSub = document.getElementById('topbar-subtitle'); if (_tbSub) _tbSub.textContent = meta.subtitle || '';
+  const _tbAct = document.getElementById('topbar-actions-custom'); if (_tbAct) _tbAct.innerHTML = ''; // Clear old actions
   updatePaneMeta(titleText);
 
   if (moduleKey === 'home') {
     if (typeof loadHomeDashboard === 'function') {
       await loadHomeDashboard();
     }
+  } else if (moduleKey === 'assigned_task') {
+    await renderAssignedTaskKanbanView(moduleKey, skipFetch);
   } else {
     const savedPage = moduleStates[moduleKey] ? moduleStates[moduleKey].page : 1;
     await renderTableView(moduleKey, savedPage, skipFetch);
@@ -3334,7 +3554,7 @@ window.updateGlobalStatusCards = function (html) {
     content.dataset.statusCardsHTML = html;
   }
   if (html && html.trim()) {
-    globalContainer.innerHTML = `<div class="dv-status-cards-outer" style="flex-shrink:0; padding:12px 24px 8px 24px;">${html}</div>`;
+    globalContainer.innerHTML = `<div class="dv-status-cards-outer" style="flex-shrink:0; padding:10px 16px; width:100%; box-sizing:border-box;">${html}</div>`;
     globalContainer.style.display = 'block';
   } else {
     globalContainer.innerHTML = '';
@@ -3348,8 +3568,8 @@ function buildTableStatusCards(moduleKey, data) {
 
     let typeSums = {};
     data.forEach(r => {
-      const rawType = r.type || 'Unknown';
-      const type = rawType.trim().charAt(0).toUpperCase() + rawType.trim().slice(1).toLowerCase();
+      const typeKey = r.type_key || (Number(r.type) === 69 ? 'selling' : (Number(r.type) === 70 ? 'buying' : (Number(r.type) === 71 ? 'internal' : String(r.type || 'unknown').toLowerCase())));
+      const type = typeKey.charAt(0).toUpperCase() + typeKey.slice(1).toLowerCase();
       const val = parseFloat(r.value_before_vat) || 0;
       const vat = parseFloat(r.vat_value) || 0;
       const curr = (r.currency || 'VND').trim().toUpperCase();
@@ -3364,13 +3584,14 @@ function buildTableStatusCards(moduleKey, data) {
     const typeCounts = {};
     if (currentFacetedSummary && currentFacetedSummary.type) {
       Object.entries(currentFacetedSummary.type).forEach(([k, v]) => {
-        const type = k.trim().charAt(0).toUpperCase() + k.trim().slice(1).toLowerCase();
+        const typeKey = String(k).trim().toLowerCase();
+        const type = typeKey.charAt(0).toUpperCase() + typeKey.slice(1).toLowerCase();
         typeCounts[type] = (typeCounts[type] || 0) + v;
       });
     } else {
       data.forEach(r => {
-        const rawType = r.type || 'Unknown';
-        const type = rawType.trim().charAt(0).toUpperCase() + rawType.trim().slice(1).toLowerCase();
+        const typeKey = r.type_key || (Number(r.type) === 69 ? 'selling' : (Number(r.type) === 70 ? 'buying' : (Number(r.type) === 71 ? 'internal' : String(r.type || 'unknown').toLowerCase())));
+        const type = typeKey.charAt(0).toUpperCase() + typeKey.slice(1).toLowerCase();
         typeCounts[type] = (typeCounts[type] || 0) + 1;
       });
     }
@@ -3824,8 +4045,8 @@ function buildTableStatusCards(moduleKey, data) {
     const icon = icons[status] || 'info';
     const bgLight = getBgLight(color);
 
-    // Capitalize status to Title Case
-    const label = status.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
+    // Capitalize status to Title Case or translate if possible
+    const label = typeof t_val === 'function' ? t_val(status) : status.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
 
     html += `
       <div class="dv-status-card" style="flex:1; min-width:120px; height:64px; background:#ffffff; border:1px solid #E5E7EB; border-radius:12px; padding:10px 12px; display:flex; align-items:center; gap:12px; box-shadow: 0 1px 2px rgba(16,24,40,0.04); border-bottom: 3px solid ${color}; transition: all 0.2s ease;">
@@ -3861,7 +4082,20 @@ window.toggleMoreFilterOptions = function (btn, groupUniqueKey) {
 };
 
 function resolveFilterDisplayVal(groupKey, val) {
+  if (val === null || val === undefined || val === '') return 'N/A';
   let displayVal = val;
+  const statusKeys = [
+    'status', 'sr_status', 'process_status', 'payment_status', 'invoice_status', 
+    'account_status', 'service_status', 'asset_status', 'payment_type', 'invoice_type',
+    'service_type', 'asset_type', 'type', 'contract_type', 'policy_type',
+    'billing_status', 'subscription_status', 'approval_status', 'rating_status', 'role', 'gen', 'gender'
+  ];
+  if (statusKeys.includes(groupKey) || (!isNaN(Number(val)) && typeof val !== 'boolean')) {
+    if (typeof t_val === 'function') {
+      const res = t_val(val);
+      if (res !== undefined && res !== null) return res;
+    }
+  }
   if (groupKey === 'month') {
     const monthNames = {
       en: { '01': 'Jan', '02': 'Feb', '03': 'Mar', '04': 'Apr', '05': 'May', '06': 'Jun', '07': 'Jul', '08': 'Aug', '09': 'Sep', '10': 'Oct', '11': 'Nov', '12': 'Dec' },
@@ -3870,6 +4104,8 @@ function resolveFilterDisplayVal(groupKey, val) {
     displayVal = monthNames[currentLang === 'vi' ? 'vi' : 'en'][val] || val;
   } else if (groupKey === 'table_name') {
     displayVal = val ? (val.charAt(0).toUpperCase() + val.slice(1).replace(/_/g, ' ')) : '';
+  } else if (groupKey === 'contract_owner' || groupKey === 'requester' || groupKey === 'sr_creater' || groupKey === 'policy_lead' || groupKey === 'direct_manager') {
+    displayVal = resolveEmployeeName(val) || val;
   } else if (groupKey === 'operation_program_id') {
     const opIdToName = {};
     if (selectCache['operation_program']) {
@@ -3906,6 +4142,15 @@ function resolveFilterDisplayVal(groupKey, val) {
         displayVal = dept.department_label || dept.department_name || val;
       }
     }
+  } else {
+    if (typeof t_val === 'function') {
+      const translated = t_val(val);
+      if (translated && translated !== val) {
+        displayVal = translated;
+      } else if (typeof displayVal === 'string' && displayVal.length > 0) {
+        displayVal = displayVal.replace(/[_-]+/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
+      }
+    }
   }
   return displayVal;
 }
@@ -3940,7 +4185,7 @@ function buildDropdownFiltersHTML(moduleKey) {
   }
 
   // For client-side filtered modules, use original unfiltered data so sidebar counts don't disappear when a filter is active
-  const serverFilteredModulesForBuild = ['employee', 'employee_active', 'payment', 'invoice', 'request', 'service', 'asset', 'mtr', 'account', 'request_activity_log', 'finance', 'contract', 'action_rules', 'company'];
+  const serverFilteredModulesForBuild = ['employee', 'employee_active', 'payment', 'invoice', 'request', 'service', 'asset', 'mtr', 'account', 'request_activity_log', 'finance', 'contract', 'action_rules'];
   const isClientSideModule = !serverFilteredModulesForBuild.includes(moduleKey);
   const data = (isClientSideModule && originalClientData[moduleKey]) ? originalClientData[moduleKey] : (currentData || []);
 
@@ -4119,7 +4364,8 @@ function buildDropdownFiltersHTML(moduleKey) {
       const today = new Date();
       today.setHours(0, 0, 0, 0);
       data.forEach(r => {
-        if (r.payment_status !== 'Paid' && r.due_date) {
+        const isPaid = Number(r.payment_status) === 32;
+        if (!isPaid && r.due_date) {
           const dueDate = new Date(r.due_date);
           dueDate.setHours(0, 0, 0, 0);
           if (dueDate < today) {
@@ -4161,13 +4407,7 @@ function buildDropdownFiltersHTML(moduleKey) {
       return counts;
     };
 
-    const statusCounts = {
-      Draft: 0,
-      Issued: 0,
-      Paid: 0,
-      Void: 0,
-      ...buildInvoiceFacet('invoice_status', 'invoice_status', 'Draft')
-    };
+    const statusCounts = buildInvoiceFacet('invoice_status', 'invoice_status', 'draft');
     const typeCounts = buildInvoiceFacet('invoice_type', 'invoice_type', 'N/A');
     const currencyCounts = buildInvoiceFacet('currency', 'currency', 'N/A');
 
@@ -4627,21 +4867,32 @@ function buildDropdownFiltersHTML(moduleKey) {
 
     // 2. My Company
     const companyCounts = {};
+    const resolveCompanyShortname = (k) => {
+      if (!k || k === 'N/A') return k;
+      if (selectCache['my_company']) {
+        const match = selectCache['my_company'].find(c =>
+          String(c.my_company_id) === String(k) ||
+          String(c.company_shortname).toLowerCase() === String(k).toLowerCase()
+        );
+        if (match) return match.company_shortname || k;
+      }
+      return k;
+    };
     if (originalFacetedSummary[moduleKey] && originalFacetedSummary[moduleKey].my_company) {
       for (const k of Object.keys(originalFacetedSummary[moduleKey].my_company)) {
-        const name = resolveLookupValue('contract', 'my_company', k) || k;
+        const name = resolveCompanyShortname(k) || k;
         companyCounts[name] = (companyCounts[name] || 0) + (originalFacetedSummary[moduleKey].my_company[k] || 0);
       }
     }
     if (currentFacetedSummary && currentFacetedSummary.my_company) {
       for (const k of Object.keys(companyCounts)) companyCounts[k] = 0;
       for (const [k, v] of Object.entries(currentFacetedSummary.my_company)) {
-        const name = resolveLookupValue('contract', 'my_company', k) || k;
+        const name = resolveCompanyShortname(k) || k;
         companyCounts[name] = (companyCounts[name] || 0) + v;
       }
     } else {
       data.forEach(r => {
-        const val = resolveLookupValue('contract', 'my_company', r.my_company) || 'N/A';
+        const val = resolveCompanyShortname(r.my_company) || 'N/A';
         companyCounts[val] = (companyCounts[val] || 0) + 1;
       });
     }
@@ -4728,6 +4979,8 @@ function buildDropdownFiltersHTML(moduleKey) {
       let types = [];
       if (typeof r.payment_type === 'string') {
         types = r.payment_type.split(',').map(s => s.trim().replace(/^\[|\]$/g, '')).filter(Boolean);
+      } else if (r.payment_type !== undefined && r.payment_type !== null) {
+        types = [String(r.payment_type)];
       }
       if (types.length === 0) types = ['N/A'];
       types.forEach(tVal => {
@@ -4798,7 +5051,7 @@ function buildDropdownFiltersHTML(moduleKey) {
 
     html += `
       <div class="dv-filter-group">
-        <div class="dv-filter-group-title">${group.label}</div>
+        <div class="dv-filter-group-title">${typeof t === 'function' ? (t('filter.' + group.key) !== ('filter.' + group.key) ? t('filter.' + group.key) : group.label) : group.label}</div>
         ${first5.map(([val, count]) => {
       const isChecked = isFilterValueChecked(filters[group.key], val) ? 'checked' : '';
       let displayVal = resolveFilterDisplayVal(group.key, val);
@@ -4860,7 +5113,7 @@ window.toggleTableFilter = function (moduleKey, filterKey, filterValue, checked)
   moduleStates[moduleKey].page = 1;
   moduleStates[moduleKey].scrollTop = 0;
 
-  const serverFilteredModules = ['employee', 'employee_active', 'payment', 'invoice', 'request', 'service', 'asset', 'mtr', 'account', 'request_activity_log', 'finance', 'contract', 'action_rules', 'company'];
+  const serverFilteredModules = ['employee', 'employee_active', 'payment', 'invoice', 'request', 'service', 'asset', 'mtr', 'account', 'request_activity_log', 'finance', 'contract', 'action_rules'];
   if (serverFilteredModules.includes(moduleKey)) {
     renderTableView(moduleKey, 1, false);
   } else {
@@ -4886,7 +5139,7 @@ window.clearTableFilters = function (moduleKey) {
   // Manually uncheck to avoid full DOM redraw which resets faceted counts
   document.querySelectorAll(`#view-${moduleKey} .dv-filter-option input[type="checkbox"]`).forEach(cb => cb.checked = false);
 
-  const serverFilteredModules = ['employee', 'employee_active', 'payment', 'invoice', 'request', 'service', 'asset', 'mtr', 'account', 'request_activity_log', 'finance', 'contract', 'action_rules', 'company'];
+  const serverFilteredModules = ['employee', 'employee_active', 'payment', 'invoice', 'request', 'service', 'asset', 'mtr', 'account', 'request_activity_log', 'finance', 'contract', 'action_rules'];
   if (serverFilteredModules.includes(moduleKey)) {
     renderTableView(moduleKey, 1, false);
   } else {
@@ -4927,6 +5180,59 @@ window.toggleTableFilterSidebar = function (moduleKey) {
   }
 };
 
+window.initSidebarResizer = function (moduleOrViewKey, isDashboard = false) {
+  const sidebarId = isDashboard ? `dashboard-filter-sidebar-${moduleOrViewKey}` : `table-filter-sidebar-${moduleOrViewKey}`;
+  const sidebar = document.getElementById(sidebarId);
+  if (!sidebar) return;
+
+  // Insert resizer element after sidebar if not already present
+  let resizer = sidebar.nextElementSibling;
+  if (!resizer || !resizer.classList.contains('dv-sidebar-resizer')) {
+    resizer = document.createElement('div');
+    resizer.className = 'dv-sidebar-resizer';
+    sidebar.parentNode.insertBefore(resizer, sidebar.nextSibling);
+  }
+
+  let startX, startWidth;
+
+  function onMouseDown(e) {
+    startX = e.clientX;
+    startWidth = sidebar.getBoundingClientRect().width;
+    resizer.classList.add('is-dragging');
+    document.body.style.cursor = 'col-resize';
+    document.body.style.userSelect = 'none';
+
+    document.addEventListener('mousemove', onMouseMove);
+    document.addEventListener('mouseup', onMouseUp);
+  }
+
+  function onMouseMove(e) {
+    const deltaX = e.clientX - startX;
+    let newWidth = startWidth + deltaX;
+    // Constrain width
+    if (newWidth < 180) newWidth = 180;
+    if (newWidth > 600) newWidth = 600;
+    
+    sidebar.style.width = newWidth + 'px';
+    // Save to localStorage
+    localStorage.setItem('crc-filter-sidebar-width', newWidth + 'px');
+  }
+
+  function onMouseUp() {
+    resizer.classList.remove('is-dragging');
+    document.body.style.cursor = '';
+    document.body.style.userSelect = '';
+    document.removeEventListener('mousemove', onMouseMove);
+    document.removeEventListener('mouseup', onMouseUp);
+  }
+
+  if (resizer._listenerAttached) {
+    resizer.removeEventListener('mousedown', resizer._listenerAttached);
+  }
+  resizer.addEventListener('mousedown', onMouseDown);
+  resizer._listenerAttached = onMouseDown;
+};
+
 window.drawFilterSidebar = function (moduleKey) {
   const sidebar = document.querySelector(`#view-${moduleKey} .dv-filter-sidebar`);
   if (!sidebar) return;
@@ -4936,7 +5242,7 @@ window.drawFilterSidebar = function (moduleKey) {
   const dropdownFiltersHTML = buildDropdownFiltersHTML(moduleKey);
 
   sidebar.innerHTML = `
-    <div class="dv-filter-header" onclick="toggleMobileFilterSidebarCollapse('${moduleKey}', this)" style="display:flex; align-items:center; gap:6px; padding:2px 2px; font-size:12px; font-weight:700; color:var(--text-primary); border-bottom:1px solid var(--border-light); flex-shrink:0; cursor:pointer; user-select:none;">
+    <div class="dv-filter-header" onclick="toggleMobileFilterSidebarCollapse('${moduleKey}', this)">
       <span class="material-symbols-rounded" style="font-size:14px; color:var(--accent);">filter_list</span>
       <span>Filters</span>
       <span id="dv-filter-collapse-btn" class="material-symbols-rounded" style="font-size:16px; color:var(--text-muted); transition: transform 0.2s; margin-left:4px;">${isCollapsed ? 'expand_more' : 'expand_less'}</span>
@@ -5111,46 +5417,6 @@ async function renderTableView(moduleKey, page = 1, skipFetch = false) {
   const content = document.getElementById('content');
 
   let seatWidgetHTML = '';
-  if (moduleKey === 'employee') {
-    try {
-      const summary = await apiGet('/employees/seat-summary');
-      if (summary) {
-        const limitStr = summary.seat_limit === -1 ? (typeof t === 'function' ? t('seat.unlimited', 'Unlimited') : 'Unlimited') : summary.seat_limit;
-        const isOver = summary.seat_limit !== -1 && summary.seat_count >= summary.seat_limit;
-        const statusColor = isOver ? '#EF4444' : '#10B981';
-        const bgColor = isOver ? '#FEF2F2' : '#ECFDF5';
-        const borderColor = isOver ? '#FCA5A5' : '#A7F3D0';
-        const progressPercent = summary.seat_limit > 0 ? Math.min(100, Math.round((summary.seat_count / summary.seat_limit) * 100)) : 0;
-
-        seatWidgetHTML = `
-          <div class="seat-summary-banner" style="margin: 16px 24px 0 24px; padding: 16px; background: ${bgColor}; border: 1px solid ${borderColor}; border-radius: 12px; display: flex; align-items: center; justify-content: space-between; font-family: 'Inter', sans-serif; flex-shrink: 0;">
-            <div style="display: flex; align-items: center; gap: 12px;">
-              <div style="width: 48px; height: 48px; border-radius: 10px; background: ${isOver ? '#FEE2E2' : '#D1FAE5'}; display: flex; align-items: center; justify-content: center;">
-                <span class="material-symbols-rounded" style="color: ${statusColor}; font-size: 24px;">group</span>
-              </div>
-              <div>
-                <h4 style="margin: 0 0 4px 0; font-size: 14px; font-weight: 600; color: #1F2937;">${t('seat.banner_title', 'App Access Seat Status')}</h4>
-                <p style="margin: 0; font-size: 12px; color: #4B5563;">
-                  ${t('seat.current_plan', 'Plan')}: <strong>${summary.plan_name || 'Starter'}</strong> | 
-                  ${t('seat.usage', 'Usage')}: <strong style="color: ${statusColor};">${summary.seat_count}</strong> / <strong>${limitStr}</strong>
-                </p>
-              </div>
-            </div>
-            ${summary.seat_limit > 0 ? `
-            <div style="display: flex; flex-direction: column; align-items: flex-end; gap: 6px; width: 180px;">
-              <div style="width: 100%; background: #E5E7EB; height: 8px; border-radius: 4px; overflow: hidden;">
-                <div style="width: ${progressPercent}%; background: ${statusColor}; height: 100%; border-radius: 4px; transition: width 0.3s ease;"></div>
-              </div>
-              <span style="font-size: 11px; color: #6B7280; font-weight: 500;">${progressPercent}% ${t('seat.used_label', 'Used')}</span>
-            </div>
-            ` : ''}
-          </div>
-        `;
-      }
-    } catch (err) {
-      console.warn('Failed to load seat summary widget:', err);
-    }
-  }
 
   if (moduleKey === 'finance_logs') {
     getSelectOptions('contract').catch(() => { });
@@ -5251,7 +5517,7 @@ async function renderTableView(moduleKey, page = 1, skipFetch = false) {
           }
         }
         // Cache original unfiltered data for client-side filtered modules (preserves filter sidebar counts)
-        const serverFilteredModules = ['employee', 'employee_active', 'payment', 'invoice', 'request', 'service', 'asset', 'mtr', 'account', 'request_activity_log', 'contract', 'action_rules', 'company'];
+        const serverFilteredModules = ['employee', 'employee_active', 'payment', 'invoice', 'request', 'service', 'asset', 'mtr', 'account', 'request_activity_log', 'contract', 'action_rules'];
         if (!serverFilteredModules.includes(moduleKey) && filterParams === '') {
           originalClientData[moduleKey] = [...data];
         }
@@ -5303,7 +5569,7 @@ async function renderTableView(moduleKey, page = 1, skipFetch = false) {
     ` : '';
 
     // Keep topbar clean
-    document.getElementById('topbar-actions-custom').innerHTML = '';
+    const _tbAct = document.getElementById('topbar-actions-custom'); if (_tbAct) _tbAct.innerHTML = '';
 
     const dropdownFiltersHTML = buildDropdownFiltersHTML(moduleKey);
     const isSidebarModule = (moduleKey === 'employee' || moduleKey === 'employee_active' || moduleKey === 'payment' || moduleKey === 'invoice' || moduleKey === 'request' || moduleKey === 'service' || moduleKey === 'asset' || moduleKey === 'mtr' || moduleKey === 'account' || moduleKey === 'my_company' || moduleKey === 'request_activity_log' || moduleKey === 'finance' || moduleKey === 'operation_program' || moduleKey === 'contract' || !!(mod && mod.groupBy));
@@ -5359,9 +5625,7 @@ async function renderTableView(moduleKey, page = 1, skipFetch = false) {
       content.innerHTML = `
   <div class="view active" id="view-${moduleKey}" style="display:flex; flex-direction:column; height:100%; overflow:hidden; background:#FFFFFF; font-family:'Inter',sans-serif;">
 
-    <!-- User Seat Banner (if employee module) -->
-    ${seatWidgetHTML}
-
+    
     <!-- Search Header (full width, below KPI cards) -->
     <div class="dv-search-header" style="padding:12px 24px; display:flex; gap:12px; align-items:center; border-bottom:1px solid #E5E7EB; background:#ffffff; flex-shrink:0; height:72px;">
       <div style="position:relative; flex:1; min-width:200px; height:48px;">
@@ -5374,7 +5638,7 @@ async function renderTableView(moduleKey, page = 1, skipFetch = false) {
     <!-- Split Layout: Filter Sidebar (left 260px) + Table Area (right) -->
     <div class="dv-main-layout" style="flex:1; display:flex; min-height:0; overflow:hidden; background:#ffffff; gap:0;">
       <!-- Left Filter Sidebar -->
-      <div class="dv-filter-sidebar ${window.tableFilterSidebarHidden[moduleKey] ? 'is-hidden' : ''}" id="table-filter-sidebar-${moduleKey}" style="width:260px; flex-shrink:0; background:#ffffff; border-right:1px solid #E5E7EB; overflow-y:auto; display:flex; flex-direction:column; padding:16px;">
+      <div class="dv-filter-sidebar ${window.tableFilterSidebarHidden[moduleKey] ? 'is-hidden' : ''}" id="table-filter-sidebar-${moduleKey}">
       </div>
 
       <!-- Right: Table Area -->
@@ -5383,7 +5647,7 @@ async function renderTableView(moduleKey, page = 1, skipFetch = false) {
           <table class="data-table">
             <thead>
               <tr class="header-row">
-                ${['permissions', 'exception_rules', 'action_rules', 'contract', 'request', 'payment', 'invoice', 'my_request', 'my_approval', 'my_task', 'my_team'].includes(moduleKey) ? `
+                ${['permissions', 'exception_rules', 'action_rules', 'contract', 'request', 'payment', 'invoice', 'my_request', 'my_approval', 'my_task', 'my_team', 'finance_logs'].includes(moduleKey) ? `
                   <th style="width: 40px; text-align: center;">
                     <input type="checkbox" id="bulk-select-all" onclick="toggleSelectAllRows('${moduleKey}', this)">
                   </th>
@@ -5414,6 +5678,7 @@ async function renderTableView(moduleKey, page = 1, skipFetch = false) {
   </style>
   `;
       drawFilterSidebar(moduleKey);
+      initSidebarResizer(moduleKey, false);
     } else {
 
       content.innerHTML = `
@@ -5437,7 +5702,7 @@ async function renderTableView(moduleKey, page = 1, skipFetch = false) {
         <table class="data-table">
           <thead>
             <tr class="header-row">
-              ${['permissions', 'exception_rules', 'action_rules', 'contract', 'request', 'payment', 'invoice', 'my_request', 'my_approval', 'my_task', 'my_team'].includes(moduleKey) ? `
+              ${['permissions', 'exception_rules', 'action_rules', 'contract', 'request', 'payment', 'invoice', 'my_request', 'my_approval', 'my_task', 'my_team', 'finance_logs'].includes(moduleKey) ? `
                 <th style="width: 40px; text-align: center;">
                   <input type="checkbox" id="bulk-select-all" onclick="toggleSelectAllRows('${moduleKey}', this)">
                 </th>
@@ -5499,7 +5764,7 @@ window.changePage = function (moduleKey, page) {
   if (moduleStates[moduleKey]) moduleStates[moduleKey].scrollTop = 0;
 
   const dropdownFilters = activeDropdownFilters[moduleKey] || {};
-  const serverFilteredModules = ['employee', 'employee_active', 'payment', 'invoice', 'request', 'service', 'asset', 'mtr', 'account', 'request_activity_log', 'contract', 'action_rules', 'company'];
+  const serverFilteredModules = ['employee', 'employee_active', 'payment', 'invoice', 'request', 'service', 'asset', 'mtr', 'account', 'request_activity_log', 'contract', 'action_rules'];
   const isGlobalFetch = !serverFilteredModules.includes(moduleKey) && Object.keys(dropdownFilters).length > 0;
 
   if (isGlobalFetch && currentData && currentData.length > 50) {
@@ -5651,15 +5916,53 @@ window.resolveVirtualColumn = function (moduleKey, colKey, row) {
   }
   if (moduleKey === 'my_location' && colKey === 'location_label') {
     const code = row.location_code || '';
-    const empName = (typeof resolveSelectDisplayVal === 'function' ? resolveSelectDisplayVal('employee', row.responsible_employee) : '') || row.responsible_employee || '';
     const type = row.type || '';
-    const address = row.address || '';
-    return [code, empName, type, address].filter(Boolean).join('-');
+    const compVal = row.my_company || row.company_shortname || '';
+    let compShortName = compVal;
+    if (typeof selectCache !== 'undefined' && selectCache['my_company']) {
+      const matched = selectCache['my_company'].find(c => String(c.my_company_id) === String(compVal) || String(c.company_shortname) === String(compVal));
+      if (matched) compShortName = matched.company_shortname || '';
+    }
+    return [code, type, compShortName].filter(Boolean).join(' | ');
   }
   if (moduleKey === 'company' && colKey === 'counter_party_label') {
     const shortVal = (row.company_shortname || '').trim();
     const fullVal = (row.company_fullname || '').trim();
     return [shortVal, fullVal].filter(Boolean).join(' | ');
+  }
+  if (moduleKey === 'department' && colKey === 'department_label') {
+    const deptName = row.department_name || '';
+    const compVal = row.company_shortname || row.company_id || '';
+    let compShortName = compVal;
+    if (typeof selectCache !== 'undefined' && selectCache['my_company']) {
+      const matched = selectCache['my_company'].find(c => String(c.my_company_id) === String(compVal) || String(c.company_shortname) === String(compVal));
+      if (matched) compShortName = matched.company_shortname || '';
+    }
+    return [deptName, compShortName].filter(Boolean).join(' | ');
+  }
+  if (moduleKey === 'contract') {
+    if (colKey === 'contract_label') {
+      const type = row.type || '';
+      const no = row.contractspood_no || '';
+      const desc = row.contract_name_or_description || '';
+      return [type, no, desc].filter(Boolean).join(' | ');
+    }
+    if (colKey === 'value_before_vat_in_base_currency') {
+      const val = parseFloat(row.value_before_vat) || 0;
+      const rate = parseFloat(row.exchance_rate) || 1;
+      return val * rate;
+    }
+    if (colKey === 'vat_value_in_base_currency') {
+      const vat = parseFloat(row.vat_value) || 0;
+      const rate = parseFloat(row.exchance_rate) || 1;
+      return vat * rate;
+    }
+    if (colKey === 'total_value_in_base_currency') {
+      const val = parseFloat(row.value_before_vat) || 0;
+      const vat = parseFloat(row.vat_value) || 0;
+      const rate = parseFloat(row.exchance_rate) || 1;
+      return (val + vat) * rate;
+    }
   }
   return undefined;
 };
@@ -5728,6 +6031,18 @@ function buildSingleRowHTML(moduleKey, row, parentGroupId = '', visibleCols = nu
     const k = String(col.key).toLowerCase();
     const l = String(col.label).toLowerCase();
 
+    if ((col.key === 'point' || col.key === 'rating_point') && (moduleKey === 'request_rating' || moduleKey === 'rating')) {
+      const pointVal = parseInt(val) || 0;
+      let starsHTML = '';
+      for (let i = 1; i <= 5; i++) {
+        const starColor = i <= pointVal ? '#EAB308' : '#D1D5DB';
+        starsHTML += `<span class="material-symbols-rounded" style="font-size:16px; color:${starColor}; vertical-align:middle; line-height:1;">star</span>`;
+      }
+      const displayStars = `${starsHTML} <span style="font-size:11px; color:var(--text-muted); font-weight:600; margin-left:4px; vertical-align:middle;">(${pointVal})</span>`;
+      let tdStyle = getStickyTableColumnStyle(moduleKey, col.key, false, mod);
+      return `<td class="col-${col.key}" data-label="${escapeHTML(col.label)}" style="${tdStyle}">${displayStars}</td>`;
+    }
+
     if (col.key === 'log_time') {
       val = formatDateTime(val);
     }
@@ -5775,11 +6090,19 @@ function buildSingleRowHTML(moduleKey, row, parentGroupId = '', visibleCols = nu
       }
     }
 
-    if (col.badge && val) {
-      const valLower = String(val).toLowerCase();
-      const cls = valLower === 'active' || valLower === 'approved' || valLower === 'completed' || valLower === 'open' || valLower === 'true' || valLower === 'yes' ? 'badge-active' :
-        ['inactive', 'resigned', 'rejected', 'cancelled', 'closed', 'false', 'no'].includes(valLower) ? 'badge-inactive' : 'badge-blue';
-      return `<td class="col-${col.key}" data-label="${escapeHTML(col.label)}"><span class="badge ${cls}">${t_val(val)}</span></td>`;
+    if ((col.badge || ['status', 'payment_status', 'invoice_status', 'sr_status', 'process_status', 'account_status', 'payment_type', 'billing_status', 'subscription_status'].includes(col.key)) && val !== undefined && val !== null && val !== '') {
+      const translatedVal = (typeof t_val === 'function') ? t_val(val) : String(val);
+      const customColor = row[col.key + '_color'] || null;
+      const valLower = String(translatedVal).toLowerCase().trim();
+      let cls = 'badge-blue';
+      let style = '';
+      if (customColor) {
+        style = `background: ${customColor}15; color: ${customColor}; border: 1px solid ${customColor}33;`;
+      } else {
+        cls = ['active', 'approved', 'completed', 'open', 'true', 'yes', 'hoạt động', 'đã duyệt', 'hoàn thành', 'đã thanh toán', 'đã phát hành', 'khoản thu', 'incoming'].includes(valLower) ? 'badge-active' :
+          ['inactive', 'resigned', 'rejected', 'cancelled', 'canceled', 'closed', 'false', 'no', 'void', 'ngừng hoạt động', 'từ chối', 'đã hủy', 'khoản chi', 'outgoing'].includes(valLower) ? 'badge-inactive' : 'badge-blue';
+      }
+      return `<td class="col-${col.key}" data-label="${escapeHTML(col.label)}"><span class="badge ${cls}" style="${style}">${escapeHTML(translatedVal)}</span></td>`;
     }
 
     if (col.type === 'child_count') {
@@ -5852,7 +6175,7 @@ function buildSingleRowHTML(moduleKey, row, parentGroupId = '', visibleCols = nu
     }
   }
 
-  const checkboxHTML = ['permissions', 'exception_rules', 'action_rules', 'contract', 'request', 'payment', 'invoice', 'my_request', 'my_approval', 'my_task', 'my_team'].includes(moduleKey) ? `
+  const checkboxHTML = ['permissions', 'exception_rules', 'action_rules', 'contract', 'request', 'payment', 'invoice', 'my_request', 'my_approval', 'my_task', 'my_team', 'finance_logs'].includes(moduleKey) ? `
     <td style="width: 40px; text-align: center;" onclick="event.stopPropagation()">
       <input type="checkbox" class="row-bulk-checkbox" data-pk="${pkVal}" onchange="handleRowCheckboxChange('${moduleKey}')">
     </td>
@@ -5864,7 +6187,7 @@ function buildSingleRowHTML(moduleKey, row, parentGroupId = '', visibleCols = nu
     <td class="request-row-menu-cell" onclick="event.stopPropagation()">
       <button class="row-action-menu-btn" title="Quick actions"
         onclick="toggleRowActionMenu('${moduleKey}', '${pkVal}', this, event)">
-        <span class="material-symbols-rounded" style="font-size:18px; pointer-events:none; color: #EAB308;">bolt</span>
+        <span class="material-symbols-rounded" style="font-size:18px; pointer-events:none; color: #64748B;">more_vert</span>
       </button>
     </td>
   ` : '';
@@ -6078,27 +6401,7 @@ window.toggleRowActionMenu = async function (moduleKey, pkVal, btn, event) {
       `);
     }
 
-    if (['contract', 'invoice', 'payment'].includes(moduleKey)) {
-      const allocateActionId = moduleKey === 'payment' ? 'split_payment' : `allocate_${moduleKey}`;
-      if (window.isActionAllowed(moduleKey, allocateActionId)) {
-        allItems.push(`
-          <button class="row-action-dropdown-item" onclick="closeRowActionDropdown(); openAllocateProgramModal('${moduleKey}', '${pkVal}')" style="color: #2563EB;">
-            <span class="material-symbols-rounded" style="font-size:15px; color: #2563EB;">bolt</span>
-            <span>Quick Allocate</span>
-          </button>
-        `);
-      }
-      if (moduleKey === 'payment') {
-        if (window.isActionAllowed('payment', 'split_payment')) {
-          allItems.push(`
-            <button class="row-action-dropdown-item" onclick="closeRowActionDropdown(); showSplitPaymentModal('${pkVal}').then(() => applyAllFilters('${moduleKey}'))" style="color: #4b5563;">
-              <span class="material-symbols-rounded" style="font-size:15px; color: #4b5563;">call_split</span>
-              <span>Manual Allocate</span>
-            </button>
-          `);
-        }
-      }
-    }
+
 
     if (Array.isArray(dynamicActions)) {
       dynamicActions.forEach(act => {
@@ -6185,7 +6488,7 @@ function applyAllFilters(moduleKey) {
   const countEl = document.getElementById(`count-${moduleKey}`);
   if (!tbody) return;
 
-  const serverFilteredModules = ['employee', 'employee_active', 'payment', 'invoice', 'request', 'service', 'asset', 'mtr', 'account', 'request_activity_log', 'finance', 'contract', 'action_rules', 'company'];
+  const serverFilteredModules = ['employee', 'employee_active', 'payment', 'invoice', 'request', 'service', 'asset', 'mtr', 'account', 'request_activity_log', 'finance', 'contract', 'action_rules'];
   const mod = MODULES[moduleKey];
   const colFilters = activeColumnFilters[moduleKey] || {};
   const dropdownFilters = activeDropdownFilters[moduleKey] || {};
@@ -8028,19 +8331,19 @@ function showAssignTaskModal(currentRecord) {
       <div class="modal" style="max-width:850px; width:95%; min-height:550px; max-height:85vh; display:flex; flex-direction:column; background:var(--bg-secondary); border:1px solid var(--border); border-radius:12px; box-shadow:var(--shadow); font-family:'Inter', sans-serif;">
         <div class="modal-header" style="border-bottom:1px solid var(--border); padding:20px 24px;">
           <div>
-            <h3 style="margin:0;font-size:18px;font-weight:700;color:var(--text-primary);display:flex;align-items:center;gap:8px;"><span class="material-symbols-rounded" style="color:#F97316;">task</span> Assign Task Details</h3>
-            <p style="margin:4px 0 0;font-size:12px;color:var(--text-muted);">Assign tasks to employees and set individual details below.</p>
+            <h3 style="margin:0;font-size:18px;font-weight:700;color:var(--text-primary);display:flex;align-items:center;gap:8px;"><span class="material-symbols-rounded" style="color:#F97316;">task</span> ${typeof t === 'function' ? t('assign_task.modal_title', 'Chi tiết Giao việc') : 'Assign Task Details'}</h3>
+            <p style="margin:4px 0 0;font-size:12px;color:var(--text-muted);">${typeof t === 'function' ? t('assign_task.description', 'Giao công việc cho nhân viên và thiết lập chi tiết bên dưới.') : 'Assign tasks to employees and set individual details below.'}</p>
           </div>
           <button id="atm-close-x" class="modal-close" style="color:var(--text-muted); background:none; border:none; cursor:pointer; font-size:20px; width:32px; height:32px; display:flex; align-items:center; justify-content:center; border-radius:6px;">✕</button>
         </div>
 
         <div class="modal-body" style="display:flex; flex-direction:column; gap:16px; padding:20px 24px; overflow-y:auto; flex:1;">
           <div>
-            <label style="display:block;font-size:12px;font-weight:600;color:var(--text-primary);margin-bottom:6px;">SELECT ASSIGNEES <span style="color:#EF4444;">*</span></label>
+            <label style="display:block;font-size:12px;font-weight:600;color:var(--text-primary);margin-bottom:6px;">${typeof t === 'function' ? t('assign_task.select_assignees', 'CHỌN NHÂN VIÊN GIAO VIỆC') : 'SELECT ASSIGNEES'} <span style="color:#EF4444;">*</span></label>
             <div class="searchable-multiselect-container" style="position: relative; width: 100%;">
               <div class="multiselect-trigger" style="display: flex; flex-wrap: wrap; gap: 6px; align-items: center; min-height: 44px; padding: 6px 12px; cursor: pointer; background: var(--bg-primary); border: 1px solid var(--border); border-radius: 8px; box-sizing: border-box;">
                 <div class="selected-pills" style="display: flex; flex-wrap: wrap; gap: 6px;"></div>
-                <input type="text" class="multiselect-search-input" placeholder="Search and select employees..." style="border: none; outline: none; background: transparent; flex: 1; min-width: 120px; font-size: 13px; padding: 0; margin: 0; height: 28px; color: var(--text-primary); font-family: inherit;" autocomplete="off" />
+                <input type="text" class="multiselect-search-input" placeholder="${typeof t === 'function' ? t('assign_task.search_placeholder', 'Tìm kiếm và chọn nhân viên...') : 'Search and select employees...'}" style="border: none; outline: none; background: transparent; flex: 1; min-width: 120px; font-size: 13px; padding: 0; margin: 0; height: 28px; color: var(--text-primary); font-family: inherit;" autocomplete="off" />
                 <span class="material-symbols-rounded" style="color: var(--text-muted); margin-left: auto; font-size: 20px; pointer-events: none;">arrow_drop_down</span>
               </div>
               <div class="multiselect-dropdown-list" style="display: none; position: absolute; top: 100%; left: 0; right: 0; background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 8px; margin-top: 4px; max-height: 180px; overflow-y: auto; z-index: 10000; box-shadow: var(--shadow); box-sizing: border-box; text-align: left;">
@@ -8053,8 +8356,8 @@ function showAssignTaskModal(currentRecord) {
         </div>
 
         <div class="modal-footer" style="padding:14px 24px; border-top:1px solid var(--border); display:flex; gap:12px; justify-content:flex-end;">
-          <button id="atm-cancel" class="btn btn-secondary" style="font-weight:600;">Cancel</button>
-          <button id="atm-confirm" class="btn btn-primary" style="font-weight:600; background:#F97316; border-color:#F97316; color:#fff;">Start Task</button>
+          <button id="atm-cancel" class="btn btn-secondary" style="font-weight:600;">${typeof t === 'function' ? t('btn.cancel', 'Huỷ') : 'Cancel'}</button>
+          <button id="atm-confirm" class="btn btn-primary" style="font-weight:600; background:#F97316; border-color:#F97316; color:#fff;">${typeof t === 'function' ? t('assign_task.start_task', 'Bắt đầu giao việc') : 'Start Task'}</button>
         </div>
       </div>
     `;
@@ -8615,8 +8918,8 @@ window.executeAction = async function (actionId, moduleKey, pkVal) {
     const pStatus = await showCustomPrompt("Re-update Process Status", "Please select new process status:", currentProcessStatus, "", fieldConfig);
     if (!pStatus) return;
     extraData.process_status = pStatus;
-  } else if (actionId === 'split_payment') {
-    await showSplitPaymentModal(currentRecord);
+  } else if (actionId === 'split_payment' || actionId === 'allocate_contract' || actionId === 'allocate_invoice') {
+    await openAllocateProgramModal(moduleKey, pkVal);
     return;
   } else if (actionId === 'payment_paid' || actionId === 'payment_change_mtr') {
     // Lấy danh sách MTR thuộc account của payment này
@@ -9188,19 +9491,31 @@ function buildDetailViewHTML(moduleKey, record) {
 
     // Dynamically build Status Grid
     let statusGridHTML = '';
-    const buildStatusColumn = (label, val) => {
+    const buildStatusColumn = (label, val, customColor) => {
+      let labelKey = '';
+      if (label === 'Status') labelKey = 'col.status';
+      else if (label === 'Process') labelKey = 'col.process_status';
+      else if (label === 'Process Status') labelKey = 'col.process_status';
+      else if (label === 'Payment Status') labelKey = 'col.payment_status';
+      else if (label === 'Account Status') labelKey = 'col.account_status';
+      else if (label === 'Action') labelKey = 'col.action';
+      else labelKey = 'col.' + String(label).toLowerCase().replace(/\s+/g, '_');
+
+      const translatedLabel = typeof t === 'function' ? t(labelKey, label) : label;
+      const translatedVal = typeof t_val === 'function' ? t_val(val) : val;
+
       return `
         <div style="font-size:10px; display: flex; flex-direction: column; justify-content: space-between; gap: 4px; align-items: center; flex: 1; min-width: 0; text-align: center;">
-          <span style="color: #6B7280; font-size:9px; font-weight:600; text-transform:uppercase; letter-spacing:0.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; width: 100%;">${label}</span>
-          <span style="display:inline-flex; align-items:center; justify-content:center; padding: 4px 8px; border-radius: 6px; font-size: 11px; font-weight: 600; margin-top: 2px; ${getBadgeStyles(val)}">${escapeHTML(val)}</span>
+          <span style="color: #6B7280; font-size:9px; font-weight:600; text-transform:uppercase; letter-spacing:0.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; width: 100%;">${translatedLabel}</span>
+          <span style="display:inline-flex; align-items:center; justify-content:center; padding: 4px 8px; border-radius: 6px; font-size: 11px; font-weight: 600; margin-top: 2px; ${getBadgeStyles(val, customColor)}">${escapeHTML(translatedVal)}</span>
         </div>
       `;
     };
 
     if (['request', 'my_request', 'my_approval', 'my_task', 'my_team'].includes(activeViewName)) {
       const cols = [
-        buildStatusColumn('Status', record.sr_status || 'Draft'),
-        buildStatusColumn('Process', record.process_status || 'Not started yet')
+        buildStatusColumn('Status', record.sr_status_key || record.sr_status || 'Draft', record.sr_status_color),
+        buildStatusColumn('Process', record.process_status_key || record.process_status || 'Not started yet', record.process_status_color)
       ];
 
       statusGridHTML = `
@@ -9211,7 +9526,7 @@ function buildDetailViewHTML(moduleKey, record) {
     } else if (activeViewName === 'support') {
       const processLabel = (typeof t === 'function') ? t('col.process_status', 'Process Status') : 'Process Status';
       const cols = [
-        buildStatusColumn(processLabel, record.process_status || 'Processing')
+        buildStatusColumn(processLabel, record.process_status_key || record.process_status || 'Processing', record.process_status_color)
       ];
       statusGridHTML = `
         <div style="display: flex; justify-content: space-between; align-items: stretch; gap: 8px; width: 100%; border: 1px solid #E5E7EB; border-radius: 8px; padding: 12px 16px; background: #F8FAFC;">
@@ -9220,7 +9535,7 @@ function buildDetailViewHTML(moduleKey, record) {
       `;
     } else if (activeViewName === 'payment') {
       const cols = [
-        buildStatusColumn('Payment Status', record.payment_status || 'Pending')
+        buildStatusColumn('Payment Status', record.payment_status_key || record.payment_status || 'Pending', record.payment_status_color)
       ];
       statusGridHTML = `
         <div style="display: flex; justify-content: space-between; align-items: stretch; gap: 8px; width: 100%; border: 1px solid #E5E7EB; border-radius: 8px; padding: 12px 16px; background: #F8FAFC;">
@@ -9228,10 +9543,12 @@ function buildDetailViewHTML(moduleKey, record) {
         </div>
       `;
     } else {
-      let statusVal = record.status || record.account_status || record.payment_status || 'Active';
+      let statusVal = record.status_key || record.status || record.account_status_key || record.account_status || record.payment_status_key || record.payment_status || 'Active';
+      let customColor = record.status_color || record.account_status_color || record.payment_status_color || null;
       let label = 'Status';
       if (activeViewName === 'account') {
-        statusVal = record.account_status || 'Open';
+        statusVal = record.account_status_key || record.account_status || 'Open';
+        customColor = record.account_status_color || null;
         label = 'Account Status';
       } else if (activeViewName === 'request_activity_log') {
         statusVal = record.action || 'Logged';
@@ -9239,15 +9556,15 @@ function buildDetailViewHTML(moduleKey, record) {
       }
       statusGridHTML = `
         <div style="display: flex; justify-content: space-between; align-items: stretch; gap: 8px; width: 100%; border: 1px solid #E5E7EB; border-radius: 8px; padding: 12px 16px; background: #F8FAFC;">
-          ${buildStatusColumn(label, statusVal)}
+          ${buildStatusColumn(label, statusVal, customColor)}
         </div>
       `;
     }
 
     const requestDetailViews = ['my_request', 'my_approval', 'my_task', 'my_team'];
-    const detailProcessStatus = String(record.process_status || '').trim().toLowerCase();
+    const detailProcessStatus = Number(record.process_status);
     const canShowDetailChildren = !requestDetailViews.includes(activeViewName) ||
-      ['processing', 'completed'].includes(detailProcessStatus);
+      [8, 9].includes(detailProcessStatus) || ['processing', 'completed'].includes(String(record.process_status || '').toLowerCase());
 
     const allChildren = [];
     if (moduleKey === 'target_table') {
@@ -9267,8 +9584,8 @@ function buildDetailViewHTML(moduleKey, record) {
       if (record && (record.log !== undefined || record.logs !== undefined) && !childrenToPush.includes('logs')) {
         childrenToPush.push('logs');
       }
-      const pStatus = (record.process_status || '').trim().toLowerCase();
-      const isStatusAllowed = ['processing', 'completed'].includes(pStatus);
+      const pStatus = Number(record.process_status);
+      const isStatusAllowed = [8, 9].includes(pStatus) || ['processing', 'completed'].includes(String(record.process_status || '').toLowerCase());
 
       let elementsVal = record.elements || record.policy_elements;
       if (!elementsVal) {
@@ -9297,8 +9614,8 @@ function buildDetailViewHTML(moduleKey, record) {
           if (childKey === 'service') return activeElements.includes('SERVICE');
           if (childKey === 'asset') return activeElements.includes('ASSET');
           if (childKey === 'contract') return activeElements.includes('CONTRACT');
-          if (childKey === 'invoice') return activeElements.includes('CONTRACT');
-          if (childKey === 'mtr') return activeElements.includes('CONTRACT');
+          if (childKey === 'invoice') return activeElements.includes('INVOICE') || activeElements.includes('CONTRACT');
+          if (childKey === 'mtr') return activeElements.includes('MTR');
           if (childKey === 'target_table') return activeElements.includes('TARGET TABLE');
           if (childKey === 'assigned_task') return activeElements.includes('ASSIGN_TASK');
         }
@@ -9526,8 +9843,8 @@ function buildDetailViewHTML(moduleKey, record) {
       let labelKey = (fieldCfg && fieldCfg.labelKey) || (colCfg && colCfg.labelKey) || ('col.' + row.key);
       // Dynamic label: counter_party in payment detail view
       if (row.key === 'counter_party' && moduleKey === 'payment') {
-        const pType = (record.payment_type || '').toLowerCase();
-        if (pType === 'incoming') {
+        const pType = Number(record.payment_type);
+        if (pType === 60 || String(record.payment_type || '').toLowerCase() === 'incoming') {
           labelRaw = 'Payment From';
           labelKey = 'col.payment_from';
         } else {
@@ -9537,13 +9854,14 @@ function buildDetailViewHTML(moduleKey, record) {
       }
       const colLabel = (typeof t === 'function' ? t(labelKey, labelRaw) : labelRaw);
 
-      // Proper Case: capitalize first letter of every word
-      let displayLabel = colLabel.replace(/_/g, ' ')
-        .toLowerCase()
-        .replace(/\b\w/g, c => c.toUpperCase());
+      // Proper Case: only apply to raw untranslated English labels to avoid corrupting translated languages (like Vietnamese)
+      let displayLabel = colLabel.replace(/_/g, ' ');
+      if (colLabel === labelRaw) {
+        displayLabel = displayLabel.toLowerCase().replace(/\b\w/g, c => c.toUpperCase());
+      }
 
       let valHTML = '';
-      if (val === null || val === undefined || val === '') {
+      if (val === null || val === undefined || val === '' || (typeof val === 'object' && Object.keys(val).length === 0 && !(val instanceof Date))) {
         valHTML = `<span style="color: #94A3B8; font-style: italic;">—</span>`;
       } else if (row.key === 'rating') {
         let ratingObj = null;
@@ -9639,9 +9957,9 @@ function buildDetailViewHTML(moduleKey, record) {
         if (fieldCfg && fieldCfg.type === 'password') {
           displayVal = '••••••••';
         } else if (['due_date', 'payment_date', 'start_date', 'end_date', 'purchase_date', 'contract_signed_date', 'transaction_date', 'invoice_date'].includes(row.key)) {
-          displayVal = formatDateMON(val);
+          displayVal = formatDateMON(val) || '—';
         } else if (k.endsWith('_date') || l.includes('date') || (typeof val === 'string' && val.match(/^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}/))) {
-          displayVal = formatDateTime(val);
+          displayVal = formatDateTime(val) || '—';
         } else if (isNumericFieldKey(row.key, fieldCfg ? fieldCfg.type : (colCfg ? colCfg.type : null))) {
           if (k.includes('rate')) {
             displayVal = formatExchangeRate(val);
@@ -9652,6 +9970,9 @@ function buildDetailViewHTML(moduleKey, record) {
               displayVal = formatNumber(val);
             }
           }
+        }
+        if (displayVal === '[object Object]' || displayVal === '{}') {
+          displayVal = '—';
         }
 
         let linkIcon = '';
@@ -9780,7 +10101,11 @@ function buildDetailViewHTML(moduleKey, record) {
               displayLvl = 'Tier 3';
             }
             if (displayLvl) {
-              sectionNameText += ` (${displayLvl})`;
+              let formattedLvl = String(displayLvl);
+              if (/^\d+$/.test(formattedLvl)) {
+                formattedLvl = `Tier ${formattedLvl}`;
+              }
+              sectionNameText += ` (${formattedLvl})`;
             }
           }
           const sectionName = sectionNameText.toUpperCase();
@@ -10205,7 +10530,7 @@ async function loadFinanceSummary(parentModuleKey, pkVal, targetId) {
     const buildPayCol = (typ) => {
       const recs = payments.filter(r => (r.payment_type || 'N/A') === typ);
       const total = recs.reduce((s, r) => s + (parseFloat(r.value_in_vnd) || 0), 0);
-      const paid = recs.filter(r => paidStatuses.includes((r.payment_status || '').toLowerCase()))
+      const paid = recs.filter(r => Number(r.payment_status) === 32 || String(r.payment_status || '').toLowerCase() === 'paid')
         .reduce((s, r) => s + (parseFloat(r.value_in_vnd) || 0), 0);
       const pending = total - paid;
       const ratio = total > 0 ? Math.round(paid / total * 100) : 0;
@@ -10306,6 +10631,15 @@ function renderChildCardHTML(childKey, row, displayName, pkVal, visibleCols, mod
     if (val === null || val === undefined) return '';
     const l = String(col.label).toLowerCase();
     const k = String(col.key).toLowerCase();
+    if ((col.key === 'point' || col.key === 'rating_point') && (childKey === 'request_rating' || childKey === 'rating')) {
+      const pointVal = parseInt(val) || 0;
+      let starsHTML = '';
+      for (let i = 1; i <= 5; i++) {
+        const starColor = i <= pointVal ? '#EAB308' : '#D1D5DB';
+        starsHTML += `<span class="material-symbols-rounded" style="font-size:16px; color:${starColor}; vertical-align:middle; line-height:1;">star</span>`;
+      }
+      return `${starsHTML} <span style="font-size:11px; color:var(--text-muted); font-weight:600; margin-left:4px; vertical-align:middle;">(${pointVal})</span>`;
+    }
     if (['due_date', 'payment_date', 'start_date', 'end_date', 'purchase_date', 'contract_signed_date', 'transaction_date', 'invoice_date'].includes(col.key)) {
       return formatDateMON(val);
     } else if (l.includes('date') || k.endsWith('_date')) {
@@ -10599,6 +10933,7 @@ async function loadChildTable(childKey, parentKey, parentPkVal, customData) {
       try {
         const logsRes = await apiGet(`/table/finance_logs?payment_id=${encodeURIComponent(parentPkVal)}&source=${sourceName}&summary=false&limit=1000`);
         logs = logsRes.data && Array.isArray(logsRes.data) ? logsRes.data : (Array.isArray(logsRes) ? logsRes : []);
+        logs = logs.filter(s => !s.deleted_at);
       } catch (e) {
         console.warn('Failed to fetch finance logs for payment splits:', e);
         logs = [];
@@ -11189,8 +11524,11 @@ async function loadChildTable(childKey, parentKey, parentPkVal, customData) {
 
       let htmlParts = [];
       for (const [type, info] of Object.entries(groups)) {
-        const color = type === 'Selling' ? '#047857' : (type === 'Buying' ? '#B91C1C' : '#475569');
-        htmlParts.push(`<span style="white-space:nowrap; flex-shrink:0;">${type}: <span style="color:${color}; font-weight:700;">${formatNumber(info.sum)} ${info.cur}</span> (${info.count} contracts)</span>`);
+        const isSelling = Number(type) === 69 || String(type).toLowerCase() === 'selling';
+        const isBuying = Number(type) === 70 || String(type).toLowerCase() === 'buying';
+        const color = isSelling ? '#047857' : (isBuying ? '#B91C1C' : '#475569');
+        const typeDisplay = typeof t_val === 'function' ? t_val(type) : type;
+        htmlParts.push(`<span style="white-space:nowrap; flex-shrink:0;">${typeDisplay}: <span style="color:${color}; font-weight:700;">${formatNumber(info.sum)} ${info.cur}</span> (${info.count} contracts)</span>`);
       }
 
       if (sumSpan && htmlParts.length > 0) {
@@ -11576,7 +11914,7 @@ async function loadChildTable(childKey, parentKey, parentPkVal, customData) {
               ['payment', 'contract', 'invoice'].includes(childKey) ||
               (childKey === 'mtr' && parentKey === 'account') ||
               (['request', 'my_request', 'my_approval', 'my_task', 'my_team', 'my_company'].includes(parentKey) && isChildTableActionAllowed(childKey, 'add', parentKey))
-            ) ? `<th style="padding: 12px 14px; text-align: center; font-size:11px; font-weight: 600; text-transform: uppercase; color: #64748B; letter-spacing: 0.5px; white-space: nowrap; width: 50px;">Actions</th>` : ''}
+            ) ? `<th style="padding: 12px 14px; text-align: center; font-size:11px; font-weight: 600; text-transform: uppercase; color: #64748B; letter-spacing: 0.5px; white-space: nowrap; width: 50px;">${t('col.actions', 'Actions')}</th>` : ''}
                          ${cols.map(c => `<th style="padding: 12px 14px; text-align: left; font-size:11px; font-weight: 600; text-transform: uppercase; color: #64748B; letter-spacing: 0.5px; white-space: nowrap;">${escapeHTML(t(c.labelKey || ('col.' + c.key), c.label))}</th>`).join('')}
                        </tr>
                      </thead>
@@ -11602,7 +11940,7 @@ async function loadChildTable(childKey, parentKey, parentPkVal, customData) {
                              ${['payment', 'contract', 'invoice'].includes(childKey) ? `
                                 <td style="padding: 6px 14px; text-align: center;" onclick="event.stopPropagation();">
                                   <button type="button" class="row-action-menu-btn" title="Quick actions" onclick="toggleRowActionMenu('${childKey}', '${pkVal}', this, event)">
-                                    <span class="material-symbols-rounded" style="font-size:18px; pointer-events:none; color: #EAB308;">bolt</span>
+                                    <span class="material-symbols-rounded" style="font-size:18px; pointer-events:none; color: #64748B;">more_vert</span>
                                   </button>
                                 </td>
                               ` : (childKey === 'mtr' && parentKey === 'account') ? `
@@ -11637,12 +11975,31 @@ async function loadChildTable(childKey, parentKey, parentPkVal, customData) {
                   displayVal = formatNumber(val);
                 }
 
+                if ((c.key === 'point' || c.key === 'rating_point') && (childKey === 'request_rating' || childKey === 'rating')) {
+                  const pointVal = parseInt(val) || 0;
+                  let starsHTML = '';
+                  for (let i = 1; i <= 5; i++) {
+                    const starColor = i <= pointVal ? '#EAB308' : '#D1D5DB';
+                    starsHTML += `<span class="material-symbols-rounded" style="font-size:16px; color:${starColor}; vertical-align:middle; line-height:1;">star</span>`;
+                  }
+                  const cellContent = `${starsHTML} <span style="font-size:11px; color:#64748B; font-weight:600; margin-left:4px; vertical-align:middle;">(${pointVal})</span>`;
+                  return `<td style="padding: 12px 14px; font-size: 13px; color: #334155; white-space: nowrap;">${cellContent}</td>`;
+                }
+
                 let cellContentHTML = '';
-                if (c.badge && val) {
-                  const valLower = String(val).toLowerCase();
-                  const cls = valLower === 'active' || valLower === 'approved' || valLower === 'completed' || valLower === 'open' || valLower === 'true' || valLower === 'yes' ? 'badge-active' :
-                    ['inactive', 'resigned', 'rejected', 'cancelled', 'closed', 'false', 'no'].includes(valLower) ? 'badge-inactive' : 'badge-blue';
-                  cellContentHTML = `<span class="badge ${cls}" style="font-size: 11px; padding: 4px 8px; border-radius: 6px;">${escapeHTML(t_val(displayVal))}</span>`;
+                if ((c.badge || ['status', 'payment_status', 'invoice_status', 'sr_status', 'process_status', 'account_status', 'payment_type'].includes(c.key)) && val !== undefined && val !== null && val !== '') {
+                  const translatedVal = (typeof t_val === 'function') ? t_val(val) : String(val);
+                  const customColor = row[c.key + '_color'] || null;
+                  const valLower = String(translatedVal).toLowerCase().trim();
+                  let cls = 'badge-blue';
+                  let style = '';
+                  if (customColor) {
+                    style = `background: ${customColor}15; color: ${customColor}; border: 1px solid ${customColor}33;`;
+                  } else {
+                    cls = ['active', 'approved', 'completed', 'open', 'true', 'yes', 'hoạt động', 'đã duyệt', 'hoàn thành', 'đã thanh toán', 'đã phát hành', 'khoản thu', 'incoming'].includes(valLower) ? 'badge-active' :
+                      ['inactive', 'resigned', 'rejected', 'cancelled', 'canceled', 'closed', 'false', 'no', 'void', 'ngừng hoạt động', 'từ chối', 'đã hủy', 'khoản chi', 'outgoing'].includes(valLower) ? 'badge-inactive' : 'badge-blue';
+                  }
+                  cellContentHTML = `<span class="badge ${cls}" style="font-size: 11px; padding: 4px 8px; border-radius: 6px; ${style}">${escapeHTML(translatedVal)}</span>`;
                 } else {
                   const display = displayVal.length > 80 ? displayVal.substring(0, 78) + '…' : displayVal;
                   cellContentHTML = escapeHTML(display);
@@ -11713,11 +12070,19 @@ async function loadChildTable(childKey, parentKey, parentPkVal, customData) {
                 displayVal = formatNumber(val);
               }
 
-              if (c.badge && val) {
-                const valLower = String(val).toLowerCase();
-                const cls = valLower === 'active' || valLower === 'approved' || valLower === 'completed' || valLower === 'open' || valLower === 'true' || valLower === 'yes' ? 'badge-active' :
-                  ['inactive', 'resigned', 'rejected', 'cancelled', 'closed', 'false', 'no'].includes(valLower) ? 'badge-inactive' : 'badge-blue';
-                return `<td style="padding: 10px 14px; font-size:12px; white-space: nowrap;"><span class="badge ${cls}">${escapeHTML(t_val(displayVal))}</span></td>`;
+              if ((c.badge || ['status', 'payment_status', 'invoice_status', 'sr_status', 'process_status', 'account_status', 'payment_type'].includes(c.key)) && val !== undefined && val !== null && val !== '') {
+                const translatedVal = (typeof t_val === 'function') ? t_val(val) : String(val);
+                const customColor = row[c.key + '_color'] || null;
+                const valLower = String(translatedVal).toLowerCase().trim();
+                let cls = 'badge-blue';
+                let style = '';
+                if (customColor) {
+                  style = `background: ${customColor}15; color: ${customColor}; border: 1px solid ${customColor}33;`;
+                } else {
+                  cls = ['active', 'approved', 'completed', 'open', 'true', 'yes', 'hoạt động', 'đã duyệt', 'hoàn thành', 'đã thanh toán', 'đã phát hành', 'khoản thu', 'incoming'].includes(valLower) ? 'badge-active' :
+                    ['inactive', 'resigned', 'rejected', 'cancelled', 'canceled', 'closed', 'false', 'no', 'void', 'ngừng hoạt động', 'từ chối', 'đã hủy', 'khoản chi', 'outgoing'].includes(valLower) ? 'badge-inactive' : 'badge-blue';
+                }
+                return `<td style="padding: 10px 14px; font-size:12px; white-space: nowrap;"><span class="badge ${cls}" style="${style}">${escapeHTML(translatedVal)}</span></td>`;
               }
 
               const display = displayVal.length > 80 ? displayVal.substring(0, 78) + '…' : displayVal;
@@ -12166,6 +12531,8 @@ async function handleOperationProgramCompanyChange() {
 window.handleContractTypeChange = async function (typeSelect) {
   if (!typeSelect) return;
   const typeVal = typeSelect.value;
+  const isSelling = Number(typeVal) === 69 || String(typeVal).toLowerCase() === 'selling';
+  const isBuying = Number(typeVal) === 70 || String(typeVal).toLowerCase() === 'buying';
   const opSelect = document.getElementById('f-operation_program_id');
   if (!opSelect) return;
 
@@ -12177,9 +12544,9 @@ window.handleContractTypeChange = async function (typeSelect) {
     const ops = await getSelectOptions('operation_program');
     const filteredOps = ops.filter(op => {
       if (!op.payment_type) return false;
-      if (typeVal === 'Selling') {
+      if (isSelling) {
         return op.payment_type.includes('Contract - Selling') || op.payment_type.includes('Selling');
-      } else if (typeVal === 'Buying') {
+      } else if (isBuying) {
         return op.payment_type.includes('Contract - Buying') || op.payment_type.includes('Buying');
       }
       return op.payment_type.includes('Contract');
@@ -12351,7 +12718,7 @@ async function openAddModal(moduleKey, initialData = null) {
     }
   }
   if (moduleKey === 'my_location') {
-    const inputs = ['f-location_code', 'f-responsible_employee', 'f-type', 'f-address'];
+    const inputs = ['f-location_code', 'f-type', 'f-my_company'];
     inputs.forEach(id => {
       const el = document.getElementById(id);
       if (el) {
@@ -12366,6 +12733,9 @@ async function openAddModal(moduleKey, initialData = null) {
   }
   if (moduleKey === 'account') {
     initAccountFormLabel();
+  }
+  if (moduleKey === 'department') {
+    initDepartmentFormLabel();
   }
   if (moduleKey === 'contract') {
     const typeSelect = document.getElementById('f-type');
@@ -12461,7 +12831,7 @@ async function openEditModal(moduleKey, pkVal) {
     }
   }
   if (moduleKey === 'my_location') {
-    const inputs = ['f-location_code', 'f-responsible_employee', 'f-type', 'f-address'];
+    const inputs = ['f-location_code', 'f-type', 'f-my_company'];
     inputs.forEach(id => {
       const el = document.getElementById(id);
       if (el) {
@@ -12476,6 +12846,9 @@ async function openEditModal(moduleKey, pkVal) {
   }
   if (moduleKey === 'account') {
     initAccountFormLabel();
+  }
+  if (moduleKey === 'department') {
+    initDepartmentFormLabel();
   }
   if (moduleKey === 'contract') {
     const typeSelect = document.getElementById('f-type');
@@ -12504,6 +12877,7 @@ async function openEditModal(moduleKey, pkVal) {
 }
 
 async function renderFieldHTML(moduleKey, fieldOrig, record) {
+  if (!fieldOrig || fieldOrig.section || !fieldOrig.key) return '';
   let field = { ...fieldOrig };
   const mod = MODULES[moduleKey];
   let html = '';
@@ -12565,15 +12939,17 @@ async function renderFieldHTML(moduleKey, fieldOrig, record) {
   let isSellingContractPayment = false;
   let isPaymentTypeContract = false;
   if (contractObj) {
+    const isSelling = Number(contractObj.type) === 69 || String(contractObj.type || '').toLowerCase() === 'selling';
+    const isBuying = Number(contractObj.type) === 70 || String(contractObj.type || '').toLowerCase() === 'buying';
     if (field.key === 'operation_program_id') {
-      if (String(contractObj.type).toLowerCase() === 'selling') {
+      if (isSelling) {
         isSellingContractPayment = true;
       }
       field.hidden = true;
     }
     if (field.key === 'payment_type') {
       isPaymentTypeContract = true;
-      val = String(contractObj.type).toLowerCase() === 'buying' ? 'Outgoing' : (String(contractObj.type).toLowerCase() === 'selling' ? 'Incoming' : val);
+      val = isBuying ? 61 : (isSelling ? 60 : val);
     }
   }
 
@@ -12606,9 +12982,10 @@ async function renderFieldHTML(moduleKey, fieldOrig, record) {
   // Dynamic label for counter_party based on payment_type
   if (field.key === 'counter_party' && moduleKey === 'payment') {
     const payTypeField = mod.fields.find(f => f.key === 'payment_type');
-    const defaultPayType = payTypeField ? (typeof payTypeField.defaultValue === 'function' ? payTypeField.defaultValue() : payTypeField.defaultValue) : 'Outgoing';
-    const pType = ((record && record.payment_type) || defaultPayType || '').toLowerCase();
-    if (pType === 'incoming') {
+    const defaultPayType = payTypeField ? (typeof payTypeField.defaultValue === 'function' ? payTypeField.defaultValue() : payTypeField.defaultValue) : 61;
+    const pTypeVal = (record && record.payment_type !== undefined) ? record.payment_type : defaultPayType;
+    const isIncoming = Number(pTypeVal) === 60 || String(pTypeVal || '').toLowerCase() === 'incoming';
+    if (isIncoming) {
       rawLabel = 'Payment From';
       labelKey = 'col.payment_from';
     } else {
@@ -12825,7 +13202,7 @@ async function renderFieldHTML(moduleKey, fieldOrig, record) {
     const segOptions = field.options || [];
     const pillsHTML = segOptions.map(o => {
       const optionVal = typeof o === 'object' ? o.value : o;
-      const optionLabel = typeof o === 'object' ? o.label : (typeof t_val === 'function' ? t_val(o) : o);
+      const optionLabel = typeof o === 'object' ? (typeof t_val === 'function' ? t_val(o.label) : o.label) : (typeof t_val === 'function' ? t_val(o) : o);
       const isActive = String(currentVal) === String(optionVal) ? 'active' : '';
       const disabledStyle = isDisabled ? 'pointer-events:none; opacity:0.6;' : '';
       return `<div class="segmented-option ${isActive}" data-value="${escapeHTML(optionVal)}" style="${disabledStyle}" onclick="if(!this.closest('.segmented-control').dataset.disabled){this.closest('.segmented-control').querySelectorAll('.segmented-option').forEach(el=>el.classList.remove('active'));this.classList.add('active');const input=this.closest('.segmented-control').querySelector('input[type=hidden]');input.value=this.dataset.value;input.dispatchEvent(new Event('change',{bubbles:true}));${field.onchange || ''}}">${escapeHTML(optionLabel)}</div>`;
@@ -12844,7 +13221,7 @@ async function renderFieldHTML(moduleKey, fieldOrig, record) {
     const radioOptions = field.options || [];
     const radiosHTML = radioOptions.map((o, idx) => {
       const optionVal = typeof o === 'object' ? o.value : o;
-      const optionLabel = typeof o === 'object' ? o.label : (typeof t_val === 'function' ? t_val(o) : o);
+      const optionLabel = typeof o === 'object' ? (typeof t_val === 'function' ? t_val(o.label) : o.label) : (typeof t_val === 'function' ? t_val(o) : o);
       const isChecked = String(currentVal2) === String(optionVal);
       const checkedAttr = isChecked ? 'checked' : '';
       const checkedClass = isChecked ? 'checked' : '';
@@ -12867,7 +13244,7 @@ async function renderFieldHTML(moduleKey, fieldOrig, record) {
       <option value="">— Select —</option>
       ${field.options.map(o => {
       const optionVal = typeof o === 'object' ? o.value : o;
-      const optionLabel = typeof o === 'object' ? o.label : (typeof t_val === 'function' ? t_val(o) : o);
+      const optionLabel = typeof o === 'object' ? (typeof t_val === 'function' ? t_val(o.label) : o.label) : (typeof t_val === 'function' ? t_val(o) : o);
       return `<option value="${optionVal}" ${String(val) === String(optionVal) ? 'selected' : ''}>${optionLabel}</option>`;
     }).join('')}
     </select>`;
@@ -12956,14 +13333,14 @@ async function renderFieldHTML(moduleKey, fieldOrig, record) {
         displayOpts = opts.filter(o => o.status === 'Active' || String(o[pk]) === String(val));
       } else if (sourceKey === 'employee' || sourceKey === 'employee_active') {
         const pk = field.optionValue || 'employee_id';
-        displayOpts = opts.filter(o => o.status === 'Active' || String(o[pk]) === String(val));
+        displayOpts = opts.filter(o => Number(o.status) === 17 || String(o.status || '').toLowerCase() === 'active' || String(o[pk]) === String(val));
       } else if (sourceKey === 'my_location') {
         const pk = field.optionValue || 'my_location_id';
-        displayOpts = opts.filter(o => !o.status || o.status.toLowerCase() === 'active' || String(o[pk]) === String(val));
+        displayOpts = opts.filter(o => !o.status || Number(o.status) === 50 || String(o.status || '').toLowerCase() === 'active' || String(o[pk]) === String(val));
       }
 
       if (field.key === 'requester') {
-        displayOpts = displayOpts.filter(o => o.status === 'Active' || String(o[field.optionValue]) === String(val));
+        displayOpts = displayOpts.filter(o => Number(o.status) === 17 || String(o.status || '').toLowerCase() === 'active' || String(o[field.optionValue]) === String(val));
       } else if (sourceKey === 'operation_program') {
         if (moduleKey === 'contract') {
           displayOpts = opts.filter(o => !o.payment_type || o.payment_type.includes('Contract') || String(o[field.optionValue]) === String(val));
@@ -12995,7 +13372,9 @@ async function renderFieldHTML(moduleKey, fieldOrig, record) {
       const optHTML = displayOpts.map(o => {
         const ov = o[field.optionValue];
         let ol = o[field.optionLabel] || ov;
-        if (sourceKey === 'employee') {
+        if (sourceKey === 'my_location' && MODULES[sourceKey] && MODULES[sourceKey].displayName) {
+          ol = MODULES[sourceKey].displayName(o);
+        } else if (sourceKey === 'employee') {
           ol = formatEmployeeLabel(o);
         } else if (sourceKey === 'request') {
           ol = window.formatRequestLabel ? window.formatRequestLabel(o) : ol;
@@ -13342,37 +13721,72 @@ async function buildFormHTML(moduleKey, record) {
       html += '</div></div>';
     }
   } else if (useRequestSections) {
-    // Request forms retain their field order but present every configured section
-    // in one continuous form, matching the approved Add Request layout.
-    html += '<div class="request-form-sections">';
-
+    // 3-Tab Request Wizard: 1. Request, 2. Request detail, 3. Assign task
     let isEdit = false;
     if (record && mod && mod.pk && record[mod.pk] !== undefined && record[mod.pk] !== null) {
       isEdit = true;
     }
 
-    for (const sec of activeSections) {
-      const visibleFields = [];
-      for (const field of sec.fields) {
-        if (isEdit) {
-          const allowedEditFields = ['requester', 'company_id', 'request_type', 'description', 'sr_status'];
-          if (field.key && !allowedEditFields.includes(field.key)) {
-            continue;
-          }
-        }
-        visibleFields.push(field);
-      }
+    const tab2Keys = ['comment', 'file', 'attachment', 'procedure_file', 'files', 'attachments'];
+    const tab1Fields = [];
+    const tab2Fields = [];
 
-      if (visibleFields.length === 0) continue;
-
-      const secLabel = (typeof t === 'function' ? t('section.' + sec.name.toLowerCase().replace(/[^a-z0-9]/g, '_'), sec.name) : sec.name).toUpperCase();
-      html += `<section class="request-form-section"><h3 class="request-form-section-title">${secLabel}</h3><div class="form-grid">`;
-      for (const field of visibleFields) {
-        html += await renderFieldHTML(moduleKey, field, record);
+    for (const field of mod.fields) {
+      if (!field || field.section || !field.key) continue;
+      if (shouldHideFormField(moduleKey, field)) continue;
+      if (field.key === 'elements' && !isEdit) continue;
+      if (isEdit) {
+        const allowedEditFields = ['requester', 'company_id', 'request_type', 'description', 'sr_status', 'comment', 'file'];
+        if (!allowedEditFields.includes(field.key)) continue;
       }
-      html += '</div></section>';
+      if (tab2Keys.includes(field.key)) {
+        tab2Fields.push(field);
+      } else {
+        tab1Fields.push(field);
+      }
     }
-    html += '</div>';
+
+    html += `
+      <div class="wizard-header" style="display:flex; border-bottom:1px solid #E5E7EB; margin-bottom:20px; gap:8px;">
+        <button type="button" class="wizard-tab active" onclick="switchWizardTab('request')" style="padding:10px 16px; font-size:13px; font-weight:600; color:#111827; background:none; border:none; border-bottom:2px solid #FF6A00; cursor:pointer; font-family:'Inter',sans-serif;">
+          ${typeof t === 'function' ? t('wizard.tab_request', '1. Yêu cầu') : '1. Request'}
+        </button>
+        <button type="button" class="wizard-tab" onclick="switchWizardTab('detail')" style="padding:10px 16px; font-size:13px; font-weight:600; color:#6B7280; background:none; border:none; border-bottom:2px solid transparent; cursor:pointer; font-family:'Inter',sans-serif;">
+          ${typeof t === 'function' ? t('wizard.tab_detail', '2. Chi tiết yêu cầu') : '2. Request detail'}
+        </button>
+        <button type="button" class="wizard-tab" id="wizard-tab-assign" onclick="switchWizardTab('assign')" style="display:none; padding:10px 16px; font-size:13px; font-weight:600; color:#6B7280; background:none; border:none; border-bottom:2px solid transparent; cursor:pointer; font-family:'Inter',sans-serif;">
+          ${typeof t === 'function' ? t('wizard.tab_assign', '3. Giao việc') : '3. Assign task'}
+        </button>
+      </div>
+
+      <div id="wizard-request" class="wizard-content active" style="display:block;">
+        <div class="form-grid">
+    `;
+
+    for (const field of tab1Fields) {
+      html += await renderFieldHTML(moduleKey, field, record);
+    }
+
+    html += `
+        </div>
+      </div>
+
+      <div id="wizard-detail" class="wizard-content" style="display:none;">
+        <div class="form-grid">
+    `;
+
+    for (const field of tab2Fields) {
+      html += await renderFieldHTML(moduleKey, field, record);
+    }
+
+    html += `
+        </div>
+      </div>
+
+      <div id="wizard-assign" class="wizard-content" style="display:none; min-height:260px; overflow:visible !important;">
+        <div id="embedded-assign-task-wizard-container"></div>
+      </div>
+    `;
   } else {
     // Render standard single form-grid
     html += '<div class="form-grid">';
@@ -13728,7 +14142,7 @@ function processNonImageFile(file, dataUrl, hiddenEl, previewEl, textEl, fieldKe
 
   const fileSizeMB = (file.size / 1024 / 1024).toFixed(2);
 
-  if (file && file.size > 200 * 1024) {
+  if (file) {
     if (textEl) textEl.innerHTML = renderGmailProgressHTML(file.name, fileSizeMB, 0);
     uploadBinaryFile(file, pct => {
       if (textEl) textEl.innerHTML = renderGmailProgressHTML(file.name, fileSizeMB, pct);
@@ -13883,7 +14297,7 @@ window.renderFileUploadSlotHTML = function (fieldKey, idx, val = '', acceptStr =
       })
         .then(url => {
           if (hiddenEl) {
-            hiddenEl.value = compressedBase64;
+            hiddenEl.value = url;
             hiddenEl.dispatchEvent(new Event('change'));
           }
           if (textEl) textEl.innerHTML = renderGmailProgressHTML(file.name, fileSizeMB, 100, true);
@@ -13967,6 +14381,10 @@ function getWriteEndpoint(mod) {
 // IN-PLACE / SILENT TABLE REFRESH
 // ============================================================
 async function refreshTableData(moduleKey, silent = false) {
+  if (moduleKey === 'assigned_task') {
+    await renderAssignedTaskKanbanView('assigned_task', true);
+    return;
+  }
   const mod = MODULES[moduleKey];
   const tbody = document.getElementById(`tbody-${moduleKey}`);
 
@@ -14243,23 +14661,24 @@ window.handleEmployeeCompanyChange = async function () {
 
 window.handleLocationFormChange = function () {
   const codeEl = document.getElementById('f-location_code');
-  const empEl = document.getElementById('f-responsible_employee');
   const typeEl = document.getElementById('f-type');
-  const addrEl = document.getElementById('f-address');
+  const companyEl = document.getElementById('f-my_company');
   const labelEl = document.getElementById('f-location_label');
   if (!labelEl) return;
 
-  const code = codeEl ? codeEl.value : '';
-  let empName = '';
-  if (empEl) {
-    empName = empEl.options[empEl.selectedIndex]?.text || '';
+  const code = codeEl ? codeEl.value.trim() : '';
+  const type = typeEl ? typeEl.value.trim() : '';
+
+  let companyShortName = '';
+  if (companyEl) {
+    const companyValue = companyEl.value;
+    const company = (selectCache['my_company'] || []).find(item =>
+      String(item.my_company_id) === String(companyValue) || String(item.company_shortname) === String(companyValue)
+    );
+    companyShortName = company?.company_shortname?.trim() || '';
   }
-  if (empName === '— Select —') empName = '';
 
-  const type = typeEl ? typeEl.value : '';
-  const addr = addrEl ? addrEl.value : '';
-
-  labelEl.value = [code, empName, type, addr].filter(Boolean).join('-');
+  labelEl.value = [code, type, companyShortName].filter(Boolean).join(' | ');
 };
 
 window.handleAccountFormLabelChange = function () {
@@ -14312,6 +14731,35 @@ window.initCompanyFormLabel = function () {
     el.addEventListener('change', window.handleCompanyFormLabelChange);
   });
   window.handleCompanyFormLabelChange();
+};
+
+window.handleDepartmentFormLabelChange = function () {
+  const labelEl = document.getElementById('f-department_label');
+  if (!labelEl) return;
+
+  const deptName = document.getElementById('f-department_name')?.value.trim() || '';
+  const companyEl = document.getElementById('f-company_id');
+  let companyShortName = '';
+  if (companyEl) {
+    const companyValue = companyEl.value;
+    const company = (selectCache['my_company'] || []).find(item =>
+      String(item.my_company_id) === String(companyValue) || String(item.company_shortname) === String(companyValue)
+    );
+    companyShortName = company?.company_shortname?.trim() || '';
+  }
+
+  labelEl.value = [deptName, companyShortName].filter(Boolean).join(' | ');
+};
+
+window.initDepartmentFormLabel = function () {
+  ['f-department_name', 'f-company_id'].forEach(id => {
+    const el = document.getElementById(id);
+    if (!el || el.dataset.departmentLabelBound) return;
+    el.dataset.departmentLabelBound = 'true';
+    el.addEventListener('input', window.handleDepartmentFormLabelChange);
+    el.addEventListener('change', window.handleDepartmentFormLabelChange);
+  });
+  window.handleDepartmentFormLabelChange();
 };
 
 async function submitAdd(moduleKey, extraData = {}) {
@@ -14399,7 +14847,37 @@ async function submitAdd(moduleKey, extraData = {}) {
       const sep = postEndpoint.includes('?') ? '&' : '?';
       postEndpoint += `${sep}view=${currentModule}`;
     }
-    const newRecord = await apiPost(postEndpoint, data);
+        const newRecord = await apiPost(postEndpoint, data);
+    
+    // Auto-create assigned tasks if any were configured in the wizard
+    if (moduleKey === 'request' && newRecord) {
+      const requestId = newRecord.request_id || newRecord.id || data.request_id || data.sr_id;
+      const assigneeCards = document.querySelectorAll('#atm-assignees-container .assignee-card');
+      if (assigneeCards.length > 0 && requestId) {
+        for (const card of assigneeCards) {
+          const empId = card.getAttribute('data-employee-id');
+          const desc = card.querySelector('.assignee-description')?.value || '';
+          const deadline = card.querySelector('.assignee-deadline')?.value || null;
+          const link = card.querySelector('.assignee-info-link')?.value || null;
+          const fileB64 = card.querySelector('.assignee-guide-file-b64')?.value || null;
+          const notes = card.querySelector('.assignee-info-notes')?.value || null;
+          try {
+            await apiPost('/table/assigned_task?view=request', {
+              request_id: requestId,
+              employee_id: empId,
+              description: desc || 'Assigned Task',
+              deadline: deadline,
+              task_info_link: link,
+              task_info_guide_file: fileB64,
+              task_info_notes: notes,
+              status: 'Not started yet'
+            });
+          } catch(e) {
+            console.warn('Failed to auto-assign task for employee:', empId, e);
+          }
+        }
+      }
+    }
     closeModal('form-modal');
     showToast(`${getModuleMeta(moduleKey).title} ${t('toast.record_added', 'record added successfully!')}`, 'success');
     delete selectCache[moduleKey]; // Clear only current module cache
@@ -14795,7 +15273,7 @@ window.showCustomConfirm = function (title, message, confirmText = 'Confirm', on
             <div id="custom-confirm-title" class="confirm-title" style="margin-bottom:6px; font-weight:600; font-size:16px;"></div>
             <div id="custom-confirm-message" class="confirm-message" style="margin-bottom:24px; color:var(--text-secondary); font-size:13px; white-space:pre-wrap;"></div>
             <div class="modal-actions" style="justify-content: center;">
-              <button class="btn btn-secondary" id="custom-confirm-cancel-btn">Cancel</button>
+              <button class="btn btn-secondary" id="custom-confirm-cancel-btn">${t('form.cancel', 'Cancel')}</button>
               <button class="btn btn-primary" id="custom-confirm-btn" style="background:var(--accent-red);"></button>
             </div>
           </div>
@@ -14830,8 +15308,8 @@ window.showCustomConfirm = function (title, message, confirmText = 'Confirm', on
   });
 };
 
-window.deleteSelected = async function (moduleKey) {
-  const count = selectedIds.size;
+window.deleteSelected = async function (moduleKey, ids) {
+  const count = ids ? ids.length : selectedIds.size;
   if (count === 0) return;
 
   showCustomConfirm('Delete Records', `Are you sure you want to delete ${count} selected records? This action cannot be undone.`, 'Delete', async () => {
@@ -14848,11 +15326,16 @@ window.deleteSelected = async function (moduleKey) {
     try {
       showToast(`Deleting ${count} records...`, 'info');
       await apiPost(bulkEndpoint, {
-        ids: Array.from(selectedIds),
+        ids: ids ? ids : Array.from(selectedIds),
         pk: mod.pk
       });
       showToast(`Successfully deleted ${count} records.`, 'success');
-      selectedIds.clear();
+      if (!ids) {
+        selectedIds.clear();
+      } else {
+        const selectAll = document.getElementById('bulk-select-all');
+        if (selectAll) selectAll.checked = false;
+      }
       await renderTableView(moduleKey);
     } catch (err) {
       showToast(err.message, 'error');
@@ -15311,8 +15794,9 @@ window.isChildTableActionAllowed = function (childKey, actionId, parentKey = cur
 
   const isRequestParent = ['request', 'my_request', 'my_approval', 'my_task', 'my_team'].includes(normalizedParentKey);
   if (isRequestParent && currentRecord && currentView === 'detail') {
-    const srStatus = (currentRecord.sr_status || '').toLowerCase();
-    const processStatus = (currentRecord.process_status || '').toLowerCase();
+    const processStatus = Number(currentRecord.process_status);
+    const isProcessing = processStatus === 8 || String(currentRecord.process_status || '').toLowerCase() === 'processing';
+    const isCompleted = processStatus === 9 || String(currentRecord.process_status || '').toLowerCase() === 'completed';
 
     const userEmpId = (authUser.employee_id || '').toLowerCase();
 
@@ -15327,8 +15811,8 @@ window.isChildTableActionAllowed = function (childKey, actionId, parentKey = cur
     // Processing / Completed: SR Owner or Policy Lead can add/duplicate child records
     // Exception: assigned_task Add is only allowed in 'processing' status (not completed)
     const isProcessHandler = childKey === 'assigned_task'
-      ? (processStatus === 'processing' && (srOwnerArr.includes(userEmpId) || userEmpId === policyLead))
-      : ((processStatus === 'processing' || processStatus === 'completed') && (srOwnerArr.includes(userEmpId) || userEmpId === policyLead));
+      ? (isProcessing && (srOwnerArr.includes(userEmpId) || userEmpId === policyLead))
+      : ((isProcessing || isCompleted) && (srOwnerArr.includes(userEmpId) || userEmpId === policyLead));
 
     // Draft / Pending Approval: allowed to configure target_table
     const isTargetTableConfigurePhase = childKey === 'target_table' &&
@@ -15549,7 +16033,7 @@ window.addEventListener('DOMContentLoaded', async () => {
 
   // Background prefetch for instant lookups
   setTimeout(() => {
-    ['employee', 'request', 'my_company', 'department', 'policy', 'company', 'finance', 'asset', 'service'].forEach(k => getSelectOptions(k).catch(() => { }));
+    ['employee', 'request', 'my_company', 'department', 'policy', 'company', 'finance', 'asset', 'service', 'my_location'].forEach(k => getSelectOptions(k).catch(() => { }));
   }, 1500);
 
   // Start background auto-refresh
@@ -15748,11 +16232,13 @@ function updateApprovalLevelVisibility(policy) {
 }
 
 async function initProcessDescriptionAndVisibility() {
-  const typeEl = document.getElementById('f-request_type');
+  const typeEl = document.getElementById('f-ticket_type') || document.getElementById('f-request_type');
   const policyId = typeEl ? typeEl.value : null;
   if (!policyId) {
     updateProcessDescriptionDetails(null);
     updateApprovalLevelVisibility(null);
+    const assignTabBtn = document.getElementById('wizard-tab-assign');
+    if (assignTabBtn) assignTabBtn.style.display = 'none';
     return;
   }
   try {
@@ -15761,9 +16247,21 @@ async function initProcessDescriptionAndVisibility() {
     if (policy) {
       updateProcessDescriptionDetails(policy);
       updateApprovalLevelVisibility(policy);
+      const rawElements = policy ? (policy.elements || policy.element || '') : '';
+      const elementsStr = Array.isArray(rawElements) ? rawElements.join(' ').toLowerCase() : String(rawElements).toLowerCase();
+      const hasAssignTask = elementsStr.includes('assign_task') || elementsStr.includes('assign task');
+      const assignTabBtn = document.getElementById('wizard-tab-assign');
+      if (assignTabBtn) {
+        assignTabBtn.style.display = hasAssignTask ? 'inline-block' : 'none';
+        if (hasAssignTask && typeof window.initEmbeddedAssignTask === 'function') {
+          window.initEmbeddedAssignTask('embedded-assign-task-wizard-container');
+        }
+      }
     } else {
       updateProcessDescriptionDetails(null);
       updateApprovalLevelVisibility(null);
+      const assignTabBtn = document.getElementById('wizard-tab-assign');
+      if (assignTabBtn) assignTabBtn.style.display = 'none';
     }
   } catch (err) {
     console.warn('Error during initProcessDescriptionAndVisibility:', err);
@@ -15823,9 +16321,20 @@ window.handleRequestTypeChange = async function (sourceField) {
         if (input) input.value = val;
       }
 
-      // Update visible details
+                  // Update visible details
       updateProcessDescriptionDetails(policy);
       updateApprovalLevelVisibility(policy);
+
+      const rawElements = policy ? (policy.elements || policy.element || '') : '';
+      const elementsStr = Array.isArray(rawElements) ? rawElements.join(' ').toLowerCase() : String(rawElements).toLowerCase();
+      const hasAssignTask = elementsStr.includes('assign_task') || elementsStr.includes('assign task');
+      const assignTabBtn = document.getElementById('wizard-tab-assign');
+      if (assignTabBtn) {
+        assignTabBtn.style.display = hasAssignTask ? 'inline-block' : 'none';
+        if (hasAssignTask && typeof window.initEmbeddedAssignTask === 'function') {
+          window.initEmbeddedAssignTask('embedded-assign-task-wizard-container');
+        }
+      }
     }
 
     // 3. Resolve Approvers (Tier 1, 2, 3)
@@ -16494,9 +17003,9 @@ async function loadDashboardView(viewKey) {
   // Update topbar
   const title = t(`nav.${viewKey}`, meta.title);
   const subtitle = t(`module.${viewKey}.subtitle`, meta.subtitle);
-  document.getElementById('topbar-title').innerHTML = title;
-  document.getElementById('topbar-subtitle').textContent = subtitle;
-  document.getElementById('topbar-actions-custom').innerHTML = '';
+  const _tbTitle = document.getElementById('topbar-title'); if (_tbTitle) _tbTitle.innerHTML = title;
+  const _tbSub = document.getElementById('topbar-subtitle'); if (_tbSub) _tbSub.textContent = subtitle;
+  const _tbAct = document.getElementById('topbar-actions-custom'); if (_tbAct) _tbAct.innerHTML = '';
   updatePaneMeta(title);
 
   const content = document.getElementById('content');
@@ -16569,7 +17078,7 @@ function renderDashboardView(viewKey, data) {
         <div class="table-actions-wrapper" id="table-actions-${viewKey}" style="display:flex; gap:8px; align-items:center;">
           <button class="btn dashboard-filter-toggle" id="dashboard-filter-toggle-${viewKey}" type="button" aria-expanded="${!window.dashboardFilterSidebarHidden[viewKey]}" onclick="toggleDashboardFilterSidebar('${viewKey}')"><span class="material-symbols-rounded">filter_list</span><span class="dashboard-filter-toggle-label">${window.dashboardFilterSidebarHidden[viewKey] ? t('table.show_filter', 'Hiện filter') : t('table.hide_filter', 'Ẩn filter')}</span></button>
           ${isActionAllowed(viewKey, 'add') && !['my_approval', 'my_task', 'my_team'].includes(viewKey) ?
-      `<button class="btn" onclick="openAddModal('request')" style="background:#FF6A00 !important; color:#ffffff !important; border:none !important; border-radius:8px !important; padding:8px 24px !important; font-weight:600 !important; font-size:13px !important; height:40px !important; display:inline-flex !important; align-items:center !important; justify-content:center !important; box-shadow: 0 4px 12px rgba(255, 106, 0, 0.15) !important; transition: all 0.2s ease !important;" onmouseover="this.style.background='#ea580c !important'" onmouseout="this.style.background='#FF6A00 !important'">+ Add</button>` : ''
+      `<button class="btn" onclick="openAddModal('request')" style="background:#FF6A00 !important; color:#ffffff !important; border:none !important; border-radius:8px !important; padding:8px 24px !important; font-weight:600 !important; font-size:13px !important; height:40px !important; display:inline-flex !important; align-items:center !important; justify-content:center !important; box-shadow: 0 4px 12px rgba(255, 106, 0, 0.15) !important; transition: all 0.2s ease !important;" onmouseover="this.style.background='#ea580c !important'" onmouseout="this.style.background='#FF6A00 !important'">+ ${t('table.add', 'Add')}</button>` : ''
     }
         </div>
       </div>
@@ -16577,12 +17086,12 @@ function renderDashboardView(viewKey, data) {
       <!-- Split Area: Sidebar (left) + Table (right) -->
       <div class="dv-main-layout" style="flex: 1; display: flex; min-height: 0; overflow: hidden; background: #ffffff; gap: 0;">
         <!-- Left Filter Sidebar -->
-        <div class="dv-filter-sidebar ${window.dashboardFilterSidebarHidden[viewKey] ? 'is-hidden' : ''}" id="dashboard-filter-sidebar-${viewKey}" style="width: 260px; flex-shrink: 0; background: #ffffff; border-right: 1px solid #E5E7EB; overflow-y: auto; display: flex; flex-direction: column; padding: 16px; border: none; border-right: 1px solid #E5E7EB; border-radius: 0; box-shadow: none; backdrop-filter: none;">
-          <div class="dv-filter-header" onclick="toggleMobileFilterSidebarCollapse('${viewKey}', this)" style="display:flex; align-items:center; gap:6px; padding:2px 2px; font-size:12px; font-weight:700; color:#111827; border-bottom:1px solid #E5E7EB; flex-shrink:0; cursor:pointer; user-select:none; padding-bottom: 8px;">
+        <div class="dv-filter-sidebar ${window.dashboardFilterSidebarHidden[viewKey] ? 'is-hidden' : ''}" id="dashboard-filter-sidebar-${viewKey}">
+          <div class="dv-filter-header" onclick="toggleMobileFilterSidebarCollapse('${viewKey}', this)">
             <span class="material-symbols-rounded" style="font-size:14px; color:#FF6A00;">filter_list</span>
-            <span style="font-family: 'Inter', sans-serif; text-transform: uppercase; font-size: 12px; letter-spacing: 0.5px;">Filters</span>
+            <span style="font-family: 'Inter', sans-serif; text-transform: uppercase; font-size: 11.5px; letter-spacing: 0.5px;">Filters</span>
             <span id="dv-filter-collapse-btn" class="material-symbols-rounded" style="font-size:16px; color:#9CA3AF; transition: transform 0.2s; margin-left:4px;">expand_less</span>
-            <button class="dv-filter-clear" onclick="event.stopPropagation(); clearDashboardFilters('${viewKey}')" style="margin-left:auto; background:none; border:none; color:#FF6A00; font-size:10px; font-weight:600; cursor:pointer; padding:2px 6px; border-radius:4px;">Clear all</button>
+            <button class="dv-filter-clear" onclick="event.stopPropagation(); clearDashboardFilters('${viewKey}')" style="margin-left:auto; background:none; border:none; color:#FF6A00; font-size:10px; font-weight:600; cursor:pointer; padding:2px 6px; border-radius:4px;">${t('table.clear_all', 'Clear all')}</button>
           </div>
           <div class="dv-filter-groups-container">
             ${filterSidebar}
@@ -16604,6 +17113,7 @@ function renderDashboardView(viewKey, data) {
   `;
   currentDashboardPage = 1;
   applyDashboardFilters(viewKey);
+  initSidebarResizer(viewKey, true);
 }
 
 window.toggleDashboardFilterSidebar = function (viewKey) {
@@ -16821,7 +17331,7 @@ function buildFilterSidebar(viewKey, data) {
 
     html += `
       <div class="dv-filter-group">
-        <div class="dv-filter-group-title">${group.label}</div>
+        <div class="dv-filter-group-title">${typeof t === 'function' ? (t('filter.' + group.key) !== ('filter.' + group.key) ? t('filter.' + group.key) : group.label) : group.label}</div>
         ${first5.map(([val, count]) => {
       const isChecked = isFilterValueChecked(dashboardFilters[group.key], val) ? 'checked' : '';
       return `
@@ -16908,12 +17418,12 @@ function rowMatchesDashboardFilters(viewKey, row, { searchQuery = '', excludeFil
 }
 
 function getCurrentStep(r) {
-  if (r.process_status === 'Completed' || r.sr_status === 'Closed') {
-    if (r.process_status === 'Completed') return 'Completed';
+  if (Number(r.process_status) === 9 || Number(r.sr_status) === 5) {
+    if (Number(r.process_status) === 9) return 'Completed';
     return 'Final Review';
   }
-  if (r.sr_status === 'Draft') return 'Not started';
-  if (r.process_status === 'Not started yet') return 'Not started';
+  if (Number(r.sr_status) === 1) return 'Not started';
+  if (Number(r.process_status) === 7) return 'Not started';
 
   let flow = r.approval_flow;
   if (typeof flow === 'string') {
@@ -16948,7 +17458,7 @@ function buildRequestCards(viewKey, data) {
   if (data.length === 0) {
     if (isDashboard) {
       const emptyColspan = viewKey === 'my_request' ? 8 : (showDashboardActions ? 7 : 5);
-      return `<tr><td colspan="${emptyColspan}" style="padding:40px; text-align:center; color:var(--text-muted);"><div class="empty-state"><div class="empty-icon material-symbols-rounded">inbox</div><div class="empty-title">No requests found</div></div></td></tr>`;
+      return `<tr><td colspan="${emptyColspan}" style="padding:40px; text-align:center; color:var(--text-muted);"><div class="empty-state"><div class="empty-icon material-symbols-rounded">inbox</div><div class="empty-title">${t('table.no_records', 'No records found')}</div></div></td></tr>`;
     }
     return `<div class="empty-state" style="padding:40px;"><div class="empty-icon material-symbols-rounded">inbox</div><div class="empty-title">No requests found</div></div>`;
   }
@@ -16963,8 +17473,8 @@ function buildRequestCards(viewKey, data) {
       ? (r.sr_created_date ? formatDateTime(r.sr_created_date) : (r.created_date ? formatDateTime(r.created_date) : 'N/A'))
       : (r.sr_submitted_date ? formatDateTime(r.sr_submitted_date) : (r.sr_created_date ? formatDateTime(r.sr_created_date) : (r.created_date ? formatDateTime(r.created_date) : 'N/A')));
     const requesterName = r._cache?.requesterName ? (r._cache.requesterName.length > 0 ? resolveEmployeeName(r.requester) : '') : resolveEmployeeName(r.requester);
-    const processStatus = r.process_status || 'N/A';
-    const srStatus = r.sr_status || 'Unknown';
+    const processStatus = r.process_status_key || r.process_status || 'N/A';
+    const srStatus = r.sr_status_key || r.sr_status || 'Unknown';
     const requestId = r.request_id;
 
     const approvalDisplay = getHighestTierApprovalStatus(r);
@@ -16976,7 +17486,12 @@ function buildRequestCards(viewKey, data) {
         ? (r.sr_created_date ? formatDateTime(r.sr_created_date) : (r.created_date ? formatDateTime(r.created_date) : 'N/A'))
         : (r.sr_submitted_date ? formatDateTime(r.sr_submitted_date) : (r.sr_created_date ? formatDateTime(r.sr_created_date) : (r.created_date ? formatDateTime(r.created_date) : 'N/A')));
 
-      const getBadgeStyles = (status) => {
+      const getBadgeStyles = (status, customColor) => {
+        const hex = (customColor && String(customColor).startsWith('#')) ? customColor 
+                  : (typeof status === 'string' && status.startsWith('#')) ? status : null;
+        if (hex) {
+          return `background: ${hex}15; color: ${hex}; border: 1px solid ${hex}33;`;
+        }
         const s = String(status || '').toLowerCase().trim();
         if (['active', 'approved', 'completed', 'ready for payment', 'ready to issue', 'issued', 'paid', 'yes', 'true', 'success'].includes(s) || s.includes('approved') || s.includes('completed')) {
           return 'background: #ECFDF5; color: #10B981; border: 1px solid rgba(16, 185, 129, 0.2);';
@@ -17009,7 +17524,7 @@ function buildRequestCards(viewKey, data) {
       const rowMenuCellHTML = showDashboardActions ? `
           <td class="request-row-menu-cell" onclick="event.stopPropagation();">
             <button class="row-action-menu-btn" title="Quick actions" onclick="toggleRowActionMenu('${viewKey}', '${requestId}', this, event)">
-              <span class="material-symbols-rounded" style="font-size:18px; pointer-events:none; color: #EAB308;">bolt</span>
+              <span class="material-symbols-rounded" style="font-size:18px; pointer-events:none; color: #64748B;">more_vert</span>
             </button>
           </td>` : '';
       const actionCellHTML = showDashboardActions && !['my_request', 'my_approval', 'my_task', 'my_team'].includes(viewKey) ? `
@@ -17032,7 +17547,7 @@ function buildRequestCards(viewKey, data) {
           </td>
           <!-- <td style="padding: 12px 16px; font-size: 13px; font-weight: 400; color: #6B7280; font-family: 'Inter', sans-serif; white-space: nowrap;">${escapeHTML(requesterName || '-')}</td> -->
           <td style="padding: 12px 16px; font-size: 13px; font-family: 'Inter', sans-serif; white-space: nowrap;">
-            <span style="display:inline-flex; align-items:center; padding:4px 8px; border-radius:6px; font-size:12px; font-weight:500; ${getBadgeStyles(processStatus)}">${escapeHTML(t_val(processStatus))}</span>
+            <span style="display:inline-flex; align-items:center; padding:4px 8px; border-radius:6px; font-size:12px; font-weight:500; ${getBadgeStyles(processStatus, r.process_status_color)}">${escapeHTML(t_val(processStatus))}</span>
           </td>
           <td style="padding: 12px 16px; font-size: 13px; font-family: 'Inter', sans-serif; white-space: nowrap;">
             <span style="display:inline-flex; align-items:center; padding:4px 8px; border-radius:6px; font-size:12px; font-weight:500; ${getBadgeStyles(approvalDisplay)}">${escapeHTML(t_val(approvalDisplay))}</span>
@@ -17094,22 +17609,22 @@ function applyDashboardFilters(viewKey) {
     const colspanVal = showRatingHeader ? 7 : 6;
     const ratingHeaderHTML = showRatingHeader ? `<th style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: left; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">${typeof t === 'function' ? t('col.rating', 'Rating') : 'Rating'}</th>` : '';
     const actionMenuHeaderHTML = showDashboardActions ? `<th style="width: 44px; padding: 12px 6px; text-align: center; border-bottom: 1px solid #E5E7EB;"></th>` : '';
-    const actionHeaderHTML = showDashboardActions ? `<th style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: center; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">Actions</th>` : '';
+    const actionHeaderHTML = showDashboardActions ? `<th style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: center; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">${t('col.actions', 'Actions')}</th>` : '';
     const dateHeaderLabel = ['my_task', 'my_approval'].includes(viewKey) ? (typeof t === 'function' ? t('col.submit_date', 'Submit Date') : 'Submit Date') : (typeof t === 'function' ? t('col.created_date', 'Created Date') : 'Created Date');
 
     if (paginatedData.length === 0) {
-      container.innerHTML = `<table class="dv-table-container" style="width: 100%; border-collapse: collapse; background: #ffffff; font-family: 'Inter', sans-serif;"><tbody><tr><td colspan="${colspanVal}" style="padding:40px; text-align:center; color:var(--text-muted);"><div class="empty-state"><div class="empty-icon material-symbols-rounded">inbox</div><div class="empty-title">No requests found</div></div></td></tr></tbody></table>`;
+      container.innerHTML = `<table class="data-table modern-table dv-table-container" style="width: 100%; border-collapse: collapse; background: #ffffff; font-family: 'Inter', sans-serif;"><tbody><tr><td colspan="${colspanVal}" style="padding:40px; text-align:center; color:var(--text-muted);"><div class="empty-state"><div class="empty-icon material-symbols-rounded">inbox</div><div class="empty-title">No requests found</div></div></td></tr></tbody></table>`;
     } else {
       container.innerHTML = `
-        <table class="dv-table-container" style="width: 100%; border-collapse: collapse; background: #ffffff; font-family: 'Inter', sans-serif;">
+        <table class="data-table modern-table dv-table-container" style="width: 100%; border-collapse: collapse; background: #ffffff; font-family: 'Inter', sans-serif;">
           <thead>
             <tr style="height: 48px; border-bottom: 1px solid #E5E7EB; background: #F8FAFC;">
               ${actionMenuHeaderHTML}
-              <th style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: left; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">Description</th>
-              <th style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: left; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">Type</th>
+              <th style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: left; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">${t('col.description', 'Description')}</th>
+              <th style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: left; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">${t('col.type', 'Type')}</th>
               <!-- <th style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: left; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">Requester</th> -->
-              <th style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: left; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">Process Status</th>
-              <th style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: left; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">SR Status</th>
+              <th style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: left; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">${t('col.process_status', 'Process Status')}</th>
+              <th style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: left; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">${t('col.sr_status', 'SR Status')}</th>
               ${ratingHeaderHTML}
               <th style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: left; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">${dateHeaderLabel}</th>
             </tr>
@@ -17142,7 +17657,7 @@ function applyDashboardFilters(viewKey) {
           Showing <strong style="color: #111827;">${start + 1}-${Math.min(start + DASHBOARD_PAGE_SIZE, total)}</strong> of <strong style="color: #111827;">${total}</strong> records
         </div>
         <div style="display: flex; gap: 8px; align-items: center; height: 48px;">
-          <button class="btn" onclick="changeDashboardPage('${viewKey}', ${currentDashboardPage - 1})" ${currentDashboardPage <= 1 ? 'disabled' : ''} style="height: 36px !important; padding: 6px 12px !important; font-size: 13px !important; border: 1px solid #E5E7EB !important; border-radius: 6px !important; background: #FFFFFF !important; color: #374151 !important; font-weight: 500 !important; cursor: pointer; transition: all 0.2s ease;">Prev</button>
+          <button class="btn" onclick="changeDashboardPage('${viewKey}', ${currentDashboardPage - 1})" ${currentDashboardPage <= 1 ? 'disabled' : ''} style="height: 36px !important; padding: 6px 12px !important; font-size: 13px !important; border: 1px solid #E5E7EB !important; border-radius: 6px !important; background: #FFFFFF !important; color: #374151 !important; font-weight: 500 !important; cursor: pointer; transition: all 0.2s ease;">${t('table.prev', 'Prev')}</button>
           
           ${Array.from({ length: totalPages }).map((_, i) => {
         const pageNum = i + 1;
@@ -17158,7 +17673,7 @@ function applyDashboardFilters(viewKey) {
             `;
       }).join('')}
           
-          <button class="btn" onclick="changeDashboardPage('${viewKey}', ${currentDashboardPage + 1})" ${currentDashboardPage >= totalPages ? 'disabled' : ''} style="height: 36px !important; padding: 6px 12px !important; font-size: 13px !important; border: 1px solid #E5E7EB !important; border-radius: 6px !important; background: #FFFFFF !important; color: #374151 !important; font-weight: 500 !important; cursor: pointer; transition: all 0.2s ease;">Next</button>
+          <button class="btn" onclick="changeDashboardPage('${viewKey}', ${currentDashboardPage + 1})" ${currentDashboardPage >= totalPages ? 'disabled' : ''} style="height: 36px !important; padding: 6px 12px !important; font-size: 13px !important; border: 1px solid #E5E7EB !important; border-radius: 6px !important; background: #FFFFFF !important; color: #374151 !important; font-weight: 500 !important; cursor: pointer; transition: all 0.2s ease;">${t('table.next', 'Next')}</button>
         </div>
       `;
       pagination.innerHTML = paginationHTML;
@@ -17301,7 +17816,11 @@ window.handleRowCheckboxChange = async function (moduleKey) {
         }
 
         const firstList = results[0] || [];
-        const commonActions = firstList.filter(a => commonActionIds.includes(a.action_id || a.id));
+        const commonActions = firstList.filter(a => {
+          const actionId = a.action_id || a.id;
+          if (['allocate_contract', 'allocate_invoice', 'split_payment'].includes(actionId)) return false;
+          return commonActionIds.includes(actionId);
+        });
 
         let actionsHTML = '';
         if (commonActions.length > 0) {
@@ -17323,8 +17842,26 @@ window.handleRowCheckboxChange = async function (moduleKey) {
           if (window.isActionAllowed(moduleKey, allocateActionId)) {
             actionsHTML += `
               <button class="btn btn-sm" style="background: #2563EB; color: white; border: none; display: inline-flex; align-items: center; gap: 4px; height: 32px; padding: 0 12px; border-radius: 6px; font-size: 12px; font-weight: 500; cursor: pointer; transition: opacity 0.2s;" onmouseover="this.style.opacity='0.85'" onmouseout="this.style.opacity='1'" onclick="openBulkAllocateProgramModal('${moduleKey}', ${JSON.stringify(ids).replace(/"/g, '&quot;')})">
-                <span class="material-symbols-rounded" style="font-size:15px; color: white;">bolt</span>
+                <span class="material-symbols-rounded" style="font-size:15px; color: white;">more_vert</span>
                 <span>Quick Allocate (${ids.length})</span>
+              </button>
+            `;
+          }
+        }
+
+        if (window.isActionAllowed(moduleKey, 'delete')) {
+          actionsHTML += `
+            <button class="btn btn-sm" style="background: #EF4444; color: white; border: none; display: inline-flex; align-items: center; gap: 4px; height: 32px; padding: 0 12px; border-radius: 6px; font-size: 12px; font-weight: 500; cursor: pointer; transition: opacity 0.2s;" onmouseover="this.style.opacity='0.85'" onmouseout="this.style.opacity='1'" onclick="deleteSelected('${moduleKey}', ${JSON.stringify(ids).replace(/"/g, '&quot;')})">
+              <span class="material-symbols-rounded" style="font-size:15px; color: white;">delete_sweep</span>
+              <span>Delete (${ids.length})</span>
+            </button>
+          `;
+          const isSuperAdmin = authUser && authUser.role && authUser.role.toUpperCase() === 'SUPER ADMIN';
+          if (isSuperAdmin) {
+            actionsHTML += `
+              <button class="btn btn-sm" style="background: #FFF5F5; border: 1px solid #FECACA; color: #EF4444; display: inline-flex; align-items: center; gap: 4px; height: 32px; padding: 0 12px; border-radius: 6px; font-size: 12px; font-weight: 700; cursor: pointer; transition: opacity 0.2s;" onmouseover="this.style.opacity='0.85'" onmouseout="this.style.opacity='1'" onclick="deleteSelected('${moduleKey}', ${JSON.stringify(ids).replace(/"/g, '&quot;')}, true)">
+                <span class="material-symbols-rounded" style="font-size:15px; color: #EF4444;">delete_forever</span>
+                <span>Hard Delete (${ids.length})</span>
               </button>
             `;
           }
@@ -18625,8 +19162,8 @@ function setFormModalButtons(moduleKey, pkVal = null) {
   if (['request', 'my_request', 'my_approval', 'my_task', 'my_team'].includes(moduleKey)) {
     footer.innerHTML = `
       <button class="btn btn-secondary" onclick="handleFormClose('form-modal')" data-i18n="form.cancel">${t('form.cancel', 'Cancel')}</button>
-      <button class="btn btn-secondary" style="border: 1px solid #CBD5E1; background: #F8FAFC;" id="form-modal-draft" onclick="submitRequestForm('Draft', '${moduleKey}', ${pkVal ? `'${pkVal}'` : 'null'})">Save Draft</button>
-      <button class="btn btn-primary" id="form-modal-save" onclick="submitRequestForm('Submitted', '${moduleKey}', ${pkVal ? `'${pkVal}'` : 'null'})">Submit</button>
+      <button class="btn btn-secondary" style="border: 1px solid #CBD5E1; background: #F8FAFC;" id="form-modal-draft" onclick="submitRequestForm('Draft', '${moduleKey}', ${pkVal ? `'${pkVal}'` : 'null'})">${t('form.save_draft', 'Save Draft')}</button>
+      <button class="btn btn-primary" id="form-modal-save" onclick="submitRequestForm('Submitted', '${moduleKey}', ${pkVal ? `'${pkVal}'` : 'null'})">${t('form.submit', 'Submit')}</button>
     `;
   } else {
     footer.innerHTML = `
@@ -19040,9 +19577,11 @@ window.openAllocateProgramModal = function (moduleKey, pkVal) {
       if (!op.payment_type) return false;
       if (moduleKey === 'contract') {
         const typeVal = record.type || '';
-        if (typeVal === 'Selling') {
+        const isSelling = Number(typeVal) === 69 || String(typeVal).toLowerCase() === 'selling';
+        const isBuying = Number(typeVal) === 70 || String(typeVal).toLowerCase() === 'buying';
+        if (isSelling) {
           return op.payment_type.includes('Contract - Selling') || op.payment_type.includes('Selling');
-        } else if (typeVal === 'Buying') {
+        } else if (isBuying) {
           return op.payment_type.includes('Contract - Buying') || op.payment_type.includes('Buying');
         }
         return op.payment_type.includes('Contract');
@@ -19068,16 +19607,18 @@ window.openAllocateProgramModal = function (moduleKey, pkVal) {
     let total = 0;
     let currency = 'VND';
 
+    const exchangeRate = parseFloat(record.exchange_rate || record.exchance_rate) || 1.0;
+
     if (moduleKey === 'contract' || moduleKey === 'invoice') {
-      val = parseFloat(record.value_before_vat) || 0;
-      vat = parseFloat(record.vat_value) || 0;
+      val = (parseFloat(record.value_before_vat) || 0) * exchangeRate;
+      vat = (parseFloat(record.vat_value) || 0) * exchangeRate;
       total = val + vat;
-      currency = record.currency || 'VND';
+      currency = 'VND';
     } else if (moduleKey === 'payment') {
-      val = parseFloat(record.value) || 0;
-      vat = parseFloat(record.vat) || 0;
-      total = parseFloat(record.total_value) || (val + vat);
-      currency = record.currency || 'VND';
+      val = (parseFloat(record.value) || 0) * exchangeRate;
+      vat = (parseFloat(record.vat) || 0) * exchangeRate;
+      total = (parseFloat(record.total_value) || ((parseFloat(record.value) || 0) + (parseFloat(record.vat) || 0))) * exchangeRate;
+      currency = 'VND';
     }
 
     // Create modal DOM structure
@@ -19122,8 +19663,8 @@ window.openAllocateProgramModal = function (moduleKey, pkVal) {
         </div>
 
         <div style="display:flex;justify-content:flex-end;gap:12px;border-top:1px solid #E5E7EB;padding-top:16px;flex-shrink:0;">
-          <button id="alloc-cancel-btn" style="padding:8px 18px;border:1px solid #D1D5DB;background:#fff;color:#374151;border-radius:6px;font-size:13px;font-weight:600;cursor:pointer;">Cancel</button>
-          <button id="alloc-save-btn" disabled style="padding:8px 18px;background:#9CA3AF;color:#fff;border:none;border-radius:6px;font-size:13px;font-weight:600;cursor:not-allowed;">Confirm & Accept</button>
+          <button id="alloc-cancel-btn" style="padding:8px 18px;border:1px solid #D1D5DB;background:#fff;color:#374151;border-radius:6px;font-size:13px;font-weight:600;cursor:pointer;">${t('form.cancel', 'Cancel')}</button>
+          <button id="alloc-save-btn" disabled style="padding:8px 18px;background:#9CA3AF;color:#fff;border:none;border-radius:6px;font-size:13px;font-weight:600;cursor:not-allowed;">${t('allocation.confirm_accept', 'Confirm & Accept')}</button>
         </div>
       </div>
     `;
@@ -19410,9 +19951,11 @@ window.openBulkAllocateProgramModal = function (moduleKey, ids) {
         if (!op.payment_type) return false;
         if (moduleKey === 'contract') {
           const typeVal = record.type || '';
-          if (typeVal === 'Selling') {
+          const isSelling = Number(typeVal) === 69 || String(typeVal).toLowerCase() === 'selling';
+          const isBuying = Number(typeVal) === 70 || String(typeVal).toLowerCase() === 'buying';
+          if (isSelling) {
             return op.payment_type.includes('Contract - Selling') || op.payment_type.includes('Selling');
-          } else if (typeVal === 'Buying') {
+          } else if (isBuying) {
             return op.payment_type.includes('Contract - Buying') || op.payment_type.includes('Buying');
           }
           return op.payment_type.includes('Contract');
@@ -19505,8 +20048,8 @@ window.openBulkAllocateProgramModal = function (moduleKey, ids) {
         </div>
 
         <div style="display:flex;justify-content:flex-end;gap:12px;border-top:1px solid #E5E7EB;padding-top:16px;flex-shrink:0;">
-          <button id="bulk-alloc-cancel-btn" style="padding:8px 18px;border:1px solid #D1D5DB;background:#fff;color:#374151;border-radius:6px;font-size:13px;font-weight:600;cursor:pointer;">Cancel</button>
-          <button id="bulk-alloc-save-btn" style="padding:8px 18px;background:#2563EB;color:#fff;border:none;border-radius:6px;font-size:13px;font-weight:600;cursor:pointer;">Confirm & Allocate All</button>
+          <button id="bulk-alloc-cancel-btn" style="padding:8px 18px;border:1px solid #D1D5DB;background:#fff;color:#374151;border-radius:6px;font-size:13px;font-weight:600;cursor:pointer;">${t('form.cancel', 'Cancel')}</button>
+          <button id="bulk-alloc-save-btn" style="padding:8px 18px;background:#2563EB;color:#fff;border:none;border-radius:6px;font-size:13px;font-weight:600;cursor:pointer;">${t('allocation.confirm_allocate_all', 'Confirm & Allocate All')}</button>
         </div>
       </div>
     `;
@@ -19552,14 +20095,16 @@ window.openBulkAllocateProgramModal = function (moduleKey, ids) {
           let vatAmt = 0;
           let totAmt = 0;
 
+          const exchangeRate = parseFloat(record.exchange_rate || record.exchance_rate) || 1.0;
+
           if (moduleKey === 'contract' || moduleKey === 'invoice') {
-            valAmt = parseFloat(record.value_before_vat) || 0;
-            vatAmt = parseFloat(record.vat_value) || 0;
+            valAmt = (parseFloat(record.value_before_vat) || 0) * exchangeRate;
+            vatAmt = (parseFloat(record.vat_value) || 0) * exchangeRate;
             totAmt = valAmt + vatAmt;
           } else if (moduleKey === 'payment') {
-            valAmt = parseFloat(record.value) || 0;
-            vatAmt = parseFloat(record.vat) || 0;
-            totAmt = parseFloat(record.total_value) || (valAmt + vatAmt);
+            valAmt = (parseFloat(record.value) || 0) * exchangeRate;
+            vatAmt = (parseFloat(record.vat) || 0) * exchangeRate;
+            totAmt = (parseFloat(record.total_value) || ((parseFloat(record.value) || 0) + (parseFloat(record.vat) || 0))) * exchangeRate;
           }
 
           const splits = mappings.map(m => {
@@ -19778,3 +20323,631 @@ window.loadTargetTableActualRecords = async function (configRecord) {
     container.innerHTML = `<div style="padding:16px; color:#DC2626; font-size:12.5px;">Lỗi tải bản ghi thực tế: ${err.message}</div>`;
   }
 };
+
+
+
+window.switchWizardTab = function(tabName) {
+  document.querySelectorAll('.wizard-tab').forEach(el => {
+    el.classList.remove('active');
+    el.style.borderBottomColor = 'transparent';
+    el.style.color = '#6B7280';
+  });
+  document.querySelectorAll('.wizard-content').forEach(el => {
+    el.classList.remove('active');
+    el.style.display = 'none';
+  });
+  
+  const activeBtn = document.querySelector(`.wizard-tab[onclick*="${tabName}"]`);
+  if (activeBtn) {
+    activeBtn.classList.add('active');
+    activeBtn.style.borderBottomColor = '#FF6A00';
+    activeBtn.style.color = '#111827';
+  }
+  
+  const activeContent = document.getElementById('wizard-' + tabName);
+  if (activeContent) {
+    activeContent.classList.add('active');
+    activeContent.style.display = 'block';
+  }
+
+  if (tabName === 'assign' && typeof window.initEmbeddedAssignTask === 'function') {
+    const container = document.getElementById('embedded-assign-task-wizard-container');
+    if (container && (!container.innerHTML || container.innerHTML.trim() === '')) {
+      if (container._cleanup) { try { container._cleanup(); } catch(e) {} }
+      window.initEmbeddedAssignTask('embedded-assign-task-wizard-container');
+    }
+  }
+};
+
+window.initEmbeddedAssignTask = async function(containerId) {
+  const container = document.getElementById(containerId);
+  if (!container) return;
+  
+  let employees = [];
+  try {
+    employees = await getSelectOptions('employee');
+  } catch(e) {
+    employees = (window.selectCache && window.selectCache['employee']) || [];
+  }
+  if (!employees || employees.length === 0) {
+    try {
+      const res = await apiGet('/table/employee?limit=1000');
+      employees = res.data || (Array.isArray(res) ? res : []);
+    } catch(e) {}
+  }
+  
+  const resolvedOptions = employees.map(emp => ({
+    value: String(emp.employee_id || emp.email),
+    label: typeof formatEmployeeLabel === 'function' ? formatEmployeeLabel(emp) : (emp.full_name || emp.email)
+  }));
+
+  container.innerHTML = `
+    <div style="display:flex; flex-direction:column; gap:16px; padding: 4px 0; min-height: 480px; position: relative;">
+      <div>
+        <label style="display:block;font-size:12px;font-weight:600;color:var(--text-primary);margin-bottom:6px;">${typeof t === 'function' ? t('assign_task.select_assignees', 'CHỌN NHÂN VIÊN GIAO VIỆC') : 'SELECT ASSIGNEES'} <span style="color:#EF4444;">*</span></label>
+        <div class="searchable-multiselect-container" style="position: relative; width: 100%;">
+          <div class="multiselect-trigger" style="display: flex; flex-wrap: wrap; gap: 6px; align-items: center; min-height: 44px; padding: 6px 12px; cursor: pointer; background: var(--bg-primary); border: 1px solid var(--border); border-radius: 8px; box-sizing: border-box;">
+            <div class="selected-pills" style="display: flex; flex-wrap: wrap; gap: 6px;"></div>
+            <input type="text" class="multiselect-search-input" placeholder="${typeof t === 'function' ? t('assign_task.search_placeholder', 'Tìm kiếm và chọn nhân viên...') : 'Search and select employees...'}" style="border: none; outline: none; background: transparent; flex: 1; min-width: 120px; font-size: 13px; padding: 0; margin: 0; height: 28px; color: var(--text-primary); font-family: inherit;" autocomplete="off" />
+            <span class="material-symbols-rounded" style="color: var(--text-muted); margin-left: auto; font-size: 20px; pointer-events: none;">arrow_drop_down</span>
+          </div>
+          <div class="multiselect-dropdown-list" style="display: none; position: absolute; top: 100%; left: 0; right: 0; background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 8px; margin-top: 4px; max-height: 180px; overflow-y: auto; z-index: 10000; box-shadow: var(--shadow); box-sizing: border-box; text-align: left;">
+          </div>
+        </div>
+      </div>
+
+      <!-- Dynamic Assignee Cards Container -->
+      <div id="atm-assignees-container" style="display:flex; flex-direction:column; gap:16px;"></div>
+    </div>
+  `;
+
+  const trigger = container.querySelector('.multiselect-trigger');
+  const searchInput = container.querySelector('.multiselect-search-input');
+  const dropdownList = container.querySelector('.multiselect-dropdown-list');
+  const pillsContainer = container.querySelector('.selected-pills');
+  const assigneesContainer = container.querySelector('#atm-assignees-container');
+  const selectedEmployees = new Set();
+
+  const renderPills = () => {
+    pillsContainer.innerHTML = '';
+    const currentCardIds = Array.from(assigneesContainer.querySelectorAll('.assignee-card')).map(c => c.getAttribute('data-employee-id'));
+    
+    currentCardIds.forEach(id => {
+      if (!selectedEmployees.has(id)) {
+        const card = assigneesContainer.querySelector(`.assignee-card[data-employee-id="${id}"]`);
+        if (card) card.remove();
+      }
+    });
+    
+    selectedEmployees.forEach(val => {
+      const opt = resolvedOptions.find(o => o.value === val);
+      const label = opt ? opt.label : val;
+      
+      const pill = document.createElement('span');
+      pill.className = 'multiselect-pill';
+      pill.style.cssText = 'display:inline-flex;align-items:center;gap:4px;background:#EFF6FF;color:#1D4ED8;border:1px solid #BFDBFE;padding:2px 8px;border-radius:4px;font-size:12px;font-weight:500;max-width:180px;white-space:nowrap;overflow:hidden;';
+      pill.innerHTML = `
+        <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:1;">${escapeHTML(label)}</span>
+        <span class="remove-pill-btn" style="cursor:pointer;font-weight:700;margin-left:4px;opacity:0.6;flex-shrink:0;" onmouseover="this.style.opacity=1" onmouseout="this.style.opacity=0.6">✕</span>
+      `;
+      pill.querySelector('.remove-pill-btn').addEventListener('click', (e) => {
+        e.stopPropagation();
+        selectedEmployees.delete(val);
+        renderPills();
+        renderDropdownItems(searchInput.value.trim());
+      });
+      pillsContainer.appendChild(pill);
+      
+      if (!currentCardIds.includes(val)) {
+        const card = document.createElement('div');
+        card.className = 'assignee-card';
+        card.setAttribute('data-employee-id', val);
+        card.style.cssText = 'border: 1px solid var(--border); border-radius: 8px; padding: 16px; background: var(--bg-primary); display: flex; flex-direction: column; gap: 12px; position: relative;';
+        card.innerHTML = `
+          <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border); padding-bottom: 8px;">
+            <span style="font-weight: 700; font-size: 13px; color: var(--text-primary); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:1; padding-right:8px;">👤 ${escapeHTML(label)}</span>
+            <button type="button" class="remove-assignee-card-btn" style="background: none; border: none; cursor: pointer; color: #EF4444; padding: 2px; display: inline-flex; flex-shrink: 0;" title="Remove employee"><span class="material-symbols-rounded" style="font-size: 16px;">delete</span></button>
+          </div>
+          
+          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px;">
+            <div>
+              <label style="display:block; font-size:11px; font-weight:600; color:var(--text-muted); margin-bottom:4px;">DEADLINE</label>
+              <input type="date" class="assignee-deadline" min="${new Date().toISOString().split('T')[0]}" style="width:100%; padding:8px 10px; border:1px solid var(--border); border-radius:6px; font-size:12px; outline:none; box-sizing:border-box; background:var(--bg-secondary); color:var(--text-primary);" />
+            </div>
+
+            <div>
+              <label style="display:block; font-size:11px; font-weight:600; color:var(--text-muted); margin-bottom:4px;">TASK INFO LINK</label>
+              <input type="text" class="assignee-info-link" style="width:100%; padding:8px 10px; border:1px solid var(--border); border-radius:6px; font-size:12px; outline:none; box-sizing:border-box; background:var(--bg-secondary); color:var(--text-primary);" placeholder="https://example.com" />
+            </div>
+          </div>
+
+          <div>
+            <label style="display:block; font-size:11px; font-weight:600; color:var(--text-muted); margin-bottom:4px;">DESCRIPTION <span style="color:#EF4444;">*</span></label>
+            <textarea class="assignee-description" style="width:100%; height:60px; padding:8px 10px; border:1px solid var(--border); border-radius:6px; font-size:12px; outline:none; box-sizing:border-box; resize:none; background:var(--bg-secondary); color:var(--text-primary);" placeholder="Enter task description for this employee..."></textarea>
+          </div>
+
+          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; align-items: end;">
+            <div>
+              <label style="display:block; font-size:11px; font-weight:600; color:var(--text-muted); margin-bottom:4px;">GUIDE FILE / ATTACHMENT</label>
+              <div style="display:flex; align-items:center; gap:8px;">
+                <input type="file" class="assignee-guide-file" style="display:none;" />
+                <input type="hidden" class="assignee-guide-file-b64" />
+                <button type="button" class="assignee-upload-btn" style="padding:6px 12px; border:1px solid var(--border); background:var(--bg-secondary); color:var(--text-primary); border-radius:6px; font-size:12px; font-weight:600; cursor:pointer; display:inline-flex; align-items:center; gap:4px; font-family:inherit;"><span class="material-symbols-rounded" style="font-size:14px;">upload</span> Upload</button>
+                <span class="assignee-file-name" style="font-size:11px; color:var(--text-muted); max-width:120px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">No file selected</span>
+              </div>
+            </div>
+
+            <div>
+              <label style="display:block; font-size:11px; font-weight:600; color:var(--text-muted); margin-bottom:4px;">NOTES</label>
+              <input type="text" class="assignee-info-notes" style="width:100%; padding:8px 10px; border:1px solid var(--border); border-radius:6px; font-size:12px; outline:none; box-sizing:border-box; background:var(--bg-secondary); color:var(--text-primary);" placeholder="Optional notes" />
+            </div>
+          </div>
+        `;
+        
+        const fileInput = card.querySelector('.assignee-guide-file');
+        const uploadBtn = card.querySelector('.assignee-upload-btn');
+        const fileNameSpan = card.querySelector('.assignee-file-name');
+        const fileB64Hidden = card.querySelector('.assignee-guide-file-b64');
+        
+        uploadBtn.addEventListener('click', () => fileInput.click());
+        fileInput.addEventListener('change', (e) => {
+          const file = e.target.files[0];
+          if (file) {
+            fileNameSpan.textContent = `${file.name}`;
+            const reader = new FileReader();
+            reader.onload = (event) => {
+              fileB64Hidden.value = event.target.result;
+            };
+            reader.readAsDataURL(file);
+          } else {
+            fileNameSpan.textContent = 'No file selected';
+            fileB64Hidden.value = '';
+          }
+        });
+        
+        card.querySelector('.remove-assignee-card-btn').addEventListener('click', () => {
+          selectedEmployees.delete(val);
+          renderPills();
+          renderDropdownItems(searchInput.value.trim());
+        });
+        
+        assigneesContainer.appendChild(card);
+      }
+    });
+  };
+
+  const renderDropdownItems = (filterText = '') => {
+    dropdownList.innerHTML = '';
+    const filterLower = filterText.toLowerCase();
+    const filtered = resolvedOptions.filter(o => 
+      !selectedEmployees.has(o.value) && 
+      (o.label.toLowerCase().includes(filterLower) || o.value.toLowerCase().includes(filterLower))
+    );
+
+    if (filtered.length === 0) {
+      dropdownList.innerHTML = `<div style="padding:10px 12px;font-size:13px;color:#9CA3AF;text-align:center;">No matching employees found</div>`;
+      return;
+    }
+
+    filtered.forEach(o => {
+      const item = document.createElement('div');
+      item.style.cssText = 'padding:8px 12px;cursor:pointer;font-size:13px;color:#1F2937;border-bottom:1px solid #F3F4F6;';
+      item.innerHTML = escapeHTML(o.label);
+      item.addEventListener('mouseover', () => item.style.background = '#F9FAFB');
+      item.addEventListener('mouseout', () => item.style.background = 'transparent');
+      item.addEventListener('mousedown', (e) => {
+        e.preventDefault();
+        selectedEmployees.add(o.value);
+        searchInput.value = '';
+        renderPills();
+        dropdownList.style.display = 'none';
+      });
+      dropdownList.appendChild(item);
+    });
+  };
+
+  trigger.addEventListener('click', () => {
+    searchInput.focus();
+    dropdownList.style.display = 'block';
+    renderDropdownItems(searchInput.value.trim());
+  });
+
+  searchInput.addEventListener('input', (e) => {
+    dropdownList.style.display = 'block';
+    renderDropdownItems(e.target.value.trim());
+  });
+
+  const triggerClickOutside = (e) => {
+    if (!trigger.contains(e.target) && !dropdownList.contains(e.target)) {
+      dropdownList.style.display = 'none';
+    }
+  };
+  document.addEventListener('mousedown', triggerClickOutside);
+
+  container._cleanup = () => {
+    document.removeEventListener('mousedown', triggerClickOutside);
+  };
+};;
+
+
+
+
+
+// Universal Dropdown Auto-closer on clicking outside or switching columns
+document.addEventListener('click', function(e) {
+  // Close any searchable dropdowns if not clicked inside
+  document.querySelectorAll('.searchable-dropdown-container').forEach(c => {
+    if (!c.contains(e.target)) {
+      const list = c.querySelector('.searchable-dropdown-list');
+      if (list) list.style.display = 'none';
+    }
+  });
+
+  // Close any multiselect dropdowns if not clicked inside
+  document.querySelectorAll('.searchable-multiselect-container').forEach(c => {
+    if (!c.contains(e.target)) {
+      const list = c.querySelector('.multiselect-dropdown-list');
+      if (list) list.style.display = 'none';
+    }
+  });
+
+  // Close row action menus if not clicked inside
+  if (window.__rowActionDropdown && !window.__rowActionDropdown.contains(e.target) && !e.target.closest('.row-action-menu-btn')) {
+    if (typeof closeRowActionDropdown === 'function') closeRowActionDropdown();
+  }
+
+  // Close table column filter panels if clicking on table headers or cells
+  if (e.target.closest('th') || e.target.closest('td')) {
+    document.querySelectorAll('.multiselect-dropdown-list, .searchable-dropdown-list').forEach(el => {
+      el.style.display = 'none';
+    });
+  }
+}, true);
+
+// ============================================================
+// ASSIGNED TASK KANBAN / LABEL VIEW
+// ============================================================
+window.taskDragData = { taskId: null };
+
+window.handleTaskDragStart = function(e, taskId) {
+  window.taskDragData.taskId = taskId;
+  e.dataTransfer.setData('text/plain', taskId);
+  e.dataTransfer.effectAllowed = 'move';
+  const card = document.getElementById('task-card-' + taskId);
+  if (card) {
+    card.style.opacity = '0.5';
+    card.classList.add('is-dragging');
+  }
+};
+
+window.handleTaskDragEnd = function(e) {
+  const card = document.querySelector('.task-card.is-dragging');
+  if (card) {
+    card.style.opacity = '1';
+    card.classList.remove('is-dragging');
+  }
+  document.querySelectorAll('.kanban-column-body').forEach(col => {
+    col.classList.remove('drag-over');
+    col.style.background = '';
+  });
+};
+
+window.handleTaskDragOver = function(e) {
+  e.preventDefault();
+  e.dataTransfer.dropEffect = 'move';
+  const col = e.currentTarget;
+  if (col && !col.classList.contains('drag-over')) {
+    col.classList.add('drag-over');
+    col.style.background = 'rgba(59, 130, 246, 0.05)';
+  }
+};
+
+window.handleTaskDragLeave = function(e) {
+  const col = e.currentTarget;
+  if (col && !col.contains(e.relatedTarget)) {
+    col.classList.remove('drag-over');
+    col.style.background = '';
+  }
+};
+
+window.handleTaskDrop = async function(e, targetStatus) {
+  e.preventDefault();
+  const taskId = e.dataTransfer.getData('text/plain') || window.taskDragData.taskId;
+  if (!taskId) return;
+  
+  document.querySelectorAll('.kanban-column-body').forEach(col => {
+    col.classList.remove('drag-over');
+    col.style.background = '';
+  });
+
+  await window.quickUpdateTaskStatus(taskId, targetStatus);
+};
+
+window.quickUpdateTaskStatus = async function(taskId, newStatus, event) {
+  if (event) event.stopPropagation();
+  try {
+    showToast('Updating task status...', 'info');
+    await apiPut('/table/assigned_task/' + taskId, { status: newStatus });
+    showToast('Task updated to ' + newStatus, 'success');
+    await renderAssignedTaskKanbanView('assigned_task', true);
+  } catch (err) {
+    console.error('Failed to update task status:', err);
+    showToast(err.message || 'Failed to update task status', 'error');
+  }
+};
+
+window.filterKanbanCards = function(query) {
+  const q = (query || '').toLowerCase().trim();
+  const cards = document.querySelectorAll('.task-kanban-card');
+  let colCounts = { 'Not started yet': 0, 'Processing': 0, 'Completed': 0 };
+
+  cards.forEach(card => {
+    const text = (card.textContent || '').toLowerCase();
+    const status = card.getAttribute('data-status') || 'Not started yet';
+    if (!q || text.includes(q)) {
+      card.style.display = 'block';
+      if (colCounts[status] !== undefined) colCounts[status]++;
+    } else {
+      card.style.display = 'none';
+    }
+  });
+
+  document.querySelectorAll('.kanban-column-count').forEach(badge => {
+    const s = badge.getAttribute('data-status');
+    if (s && colCounts[s] !== undefined) {
+      badge.textContent = colCounts[s];
+    }
+  });
+};
+
+async function renderAssignedTaskKanbanView(moduleKey = 'assigned_task', skipFetch = false) {
+  currentModule = 'assigned_task';
+  currentView = 'table';
+  const meta = getModuleMeta('assigned_task');
+  const content = document.getElementById('content');
+  if (!content) return;
+
+  if (document.getElementById('topbar-title')) document.getElementById('topbar-title').innerHTML = meta.title || 'My Tasks';
+  if (document.getElementById('topbar-subtitle')) document.getElementById('topbar-subtitle').textContent = meta.subtitle || 'Tasks assigned to you';
+  if (typeof updateGlobalStatusCards === 'function') updateGlobalStatusCards('');
+
+  content.innerHTML = `<div class="loading"><div class="spinner"></div> Loading Tasks...</div>`;
+
+  try {
+    const promises = [
+      apiGet('/table/assigned_task?slice=assigned_task&limit=1000')
+    ];
+    if (!selectCache['employee']) promises.push(getSelectOptions('employee'));
+    if (!selectCache['request']) promises.push(getSelectOptions('request').catch(() => []));
+
+    const [res] = await Promise.all(promises);
+    const tasks = res.data && Array.isArray(res.data) ? res.data : (Array.isArray(res) ? res : []);
+    currentData = tasks;
+
+    let parentRequestsMap = new Map();
+    try {
+      const reqList = selectCache['request'] || [];
+      reqList.forEach(r => parentRequestsMap.set(String(r.request_id || r.id), r));
+    } catch(e) {}
+
+    const columns = [
+      {
+        id: 'Not started yet',
+        title: 'Not started yet',
+        color: '#64748B',
+        badgeBg: '#F1F5F9',
+        badgeColor: '#475569',
+        columnBg: '#F8FAFC',
+        borderTop: '3px solid #64748B',
+        icon: 'schedule'
+      },
+      {
+        id: 'Processing',
+        title: 'Processing',
+        color: '#2563EB',
+        badgeBg: '#DBEAFE',
+        badgeColor: '#1D4ED8',
+        columnBg: '#F0F7FF',
+        borderTop: '3px solid #2563EB',
+        icon: 'sync'
+      },
+      {
+        id: 'Completed',
+        title: 'Completed',
+        color: '#059669',
+        badgeBg: '#D1FAE5',
+        badgeColor: '#047857',
+        columnBg: '#F0FDF4',
+        borderTop: '3px solid #059669',
+        icon: 'task_alt'
+      }
+    ];
+
+    const tasksByStatus = {
+      'Not started yet': [],
+      'Processing': [],
+      'Completed': []
+    };
+
+    tasks.forEach(t => {
+      let st = t.status || 'Not started yet';
+      if (!tasksByStatus[st]) st = 'Not started yet';
+      tasksByStatus[st].push(t);
+    });
+
+    const userEmpId = (authUser && authUser.employee_id ? authUser.employee_id : '').toLowerCase();
+    const isGlobalAdmin = authUser && authUser.role && authUser.role.toUpperCase() === 'SUPER ADMIN';
+
+    let columnsHtml = '';
+    columns.forEach(col => {
+      const colTasks = tasksByStatus[col.id] || [];
+      
+      let cardsHtml = '';
+      colTasks.forEach(task => {
+        const taskId = task.task_id || task.id;
+        const assigneeName = resolveEmployeeName(task.employee_id) || task.employee_id || 'Unassigned';
+        const reqObj = task.request_id ? parentRequestsMap.get(String(task.request_id)) : null;
+        const parentStatus = (reqObj && (reqObj.sr_status || reqObj.process_status)) ? (reqObj.sr_status || reqObj.process_status) : '';
+        const isParentCompleted = String(parentStatus).toLowerCase() === 'completed' || String(parentStatus).toLowerCase() === 'closed' || String(parentStatus) === '9';
+
+        let isLeadOrOwner = false;
+        if (reqObj) {
+          const srOwnerArr = Array.isArray(reqObj.sr_owner) ? reqObj.sr_owner.map(s => String(s).toLowerCase()) : (reqObj.sr_owner ? [String(reqObj.sr_owner).toLowerCase()] : []);
+          const policyLead = String(reqObj.policy_lead || '').toLowerCase();
+          if (srOwnerArr.includes(userEmpId) || policyLead === userEmpId) {
+            isLeadOrOwner = true;
+          }
+        }
+        const isAssignee = String(task.employee_id || '').toLowerCase() === userEmpId;
+        const canUpdate = (isAssignee || isLeadOrOwner || isGlobalAdmin) && !isParentCompleted;
+
+        let deadlineHtml = '';
+        if (task.deadline) {
+          const dlDate = new Date(task.deadline);
+          const isOverdue = !isNaN(dlDate.getTime()) && dlDate < new Date() && col.id !== 'Completed';
+          const dlColor = isOverdue ? '#EF4444' : '#64748B';
+          const dlBg = isOverdue ? '#FEF2F2' : '#F1F5F9';
+          deadlineHtml = `
+            <div style="display:inline-flex; align-items:center; gap:4px; font-size:11px; color:${dlColor}; background:${dlBg}; padding:2px 8px; border-radius:6px; font-weight:500;">
+              <span class="material-symbols-rounded" style="font-size:13px;">calendar_today</span>
+              <span>${formatDateMON(task.deadline)}</span>
+              ${isOverdue ? '<span style="font-weight:700; font-size:10px; text-transform:uppercase; margin-left:2px;">Overdue</span>' : ''}
+            </div>
+          `;
+        }
+
+        let attachmentsHtml = '';
+        if (task.task_info_guide_file) {
+          attachmentsHtml += `
+            <span title="Attached File: ${escapeHTML(task.task_info_guide_file)}" style="display:inline-flex; align-items:center; color:#2563EB; background:#EFF6FF; padding:3px 6px; border-radius:4px; font-size:11px; gap:2px;">
+              <span class="material-symbols-rounded" style="font-size:13px;">attach_file</span>
+              <span>File</span>
+            </span>
+          `;
+        }
+        if (task.task_info_link) {
+          attachmentsHtml += `
+            <a href="${escapeHTML(task.task_info_link)}" target="_blank" onclick="event.stopPropagation();" title="Link: ${escapeHTML(task.task_info_link)}" style="display:inline-flex; align-items:center; color:#059669; background:#ECFDF5; padding:3px 6px; border-radius:4px; font-size:11px; gap:2px; text-decoration:none;">
+              <span class="material-symbols-rounded" style="font-size:13px;">link</span>
+              <span>Link</span>
+            </a>
+          `;
+        }
+
+        let actionsHtml = '';
+        if (canUpdate) {
+          if (col.id === 'Not started yet') {
+            actionsHtml = `
+              <div style="display:flex; gap:6px; margin-top:10px; border-top:1px solid #F1F5F9; padding-top:8px;" onclick="event.stopPropagation();">
+                <button type="button" class="btn btn-sm" onclick="quickUpdateTaskStatus('${taskId}', 'Processing', event)" style="flex:1; height:26px !important; font-size:11px !important; background:#EFF6FF !important; color:#1D4ED8 !important; border:1px solid #BFDBFE !important; border-radius:6px; display:inline-flex; align-items:center; justify-content:center; gap:4px; font-weight:600; cursor:pointer;">
+                  <span class="material-symbols-rounded" style="font-size:14px;">play_arrow</span> Start
+                </button>
+              </div>
+            `;
+          } else if (col.id === 'Processing') {
+            actionsHtml = `
+              <div style="display:flex; gap:6px; margin-top:10px; border-top:1px solid #F1F5F9; padding-top:8px;" onclick="event.stopPropagation();">
+                <button type="button" class="btn btn-sm" onclick="quickUpdateTaskStatus('${taskId}', 'Not started yet', event)" title="Move back" style="width:32px; height:26px !important; padding:0 !important; background:#F8FAFC !important; color:#64748B !important; border:1px solid #CBD5E1 !important; border-radius:6px; display:inline-flex; align-items:center; justify-content:center; cursor:pointer;">
+                  <span class="material-symbols-rounded" style="font-size:14px;">undo</span>
+                </button>
+                <button type="button" class="btn btn-sm" onclick="quickUpdateTaskStatus('${taskId}', 'Completed', event)" style="flex:1; height:26px !important; font-size:11px !important; background:#ECFDF5 !important; color:#047857 !important; border:1px solid #A7F3D0 !important; border-radius:6px; display:inline-flex; align-items:center; justify-content:center; gap:4px; font-weight:600; cursor:pointer;">
+                  <span class="material-symbols-rounded" style="font-size:14px;">check_circle</span> Complete
+                </button>
+              </div>
+            `;
+          } else if (col.id === 'Completed') {
+            actionsHtml = `
+              <div style="display:flex; justify-content:space-between; align-items:center; margin-top:8px; border-top:1px solid #F1F5F9; padding-top:6px;" onclick="event.stopPropagation();">
+                <span style="font-size:11px; color:#059669; display:inline-flex; align-items:center; gap:4px; font-weight:600;">
+                  <span class="material-symbols-rounded" style="font-size:14px;">verified</span> Completed
+                </span>
+                <button type="button" class="btn btn-sm" onclick="quickUpdateTaskStatus('${taskId}', 'Processing', event)" style="height:22px !important; font-size:10px !important; background:none !important; border:none !important; color:#64748B !important; text-decoration:underline; cursor:pointer; padding:0 4px;">Reopen</button>
+              </div>
+            `;
+          }
+        } else if (isParentCompleted) {
+          actionsHtml = `
+            <div style="margin-top:8px; border-top:1px solid #F1F5F9; padding-top:6px; font-size:10.5px; color:#94A3B8; font-style:italic; display:flex; align-items:center; gap:4px;">
+              <span class="material-symbols-rounded" style="font-size:12px;">lock</span> Parent request completed (Locked)
+            </div>
+          `;
+        }
+
+        cardsHtml += `
+          <div class="task-kanban-card task-card" id="task-card-${taskId}" data-status="${col.id}" draggable="${canUpdate ? 'true' : 'false'}" ondragstart="handleTaskDragStart(event, '${taskId}')" ondragend="handleTaskDragEnd(event)" onclick="showUpdateTaskStatusModal('${taskId}')" style="background:#FFFFFF; border:1px solid #E2E8F0; border-radius:10px; padding:12px; margin-bottom:12px; box-shadow:0 1px 3px rgba(0,0,0,0.04); cursor:pointer; transition:all 0.2s ease; user-select:none;">
+            <!-- Top row: IDs -->
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+              <span style="font-family:monospace; font-size:11px; font-weight:700; color:#2563EB; background:#EFF6FF; padding:2px 6px; border-radius:4px;">#${taskId}</span>
+              ${task.request_id ? `<span style="font-size:11px; color:#64748B; background:#F8FAFC; border:1px solid #E2E8F0; padding:1px 6px; border-radius:4px;">Req: ${task.request_id}</span>` : ''}
+            </div>
+
+            <!-- Description -->
+            <div style="font-size:13px; font-weight:600; color:#1E293B; line-height:1.4; margin-bottom:10px; word-break:break-word;">
+              ${escapeHTML(task.description || 'No description provided')}
+            </div>
+
+            <!-- Assignee info -->
+            <div style="display:flex; align-items:center; gap:6px; margin-bottom:8px; font-size:11.5px; color:#475569;">
+              <span class="material-symbols-rounded" style="font-size:15px; color:#94A3B8;">account_circle</span>
+              <span style="font-weight:500; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHTML(assigneeName)}</span>
+            </div>
+
+            <!-- Deadline & Attachments -->
+            <div style="display:flex; flex-wrap:wrap; gap:6px; align-items:center;">
+              ${deadlineHtml}
+              ${attachmentsHtml}
+            </div>
+
+            <!-- Action buttons -->
+            ${actionsHtml}
+          </div>
+        `;
+      });
+
+      columnsHtml += `
+        <div class="kanban-column" style="flex:1; min-width:300px; max-width:400px; display:flex; flex-direction:column; background:${col.columnBg}; border:1px solid #E2E8F0; border-top:${col.borderTop}; border-radius:12px; overflow:hidden; height:100%;">
+          <!-- Column Header -->
+          <div style="padding:12px 16px; display:flex; align-items:center; justify-content:space-between; border-bottom:1px solid #E2E8F0; background:#FFFFFF; flex-shrink:0;">
+            <div style="display:flex; align-items:center; gap:8px;">
+              <span class="material-symbols-rounded" style="font-size:18px; color:${col.color};">${col.icon}</span>
+              <h4 style="margin:0; font-size:13.5px; font-weight:700; color:#1E293B;">${col.title}</h4>
+            </div>
+            <span class="kanban-column-count" data-status="${col.id}" style="font-size:11.5px; font-weight:700; background:${col.badgeBg}; color:${col.badgeColor}; padding:2px 8px; border-radius:12px;">${colTasks.length}</span>
+          </div>
+
+          <!-- Column Cards Area -->
+          <div class="kanban-column-body" ondragover="handleTaskDragOver(event)" ondragleave="handleTaskDragLeave(event)" ondrop="handleTaskDrop(event, '${col.id}')" style="flex:1; overflow-y:auto; padding:12px; transition:background 0.2s ease;">
+            ${cardsHtml.length > 0 ? cardsHtml : `<div style="text-align:center; padding:32px 12px; color:#94A3B8; font-size:12px; font-style:italic;">No tasks in this stage</div>`}
+          </div>
+        </div>
+      `;
+    });
+
+    content.innerHTML = `
+      <div class="view active" id="view-assigned_task" style="display:flex; flex-direction:column; height:100%; overflow:hidden; background:#FFFFFF; font-family:'Inter', sans-serif;">
+        <!-- Search & Control Header -->
+        <div class="dv-search-header" style="padding:10px 16px; display:flex; gap:12px; align-items:center; border-bottom:1px solid #E5E7EB; background:#FFFFFF; flex-shrink:0;">
+          <div style="position:relative; flex:1; min-width:200px;">
+            <span class="material-symbols-rounded" style="position:absolute; left:16px; top:50%; transform:translateY(-50%); font-size:18px; color:#6B7280;">search</span>
+            <input type="text" id="kanban-task-search" class="form-input search-input" placeholder="Search tasks by description, ID, assignee..." oninput="filterKanbanCards(this.value)" style="padding:0 16px 0 32px; width:100%; border-radius:8px; border:1px solid #E5E7EB; font-size:13px; font-family:'Inter',sans-serif; color:#111827; background:#FFFFFF;" />
+          </div>
+          <div class="table-actions-wrapper" style="display:flex; gap:8px; align-items:center;">
+            <button class="btn btn-outline btn-sm" onclick="renderAssignedTaskKanbanView('assigned_task', true)" title="Refresh Board" style="height:28px !important; display:inline-flex; align-items:center; gap:4px; font-weight:500;">
+              <span class="material-symbols-rounded" style="font-size:16px;">refresh</span> Refresh
+            </button>
+          </div>
+        </div>
+
+        <!-- Kanban Board 3-Columns Layout -->
+        <div class="kanban-board-container" style="flex:1; display:flex; gap:16px; padding:16px; overflow-x:auto; overflow-y:hidden; background:#F8FAFC;">
+          ${columnsHtml}
+        </div>
+      </div>
+    `;
+
+  } catch (err) {
+    console.error('Failed to load Kanban board:', err);
+    content.innerHTML = `<div style="padding:24px; color:#EF4444; font-size:13px;">Failed to load tasks: ${escapeHTML(err.message)}</div>`;
+  }
+}
+

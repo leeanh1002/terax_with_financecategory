@@ -75,7 +75,7 @@ router.post('/login', async (req, res) => {
       const result = await pool.query(
         `SELECT employee_id, username, full_name, email, role, employee_level, position, department_id, company_id, password, app_user_enabled
          FROM EMPLOYEE 
-         WHERE (email = $1 OR username = $1) AND (status = 'Active' OR status IS NULL)`,
+         WHERE (email = $1 OR username = $1) AND (status = 17 OR status IS NULL)`,
         [email]
       );
 
@@ -135,7 +135,7 @@ router.post('/login', async (req, res) => {
     const result = await pool.query(
       `SELECT employee_id, username, full_name, email, role, employee_level, position, department_id, company_id, password, app_user_enabled
        FROM EMPLOYEE 
-       WHERE (email = $1 OR username = $1 OR employee_id = $1) AND (status = 'Active' OR status IS NULL)`,
+       WHERE (email = $1 OR username = $1 OR employee_id = $1) AND (status = 17 OR status IS NULL)`,
       [targetId]
     );
 
@@ -202,7 +202,7 @@ router.get('/switch-users', async (req, res) => {
     const result = await pool.query(
       `SELECT employee_id, username, full_name, email, role, position, employee_level
        FROM EMPLOYEE
-       WHERE (status = 'Active' OR status IS NULL)
+       WHERE (status = 17 OR status IS NULL)
          AND deleted_at IS NULL
          AND COALESCE(app_user_enabled, true) = true
        ORDER BY full_name NULLS LAST, employee_id`
@@ -228,7 +228,7 @@ router.post('/switch-user', async (req, res) => {
       `SELECT employee_id, username, full_name, email, role, employee_level, position, department_id, company_id, app_user_enabled
        FROM EMPLOYEE
        WHERE employee_id = $1
-         AND (status = 'Active' OR status IS NULL)
+         AND (status = 17 OR status IS NULL)
          AND deleted_at IS NULL`,
       [employee_id]
     );
@@ -286,7 +286,7 @@ router.post('/change-password', async (req, res) => {
 
   try {
     const userRes = await pool.query(
-      `SELECT employee_id, password FROM EMPLOYEE WHERE employee_id = $1 AND (status = 'Active' OR status IS NULL)`,
+      `SELECT employee_id, password FROM EMPLOYEE WHERE employee_id = $1 AND (status = 17 OR status IS NULL)`,
       [decoded.employee_id]
     );
 
@@ -374,7 +374,7 @@ router.get('/google/sso-callback', async (req, res) => {
     const result = await pool.query(
       `SELECT employee_id, username, full_name, email, role, employee_level, position, department_id, company_id
        FROM EMPLOYEE 
-       WHERE (email = $1 OR username = $1) AND (status = 'Active' OR status IS NULL)`,
+       WHERE (email = $1 OR username = $1) AND (status = 17 OR status IS NULL)`,
       [targetEmail]
     );
 

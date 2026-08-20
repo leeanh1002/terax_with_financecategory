@@ -1,6 +1,14 @@
 require('dotenv').config();
 const express = require('express');
 const fs = require('fs');
+
+process.on('uncaughtException', (err) => {
+  console.error('UNCAUGHT EXCEPTION:', err);
+});
+process.on('unhandledRejection', (reason, promise) => {
+  console.error('UNHANDLED REJECTION at:', promise, 'reason:', reason);
+});
+
 const cors = require('cors');
 const path = require('path');
 const rateLimit = require('express-rate-limit');
@@ -57,6 +65,7 @@ const authLimiter = rateLimit({
 app.use(cors());
 app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ extended: true, limit: '50mb' }));
+app.use('/api', require('./helpers/hashidMiddleware'));
 
 const jwt = require('jsonwebtoken');
 const JWT_SECRET = process.env.JWT_SECRET;

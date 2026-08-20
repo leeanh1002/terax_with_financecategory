@@ -12,7 +12,7 @@ const employeeSchema = z.object({
   position: z.string().optional().nullable(),
   employee_level: z.string().optional().nullable(),
   role: z.string().optional().nullable(),
-  status: z.enum(['Active', 'Inactive']).default('Active'),
+  status: z.union([z.number(), z.string()]).optional().nullable(),
   location_base: z.string().optional().nullable(),
   company_id: z.string().optional().nullable(),
   department_id: z.string().optional().nullable(),
@@ -43,8 +43,8 @@ const requestSchema = z.object({
   tier_2_status: z.string().optional().nullable(),
   tier_3_approval: z.string().optional().nullable(),
   tier_3_status: z.string().optional().nullable(),
-  sr_status: z.string().optional().nullable(),
-  process_status: z.string().optional().nullable(),
+  sr_status: z.union([z.number(), z.string()]).optional().nullable(),
+  process_status: z.union([z.number(), z.string()]).optional().nullable(),
   policy_lead: z.string().optional().nullable(),
   sr_owner: z.string().optional().nullable(),
   approval_level: z.string().optional().nullable()
@@ -71,7 +71,7 @@ const paymentSchema = z.object({
   company: z.string().optional().nullable(),
   employee: z.string().optional().nullable(),
   bank_info: z.string().optional().nullable(),
-  payment_status: z.string().optional().nullable(),
+  payment_status: z.union([z.number(), z.string()]).optional().nullable(),
   payment_date: z.string().optional().nullable(),
   transaction_id: z.string().optional().nullable(),
   payment_request: z.string().optional().nullable()
@@ -85,7 +85,7 @@ const serviceSchema = z.object({
   end_date: z.string().min(1, 'End date là bắt buộc'),
   service_id: z.string().optional().nullable(),
   request: z.string().optional().nullable(),
-  status: z.string().optional().nullable(),
+  status: z.union([z.number(), z.string()]).optional().nullable(),
   note: z.string().optional().nullable(),
   fy: z.string().optional().nullable(),
   my_company: z.string().optional().nullable()
@@ -95,7 +95,7 @@ const serviceSchema = z.object({
 const assetSchema = z.object({
   asset_name: z.string().min(1, 'Asset name là bắt buộc'),
   type: z.string().min(1, 'Type me là bắt buộc'),
-  status: z.string().min(1, 'Asset status là bắt buộc'),
+  status: z.union([z.number(), z.string()]).optional().nullable(),
   qty: z.union([z.number(), z.string().min(1, 'Qty là bắt buộc')]),
   current_owner: z.string().min(1, 'Current owner là bắt buộc'),
   location: z.string().min(1, 'Location là bắt buộc'),
@@ -131,7 +131,7 @@ const myCompanySchema = z.object({
   province: z.string().optional().nullable(),
   base_currency: z.string().optional().nullable(),
   currency_list: z.string().optional().nullable(),
-  status: z.enum(['Active', 'Inactive']).default('Active')
+  status: z.union([z.number(), z.string()]).optional().nullable()
 }).passthrough();
 
 // Schema for Target Table validation
@@ -153,7 +153,7 @@ const assignedTaskSchema = z.object({
   task_info_guide_file: z.string().optional().nullable(),
   task_info_notes: z.string().optional().nullable(),
   task_info_report: z.string().optional().nullable(),
-  status: z.enum(['Not started yet', 'Processing', 'Completed']).default('Not started yet'),
+  status: z.union([z.number(), z.string()]).optional().nullable(),
   log: z.any().optional()
 }).passthrough();
 
@@ -162,7 +162,7 @@ const taskSubtaskSchema = z.object({
   subtask_id: z.string().optional().nullable(),
   task_id: z.string().min(1, 'Task ID là bắt buộc'),
   description: z.string().min(1, 'Description là bắt buộc'),
-  status: z.enum(['Pending', 'Completed']).default('Pending'),
+  status: z.union([z.number(), z.string()]).optional().nullable(),
   log: z.any().optional()
 }).passthrough();
 

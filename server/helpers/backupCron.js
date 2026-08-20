@@ -66,9 +66,4 @@ cron.schedule('0 1 * * *', () => {
   runBackupRotation();
 });
 
-// Run once on server startup (delayed by 15 seconds)
-setTimeout(() => {
-  runBackupRotation().catch(err => console.error('[BackupRotation] Startup rotation failed:', err));
-}, 15000);
-
 module.exports = { runBackupRotation };

@@ -2,6 +2,9 @@ const express = require('express');
 const router = express.Router();
 const pool = require('../db');
 const { z } = require('zod');
+const { STATUS, getStatusKey, enrichRecordWithStatusKeys } = require('../helpers/statuses');
+
+
 
 const executeSchema = z.object({
   action_id: z.string(),
@@ -193,24 +196,31 @@ const ACTION_LOGIC = {
     color: 'var(--accent)',
     icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="19" height="19" fill="none" style="vertical-align: middle;"><circle cx="9" cy="6" r="3.5" fill="currentColor"></circle><path d="M2 15a7 7 0 0 1 14 0" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"></path><text x="9" y="21" font-size="6" font-family="-apple-system, BlinkMacSystemFont, \'Segoe UI\', Roboto, sans-serif" font-weight="bold" fill="currentColor" text-anchor="middle" style="stroke:none;">SR</text><path d="M18 3l3 3-7 7h-3v-3l7-7z" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"></path></svg>`,
     when: (r, u) => {
-      // 1. Status khác Closed, Cancelled
-      const status = (r.sr_status || '').toLowerCase();
-      const isValidStatus = status !== 'closed' && status !== 'cancelled';
+      const srStatus = Number(r.sr_status);
+      const isValidStatus = srStatus !== 5 && srStatus !== 6; // 5=closed, 6=cancelled
 
-      // 2. Người dùng là Policy Lead của yêu cầu hoặc Super Admin
       const isPolicyLead = r.policy_lead && u && r.policy_lead.toLowerCase() === u.employee_id.toLowerCase();
       const isSuperAdmin = u && u.role && u.role.toUpperCase() === 'SUPER ADMIN';
 
       return isValidStatus && (isPolicyLead || isSuperAdmin);
     }
   },
-  'ACT-REQUEST-02': { label: 'Elements', color: 'var(--accent)', icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="19" height="19" fill="none" style="vertical-align: middle;"><path d="M12 20h9" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><text x="10" y="14" font-size="8" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-weight="bold" fill="currentColor" style="stroke:none;">E</text></svg>`, when: (r) => (r.sr_status && r.sr_status.toLowerCase() !== 'draft') && ((r.process_status && (r.process_status.toLowerCase() === 'processing' || r.process_status.toLowerCase() === 'completed'))) },
+  'ACT-REQUEST-02': {
+    label: 'Elements',
+    color: 'var(--accent)',
+    icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="19" height="19" fill="none" style="vertical-align: middle;"><path d="M12 20h9" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><text x="10" y="14" font-size="8" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-weight="bold" fill="currentColor" style="stroke:none;">E</text></svg>`,
+    when: (r) => {
+      const sr = Number(r.sr_status);
+      const pr = Number(r.process_status);
+      return sr !== 1 && (pr === 8 || pr === 9); // Not Draft (1), and is Processing (8) or Completed (9)
+    }
+  },
   'ACT-REQUEST-03': {
     label: 'Rating',
     color: 'var(--accent)',
     icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle;"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>`,
     when: async (r, u) => {
-      if (!r.process_status || r.process_status.toLowerCase() !== 'completed') return false;
+      if (Number(r.process_status) !== 9) return false; // 9=completed
       if (!u || !u.employee_id) return false;
       try {
         const checkRes = await pool.query(
@@ -228,7 +238,7 @@ const ACTION_LOGIC = {
     color: 'var(--accent)',
     icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle;"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>`,
     when: async (r, u) => {
-      if (!r.process_status || r.process_status.toLowerCase() !== 'completed') return false;
+      if (Number(r.process_status) !== 9) return false; // 9=completed
       if (!u || !u.employee_id) return false;
       try {
         const checkRes = await pool.query(
@@ -241,35 +251,54 @@ const ACTION_LOGIC = {
       }
     }
   },
-  'ACT-REQUEST-04': { label: 'Re-update Process Status', color: 'var(--accent)', icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="19" height="19" fill="none" style="vertical-align: middle;"><path d="M12 20h9" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><text x="9" y="12" font-size="6" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-weight="bold" fill="currentColor" style="stroke:none;">PS</text></svg>`, when: (r) => (r.sr_status && r.sr_status.toLowerCase() === 'approved') && (r.process_status && r.process_status.toLowerCase() === 'completed') },
-  'ACT-REQUEST-05': { label: 'Request Cancel', color: 'var(--accent-red)', icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle;"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>`, when: (r) => (r.sr_status && r.sr_status.toLowerCase() === 'approved') && (r.process_status && ['processing', 'not started yet'].includes(r.process_status.toLowerCase())) },
-  'ACT-REQUEST-06': { label: 'Request Closed', color: 'var(--accent-red)', icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle;"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>`, when: (r) => (r.sr_status && r.sr_status.toLowerCase() === 'approved') && (r.process_status && r.process_status.toLowerCase() === 'completed') },
-  'ACT-REQUEST-07': { label: 'Request Complete', color: 'var(--accent-green)', icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle;"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>`, when: (r) => (r.sr_status && r.sr_status.toLowerCase() === 'approved') && (r.process_status && r.process_status.toLowerCase() === 'processing') },
+  'ACT-REQUEST-04': {
+    label: 'Re-update Process Status',
+    color: 'var(--accent)',
+    icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="19" height="19" fill="none" style="vertical-align: middle;"><path d="M12 20h9" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><text x="9" y="12" font-size="6" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-weight="bold" fill="currentColor" style="stroke:none;">PS</text></svg>`,
+    when: (r) => Number(r.sr_status) === 3 && Number(r.process_status) === 9 // 3=Approved, 9=Completed
+  },
+  'ACT-REQUEST-05': {
+    label: 'Request Cancel',
+    color: 'var(--accent-red)',
+    icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle;"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>`,
+    when: (r) => Number(r.sr_status) === 3 && (Number(r.process_status) === 7 || Number(r.process_status) === 8) // 3=Approved, 7=Not started, 8=Processing
+  },
+  'ACT-REQUEST-06': {
+    label: 'Request Closed',
+    color: 'var(--accent-red)',
+    icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle;"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>`,
+    when: (r) => Number(r.sr_status) === 3 && Number(r.process_status) === 9 // 3=Approved, 9=Completed
+  },
+  'ACT-REQUEST-07': {
+    label: 'Request Complete',
+    color: 'var(--accent-green)',
+    icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle;"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>`,
+    when: (r) => Number(r.sr_status) === 3 && Number(r.process_status) === 8 // 3=Approved, 8=Processing
+  },
   'ACT-REQUEST-08': {
-    label: 'Request Start', color: 'var(--accent)', icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle;"><polygon points="5 3 19 12 5 21 5 3"/></svg>`, when: (r) => {
-      // Must be approved and not yet started
-      if (!r.sr_status || r.sr_status.toLowerCase() !== 'approved') return false;
-      return r.process_status && r.process_status.toLowerCase() === 'not started yet';
-    }
+    label: 'Request Start',
+    color: 'var(--accent)',
+    icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle;"><polygon points="5 3 19 12 5 21 5 3"/></svg>`,
+    when: (r) => Number(r.sr_status) === 3 && Number(r.process_status) === 7 // 3=Approved, 7=Not started
   },
   'ACT-REQUEST-09': {
     label: 'Submit',
     color: 'var(--accent-green)',
     icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle;"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>`,
-    when: (r) => {
-      return r.sr_status && ['draft', 'rejected'].includes(r.sr_status.toLowerCase());
-    }
+    when: (r) => Number(r.sr_status) === 1 || Number(r.sr_status) === 4 // 1=Draft, 4=Rejected
   },
   'withdraw_request': {
-    label: 'Withdraw', color: 'var(--accent-red)',
+    label: 'Withdraw',
+    color: 'var(--accent-red)',
     icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle;"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>`,
-    when: (r) => (r.sr_status && ['pending approval', 'submitted', 'rejected'].includes(r.sr_status.toLowerCase())) || (r.process_status && r.process_status.toLowerCase() === 'canceled')
+    when: (r) => Number(r.sr_status) === 2 || Number(r.sr_status) === 4 || Number(r.process_status) === 117 // 2=Pending Approval, 4=Rejected, 117=Canceled
   },
   'approve_request': {
-    label: 'Approve', color: 'var(--accent-green)',
+    label: 'Approve',
+    color: 'var(--accent-green)',
     icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle;"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1" ry="1"/><polyline points="9 14 11 16 15 11"/></svg>`,
     when: (r, u) => {
-      if (!r.sr_status || !['pending approval', 'submitted'].includes(r.sr_status.toLowerCase())) return false;
+      if (Number(r.sr_status) !== 2) return false; // 2=Pending Approval
       if (!r.approval_flow) return false;
       let flow = null;
       try {
@@ -279,7 +308,7 @@ const ACTION_LOGIC = {
       const curLevel = flow.current_level;
       if (curLevel > flow.total_levels) return false;
       const curStep = flow.steps[curLevel - 1];
-      if (!curStep || (curStep.status && curStep.status.toLowerCase() !== 'pending approval')) return false;
+      if (!curStep || (curStep.status && !['pending approval', 'pending_approval', 'pending'].includes(curStep.status.toLowerCase()))) return false;
 
       let approvers = [null];
       if (r.approval_flow && typeof r.approval_flow === 'string') {
@@ -295,17 +324,18 @@ const ACTION_LOGIC = {
     }
   },
   'reject_request': {
-    label: 'Reject', color: 'var(--accent-red)',
+    label: 'Reject',
+    color: 'var(--accent-red)',
     icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle;"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1" ry="1"/><line x1="10" y1="11" x2="14" y2="15"/><line x1="14" y1="11" x2="10" y2="15"/></svg>`,
     when: (r, u) => {
-      if (!r.sr_status || !['pending approval', 'submitted'].includes(r.sr_status.toLowerCase())) return false;
+      if (Number(r.sr_status) !== 2) return false; // 2=Pending Approval
       if (!r.approval_flow) return false;
       let flow = typeof r.approval_flow === 'string' ? JSON.parse(r.approval_flow) : r.approval_flow;
       if (!flow || !flow.steps) return false;
       const curLevel = flow.current_level;
       if (curLevel > flow.total_levels) return false;
       const curStep = flow.steps[curLevel - 1];
-      if (!curStep || (curStep.status && curStep.status.toLowerCase() !== 'pending approval')) return false;
+      if (!curStep || (curStep.status && !['pending approval', 'pending_approval', 'pending'].includes(curStep.status.toLowerCase()))) return false;
 
       let approvers = [null];
       if (r.approval_flow && typeof r.approval_flow === 'string') {
@@ -347,8 +377,8 @@ const ACTION_LOGIC = {
     color: 'var(--accent)',
     icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle;"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>`,
     when: (r) => {
-      const status = (r.process_status || '').toLowerCase();
-      return ['completed', 'cancelled', 'cancel'].includes(status) && (r.rating == null);
+      const pr = Number(r.process_status);
+      return (pr === 16 || pr === 119) && (r.rating == null); // 16=Completed, 119=Cancelled
     }
   },
   'ACT-TICKET-03-RE': {
@@ -363,29 +393,32 @@ const ACTION_LOGIC = {
     label: 'Cancel',
     color: 'var(--accent-red)',
     icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle;"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>`,
-    when: (r) => r.process_status && ['submitted', 'sending', 'processing', 'pending customer', 'pending engineer'].includes(r.process_status.toLowerCase())
+    when: (r) => {
+      const pr = Number(r.process_status);
+      return pr === 14 || pr === 15; // 14=Not started, 15=Processing
+    }
   },
   'withdraw_ticket': {
     label: 'Withdraw',
     color: 'var(--accent-red)',
     icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle;"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>`,
-    when: (r) => r.process_status && ['submitted', 'sending'].includes(r.process_status.toLowerCase())
+    when: (r) => {
+      const pr = Number(r.process_status);
+      const sr = Number(r.sr_status);
+      return pr === 14 || pr === 120 || sr === 10; // 14=Not started, 120=Draft, 10=Draft
+    }
   },
 
   // --- PAYMENT ACTIONS ---
-  // Outgoing: Hiện khi status = Draft, Not due yet, Overdue
   'payment_req_outgoing': {
     label: 'Submit for payment', color: 'var(--accent)',
     icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle;"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/><path d="M12 15h4"/></svg>`,
-    when: (r) => (r.payment_type && r.payment_type.toLowerCase() === 'outgoing') &&
-      (r.payment_status && ['draft', 'not due yet', 'overdue'].includes(r.payment_status.toLowerCase()))
+    when: (r) => Number(r.payment_type) === 61 && Number(r.payment_status) === 30 // 61=Outgoing, 30=Draft
   },
-  // Paid: Luôn hiện với mọi status (trừ đã Paid), chỉ cho người quản lý account (finance_control)
-  // Visibility được kiểm tra qua action_rules + custom account check bên dưới
   'payment_paid': {
     label: 'Paid', color: 'var(--accent-green)',
     icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle;"><path d="M12 1v22M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/><path d="M16 21l2 2 4-4" stroke="currentColor" stroke-width="3"/></svg>`,
-    when: (r) => !r.payment_status || r.payment_status.toLowerCase() !== 'paid'
+    when: (r) => Number(r.payment_status) !== 32 // 32=Paid
   },
   'payment_ready': {
     label: 'Ready for Payment', color: 'var(--accent)',
@@ -395,14 +428,12 @@ const ACTION_LOGIC = {
   'payment_update_transaction': {
     label: 'Update Transaction', color: 'var(--accent)',
     icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle;"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>`,
-    when: (r) => (r.payment_status && r.payment_status.toLowerCase() === 'paid') &&
-      (!r.transaction_id || String(r.transaction_id).trim() === '')
+    when: (r) => Number(r.payment_status) === 32 && (!r.transaction_id || String(r.transaction_id).trim() === '')
   },
   'payment_change_mtr': {
     label: 'Change MTR', color: 'var(--accent)',
     icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle;"><path d="M17 1l4 4-4 4"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><path d="M7 23l-4-4 4-4"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>`,
-    when: (r) => (r.payment_status && r.payment_status.toLowerCase() === 'paid') &&
-      (r.transaction_id && String(r.transaction_id).trim() !== '')
+    when: (r) => Number(r.payment_status) === 32 && (r.transaction_id && String(r.transaction_id).trim() !== '')
   },
   'update_task_status': {
     label: 'Update Status', color: 'var(--accent-green)',
@@ -485,6 +516,7 @@ router.get('/:tableName/:recordId', async (req, res) => {
     const recordResult = await getPoolForTable(tableName).query(queryStr, [recordId]);
     if (recordResult.rows.length === 0) return res.status(404).json({ error: 'Record not found' });
     const record = recordResult.rows[0];
+    enrichRecordWithStatusKeys(tableName, record);
     let onlyAllowSplit = false;
     if (tableName === 'payment' && record.contract_id) {
       onlyAllowSplit = true;
@@ -566,14 +598,14 @@ router.get('/:tableName/:recordId', async (req, res) => {
         viewName === 'my_task' &&
         actionId === 'ACT-REQUEST-02' &&
         (
-          (record.process_status || '').toLowerCase() !== 'processing' ||
-          (record.sr_status || '').toLowerCase() === 'closed'
+          (Number(record.process_status) !== 8 && String(record.process_status || '').toLowerCase() !== 'processing') ||
+          (Number(record.sr_status) === 5 || String(record.sr_status || '').toLowerCase() === 'closed')
         )
       ) continue;
       if (
         viewName === 'my_team' &&
         actionId === 'ACT-REQUEST-02' &&
-        (record.process_status || '').toLowerCase() === 'completed'
+        (Number(record.process_status) === 9 || String(record.process_status || '').toLowerCase() === 'completed')
       ) continue;
       let hasAccess = false;
 
@@ -649,7 +681,7 @@ router.get('/:tableName/:recordId', async (req, res) => {
               let valArr = [];
               if (targetField.startsWith('tier_') && targetField.endsWith('_approval')) {
                 try {
-                  const flow = typeof record.approval_flow === 'string' ? JSON.parse(record.approval_flow) : record.approval_flow;
+                  const flow = typeof record.approval_flow === 'string' ? JSON.parse(record.approval_flow) : JSON.parse(JSON.stringify(record.approval_flow || {}));
                   if (flow && Array.isArray(flow.steps)) {
                     const level = parseInt(targetField.replace('tier_', '').replace('_approval', ''));
                     const step = flow.steps.find(s => s.level === level);
@@ -680,7 +712,7 @@ router.get('/:tableName/:recordId', async (req, res) => {
 
       if (!hasAccess && actionId === 'ACT-REQUEST-016' && viewName === 'my_approval') {
         try {
-          const flow = typeof record.approval_flow === 'string' ? JSON.parse(record.approval_flow) : record.approval_flow;
+          const flow = typeof record.approval_flow === 'string' ? JSON.parse(record.approval_flow) : JSON.parse(JSON.stringify(record.approval_flow || {}));
           const userIds = [user.employee_id]
             .filter(Boolean)
             .map(v => String(v).toLowerCase());
@@ -745,7 +777,7 @@ router.get('/:tableName/:recordId', async (req, res) => {
           // Append Tier dynamically if the action is approve_request or reject_request
           if (actionId === 'approve_request' || actionId === 'reject_request') {
             try {
-              const flow = typeof record.approval_flow === 'string' ? JSON.parse(record.approval_flow) : record.approval_flow;
+              const flow = typeof record.approval_flow === 'string' ? JSON.parse(record.approval_flow) : JSON.parse(JSON.stringify(record.approval_flow || {}));
               if (flow && flow.current_level) {
                 if (actionId === 'approve_request') {
                   const level = flow.current_level;
@@ -930,6 +962,7 @@ router.post('/execute', async (req, res) => {
     const recordRes = await client.query(queryStr, [record_id]);
     if (recordRes.rows.length === 0) throw new Error('Record not found');
     const record = recordRes.rows[0];
+    enrichRecordWithStatusKeys(table_name, record);
 
     // ✅ SECURITY: Only allow rating, cancel, and withdraw actions for tickets in App Dev client portal
     const allowedTicketActions = ['ACT-TICKET-03', 'ACT-TICKET-03-RE', 'ACT-TICKET-05', 'withdraw_ticket'];
@@ -1040,7 +1073,7 @@ router.post('/execute', async (req, res) => {
                   let valArr = [];
                   if (targetField.startsWith('tier_') && targetField.endsWith('_approval')) {
                     try {
-                      const flow = typeof record.approval_flow === 'string' ? JSON.parse(record.approval_flow) : record.approval_flow;
+                      const flow = typeof record.approval_flow === 'string' ? JSON.parse(record.approval_flow) : JSON.parse(JSON.stringify(record.approval_flow || {}));
                       if (flow && Array.isArray(flow.steps)) {
                         const level = parseInt(targetField.replace('tier_', '').replace('_approval', ''));
                         const step = flow.steps.find(s => s.level === level);
@@ -1155,28 +1188,29 @@ router.post('/execute', async (req, res) => {
       await client.query(
         `UPDATE request 
          SET rating = $2::jsonb, 
-             sr_status = 'Closed', 
-             process_status = 'Completed',
+             sr_status = 5, 
+             process_status = 9,
              sr_close_date = COALESCE(sr_close_date, CURRENT_TIMESTAMP), 
              log = COALESCE(log, '[]'::jsonb) || $3::jsonb 
          WHERE request_id = $1`,
         [record_id, JSON.stringify(ratingSummary), JSON.stringify([logEntry])]
       );
     } else if (action_id === 'ACT-REQUEST-04') {
-      const { process_status } = req.body.data || {};
+      const { process_status: processStatusStr } = req.body.data || {};
       const allowedProcessStatuses = ['Not started yet', 'Processing', 'Completed'];
-      if (process_status && !allowedProcessStatuses.includes(process_status)) {
-        throw new Error("Process Status khÃ´ng há»£p lá»‡");
+      if (processStatusStr && !allowedProcessStatuses.includes(processStatusStr)) {
+        throw new Error("Process Status không hợp lệ");
       }
-      if (!process_status) throw new Error("Vui lòng cung cấp Process Status");
+      if (!processStatusStr) throw new Error("Vui lòng cung cấp Process Status");
+      const process_status = resolveStatusId('request', 'process_status', processStatusStr);
       const tzTimeStr = new Date().toISOString();
-      const logEntry = { timestamp: tzTimeStr, user: user.employee_id, action: `updated Process Status to ${process_status}` };
+      const logEntry = { timestamp: tzTimeStr, user: user.employee_id, action: `updated Process Status to ${processStatusStr}` };
       await client.query(`UPDATE request SET process_status = $2, log = COALESCE(log, '[]'::jsonb) || $3::jsonb WHERE request_id = $1`, [record_id, process_status, JSON.stringify([logEntry])]);
     } else if (action_id === 'ACT-REQUEST-09') {
       // Submit
       let flow = null;
       try {
-        flow = typeof record.approval_flow === 'string' ? JSON.parse(record.approval_flow) : record.approval_flow;
+        flow = typeof record.approval_flow === 'string' ? JSON.parse(record.approval_flow) : JSON.parse(JSON.stringify(record.approval_flow || {}));
       } catch (e) {
         console.warn('Error parsing approval_flow:', e);
       }
@@ -1197,7 +1231,7 @@ router.post('/execute', async (req, res) => {
       }
       await client.query(
         `UPDATE request
-         SET sr_status = 'Pending Approval',
+         SET sr_status = 2,
              sr_submitted_date = CURRENT_TIMESTAMP,
              approval_flow = $2,
              log = COALESCE(log, '[]'::jsonb) || $3::jsonb
@@ -1208,7 +1242,7 @@ router.post('/execute', async (req, res) => {
       // Withdraw
       let flow = null;
       try {
-        flow = typeof record.approval_flow === 'string' ? JSON.parse(record.approval_flow) : record.approval_flow;
+        flow = typeof record.approval_flow === 'string' ? JSON.parse(record.approval_flow) : JSON.parse(JSON.stringify(record.approval_flow || {}));
       } catch (e) {
         console.warn('Error parsing approval_flow:', e);
       }
@@ -1252,8 +1286,8 @@ router.post('/execute', async (req, res) => {
 
       await client.query(
         `UPDATE request SET 
-           sr_status = 'Draft', 
-           process_status = 'Not started yet',
+           sr_status = 1, 
+           process_status = 7,
            process_start_date = NULL,
            process_end_date = NULL,
            sr_close_date = NULL,
@@ -1264,9 +1298,6 @@ router.post('/execute', async (req, res) => {
            tier_2_approval = $7,
            tier_3_approval = $8,
            approval_level = $9,
-           tier_1_status = 'Not started yet',
-           tier_2_status = 'Not started yet',
-           tier_3_status = 'Not started yet',
            approval_flow = $2, 
            log = COALESCE(log, '[]'::jsonb) || $3::jsonb 
          WHERE request_id = $1`,
@@ -1285,7 +1316,7 @@ router.post('/execute', async (req, res) => {
     } else if (action_id === 'approve_request' || action_id === 'reject_request') {
       let flow = null;
       try {
-        flow = typeof record.approval_flow === 'string' ? JSON.parse(record.approval_flow) : record.approval_flow;
+        flow = typeof record.approval_flow === 'string' ? JSON.parse(record.approval_flow) : JSON.parse(JSON.stringify(record.approval_flow || {}));
       } catch (e) {
         throw new Error("Approval Flow data is missing or invalid");
       }
@@ -1388,15 +1419,16 @@ router.post('/execute', async (req, res) => {
 
 
         if (finalSrStatus) {
+          const finalSrStatusId = resolveStatusId('request', 'sr_status', finalSrStatus);
           updateClauses.push(`sr_status = $${valIdx++}`);
-          values.push(finalSrStatus);
+          values.push(finalSrStatusId);
 
           // Automation: Update linked payment or invoice status when request is approved
           const requestType = record.request_type;
           if (requestType === '5' || requestType === 'RPM') {
             try {
               await client.query(
-                `UPDATE "payment" SET payment_status = 'Ready for payment' WHERE payment_request = $1`,
+                `UPDATE "payment" SET payment_status = 31 WHERE payment_request = $1`,
                 [record.request_id]
               );
               console.log(`[Automation] Updated payment for request ${record.request_id} to Ready for payment`);
@@ -1406,7 +1438,7 @@ router.post('/execute', async (req, res) => {
           } else if (requestType === '12') {
             try {
               await client.query(
-                `UPDATE "invoice" SET invoice_status = 'Ready to issue' WHERE invoice_request = $1`,
+                `UPDATE "invoice" SET invoice_status = 35 WHERE invoice_request = $1`,
                 [record.request_id]
               );
               console.log(`[Automation] Updated invoice for request ${record.request_id} to Ready to issue`);
@@ -1441,7 +1473,7 @@ router.post('/execute', async (req, res) => {
         flow.audit_log.push(JSON.parse(logMsg));
 
         let updateClauses = [
-          `approval_flow = $2`, `sr_status = 'Rejected'`,
+          `approval_flow = $2`, `sr_status = 4`,
           `log = COALESCE(log, '[]'::jsonb) || $3::jsonb`
         ];
         let rejectValues = [record_id, JSON.stringify(flow), JSON.stringify([JSON.parse(logMsg)])];
@@ -1456,7 +1488,7 @@ router.post('/execute', async (req, res) => {
       const tzTimeStr = new Date().toISOString();
       const logEntry = { timestamp: tzTimeStr, user: user.employee_id, action: 'cancelled request' };
       await client.query(
-        `UPDATE request SET sr_status = 'Closed', process_status = 'Canceled', sr_close_date = CURRENT_TIMESTAMP, log = COALESCE(log, '[]'::jsonb) || $2::jsonb WHERE request_id = $1`,
+        `UPDATE request SET sr_status = 5, process_status = 117, sr_close_date = CURRENT_TIMESTAMP, log = COALESCE(log, '[]'::jsonb) || $2::jsonb WHERE request_id = $1`,
         [record_id, JSON.stringify([logEntry])]
       );
     } else if (action_id === 'ACT-REQUEST-06') {
@@ -1466,7 +1498,7 @@ router.post('/execute', async (req, res) => {
       const closedData = req.body.data || {};
       const ratingVal = closedData.rating != null ? JSON.stringify(closedData.rating) : null;
       await client.query(
-        `UPDATE request SET sr_status = 'Closed', process_status = 'Completed', sr_close_date = CURRENT_TIMESTAMP,
+        `UPDATE request SET sr_status = 5, process_status = 9, sr_close_date = CURRENT_TIMESTAMP,
          rating = COALESCE($3::jsonb, rating),
          log = COALESCE(log, '[]'::jsonb) || $2::jsonb WHERE request_id = $1`,
         [record_id, JSON.stringify([logEntry]), ratingVal]
@@ -1476,7 +1508,7 @@ router.post('/execute', async (req, res) => {
       const tzTimeStr = new Date().toISOString();
       const logEntry = { timestamp: tzTimeStr, user: user.employee_id, action: 'completed request' };
       await client.query(
-        `UPDATE request SET process_status = 'Completed', process_end_date = CURRENT_TIMESTAMP, log = COALESCE(log, '[]'::jsonb) || $2::jsonb WHERE request_id = $1`,
+        `UPDATE request SET process_status = 9, process_end_date = CURRENT_TIMESTAMP, log = COALESCE(log, '[]'::jsonb) || $2::jsonb WHERE request_id = $1`,
         [record_id, JSON.stringify([logEntry])]
       );
     } else if (action_id === 'ACT-REQUEST-08') {
@@ -1484,7 +1516,7 @@ router.post('/execute', async (req, res) => {
       const tzTimeStr = new Date().toISOString();
       const logEntry = { timestamp: tzTimeStr, user: user.employee_id, action: 'started processing request' };
       await client.query(
-        `UPDATE request SET process_status = 'Processing', process_start_date = CURRENT_TIMESTAMP, log = COALESCE(log, '[]'::jsonb) || $2::jsonb WHERE request_id = $1`,
+        `UPDATE request SET process_status = 8, process_start_date = CURRENT_TIMESTAMP, log = COALESCE(log, '[]'::jsonb) || $2::jsonb WHERE request_id = $1`,
         [record_id, JSON.stringify([logEntry])]
       );
 
@@ -1493,7 +1525,7 @@ router.post('/execute', async (req, res) => {
       if (record.request_type === '5' || record.request_type === 'RPM') {
         try {
           await client.query(
-            `UPDATE "payment" SET payment_status = 'Ready for payment' WHERE payment_request = $1`,
+            `UPDATE "payment" SET payment_status = 31 WHERE payment_request = $1`,
             [record_id]
           );
           console.log(`[Automation] Started request ${record_id}: updated linked payment to Ready for payment`);
@@ -1531,10 +1563,10 @@ router.post('/execute', async (req, res) => {
           tasksList = tasks;
         } else {
           if (!assign_to) {
-            throw new Error("Vui lòng chọn nhân viên thực hiện (Assign to)");
+            throw new Error("task.err.select_assignee");
           }
           if (!description) {
-            throw new Error("Vui lòng điền mô tả công việc (Description)");
+            throw new Error("task.err.enter_description");
           }
           let assignToArr = [];
           if (Array.isArray(assign_to)) {
@@ -1543,7 +1575,7 @@ router.post('/execute', async (req, res) => {
             assignToArr = assign_to.split(',').map(s => String(s).trim().replace(/^\[|\]$/g, '')).filter(Boolean);
           }
           if (assignToArr.length === 0) {
-            throw new Error("Vui lòng chọn ít nhất một nhân viên");
+            throw new Error("task.err.require_at_least_one");
           }
           tasksList = assignToArr.map(empId => ({
             employee_id: empId,
@@ -1565,7 +1597,7 @@ router.post('/execute', async (req, res) => {
 
           if (!employeeId) continue;
           if (!taskDesc) {
-            throw new Error("Vui lòng điền mô tả công việc cho mỗi nhân viên");
+            throw new Error("task.err.enter_description");
           }
 
           // Process guide file upload if it is a base64 string
@@ -1582,22 +1614,22 @@ router.post('/execute', async (req, res) => {
             ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
             [
               taskId, record_id, employeeId, taskDeadline || null, taskDesc,
-              taskLink || null, finalGuideFile, taskNotes || null, 'Not started yet',
+              taskLink || null, finalGuideFile, taskNotes || null, 62,
               JSON.stringify([{ timestamp: tzTimeStr, user: user.employee_id, action: 'created task from request start' }])
             ]
           );
 
           // Trigger notification to this employee
-          const title = `Bạn được giao công việc mới: ${taskId}`;
-          const body = `Yêu cầu: ${record.description || record_id}. Hạn hoàn thành: ${taskDeadline || 'Không có'}.`;
+          const title = '[New Task / Công việc mới]';
+          const body = 'Request/Yêu cầu: ' + (record_id || '') + '. Deadline/Hạn hoàn thành: ' + (taskDeadline || 'N/A') + '.';
           const link = `#assigned_task/${taskId}`;
           await createNotification([employeeId], title, body, link);
         }
       }
 
     } else if (action_id === 'payment_req_outgoing') {
-      // Outgoing: Submit for payment → tạo request mới, update status = 'Submitted for payment'
-      const newPaymentStatus = 'Submitted for payment';
+      // Outgoing: Submit for payment → tạo request mới, update status = 31 (Ready for payment)
+      const newPaymentStatusId = 31; // Ready for payment
       const newRequestType = '5'; // Payment Request type ID (5)
 
       const vnDate = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Ho_Chi_Minh' }));
@@ -1632,7 +1664,7 @@ router.post('/execute', async (req, res) => {
         UPDATE payment 
         SET payment_status = $1, payment_request = $2 
         WHERE payment_id = $3
-      `, [newPaymentStatus, newPaymentReqId, record_id]);
+      `, [newPaymentStatusId, newPaymentReqId, record_id]);
 
       // Tạo request mới cho payment này
       let partyName = '';
@@ -1701,7 +1733,8 @@ router.post('/execute', async (req, res) => {
         sr_creater: user.employee_id,
         requester: user.employee_id,
         description: desc,
-        sr_status: 'Pending Approval',
+        sr_status: 2, // Pending Approval ID
+        process_status: 7 // Not started ID
       };
 
       const tzTimeStr = new Date().toISOString();
@@ -1805,7 +1838,7 @@ router.post('/execute', async (req, res) => {
       }
 
       await client.query(
-        `UPDATE payment SET payment_status = 'Paid', transaction_id = $2, payment_date = $3 WHERE payment_id = $1`,
+        `UPDATE payment SET payment_status = 32, transaction_id = $2, payment_date = $3 WHERE payment_id = $1`,
         [record_id, transaction_id, finalPaymentDate]
       );
 
@@ -1820,7 +1853,7 @@ router.post('/execute', async (req, res) => {
         );
         if (payRes.rows.length > 0) {
           const payment = payRes.rows[0];
-          if (payment.contract_type && payment.contract_type.toLowerCase() === 'selling') {
+          if (payment.contract_type && (Number(payment.contract_type) === 69 || String(payment.contract_type).toLowerCase() === 'selling')) {
             // Check if invoice already exists for this payment (to avoid duplicates)
             const invExists = await client.query(
               `SELECT 1 FROM invoice WHERE payment_id = $1 AND deleted_at IS NULL`,
@@ -1878,7 +1911,7 @@ router.post('/execute', async (req, res) => {
         console.error('[payment_paid] Error generating automatic invoice for selling contract payment:', autoInvErr);
       }
     } else if (action_id === 'payment_ready') {
-      await client.query(`UPDATE payment SET payment_status = 'Ready for payment' WHERE payment_id = $1`, [record_id]);
+      await client.query(`UPDATE payment SET payment_status = 31 WHERE payment_id = $1`, [record_id]);
     } else if (action_id === 'ACT-TICKET-03' || action_id === 'ACT-TICKET-03-RE') {
       const { rating } = req.body.data || {};
       if (!rating || typeof rating !== 'object' || !rating.point) {
@@ -1900,7 +1933,7 @@ router.post('/execute', async (req, res) => {
       await client.query(
         `UPDATE ticket 
          SET rating = $2::jsonb, 
-             sr_status = 'Closed', 
+             sr_status = 13, 
              sr_close_date = CURRENT_TIMESTAMP, 
              log = COALESCE(log, '[]'::jsonb) || $3::jsonb 
          WHERE ticket_id = $1`,
@@ -1910,13 +1943,13 @@ router.post('/execute', async (req, res) => {
       const tzTimeStr = new Date().toISOString();
       const logEntry = { timestamp: tzTimeStr, user: user.employee_id, action: 'cancelled ticket' };
       await client.query(
-        `UPDATE ticket SET sr_status = 'Cancelled', process_status = 'Cancelled', sr_close_date = CURRENT_TIMESTAMP, log = COALESCE(log, '[]'::jsonb) || $2::jsonb WHERE ticket_id = $1`,
+        `UPDATE ticket SET sr_status = 118, process_status = 119, sr_close_date = CURRENT_TIMESTAMP, log = COALESCE(log, '[]'::jsonb) || $2::jsonb WHERE ticket_id = $1`,
         [record_id, JSON.stringify([logEntry])]
       );
     } else if (action_id === 'withdraw_ticket') {
       let flow = null;
       try {
-        flow = typeof record.processing_flow === 'string' ? JSON.parse(record.processing_flow) : record.processing_flow;
+        flow = typeof record.processing_flow === 'string' ? JSON.parse(record.processing_flow) : JSON.parse(JSON.stringify(record.processing_flow || {}));
       } catch (e) {
         console.warn('Error parsing processing_flow:', e);
       }
@@ -1935,7 +1968,7 @@ router.post('/execute', async (req, res) => {
         logEntry = { timestamp: new Date().toISOString(), user: user.employee_id, action: 'withdrew request' };
       }
       await client.query(
-        `UPDATE ticket SET process_status = 'Draft', processing_flow = $2, log = COALESCE(log, '[]'::jsonb) || $3::jsonb WHERE ticket_id = $1`,
+        `UPDATE ticket SET process_status = 120, processing_flow = $2, log = COALESCE(log, '[]'::jsonb) || $3::jsonb WHERE ticket_id = $1`,
         [record_id, flow ? JSON.stringify(flow) : record.processing_flow, JSON.stringify([logEntry])]
       );
     } else {
