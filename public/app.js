@@ -18120,8 +18120,8 @@ async function buildBulkEditFormHTML(moduleKey) {
 }
 
 window.openBulkEditModal = async function (moduleKey) {
-  const checkedCbs = document.querySelectorAll('.row-bulk-checkbox:checked');
-  const ids = Array.from(checkedCbs).map(cb => cb.getAttribute('data-pk'));
+  const checkedCbs = document.querySelectorAll('#tbody-' + moduleKey + ' .row-bulk-checkbox:checked');
+  const ids = Array.from(checkedCbs).map(cb => cb.getAttribute('data-pk')).filter(Boolean);
 
   if (ids.length === 0) {
     showToast('Vui lòng chọn ít nhất một bản ghi để chỉnh sửa hàng loạt.', 'error');

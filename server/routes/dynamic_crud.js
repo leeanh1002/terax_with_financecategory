@@ -1700,7 +1700,7 @@ router.get('/:tableName/:id', async (req, res) => {
     if (tableName === 'assigned_task') {
       query = `SELECT t.*, r.process_status AS request_status FROM "${tableName}" t LEFT JOIN "request" r ON t.request_id = r.request_id WHERE (t.${pk} = $1`;
       if (hasIdCol && pk !== 'id') {
-        query += ` OR t.id = $1`;
+        query += ` OR t.id::text = $1`;
       }
       query += `)`;
       if (dbCols.includes('deleted_at') && !isSuperAdmin) {
@@ -1709,7 +1709,7 @@ router.get('/:tableName/:id', async (req, res) => {
     } else {
       query = `SELECT * FROM "${tableName}" WHERE (${pk} = $1`;
       if (hasIdCol && pk !== 'id') {
-        query += ` OR id = $1`;
+        query += ` OR id::text = $1`;
       }
       query += `)`;
       if (dbCols.includes('deleted_at') && !isSuperAdmin) {
@@ -2381,7 +2381,7 @@ router.put('/:tableName/:id', async (req, res) => {
     try {
       let query = `SELECT * FROM "${tableName}" WHERE (${pk} = $1`;
       if (hasIdCol && pk !== 'id') {
-        query += ` OR id = $1`;
+        query += ` OR id::text = $1`;
       }
       query += `)`;
       if (dbCols.includes('deleted_at')) {
@@ -2834,7 +2834,7 @@ router.put('/:tableName/:id', async (req, res) => {
 
     let whereClause = `${pk} = $${values.length}`;
     if (hasIdCol && pk !== 'id') {
-      whereClause = `(${whereClause} OR id = $${values.length})`;
+      whereClause = `(${whereClause} OR id::text = $${values.length})`;
     }
     if (dbCols.includes('deleted_at')) {
       whereClause = `(${whereClause}) AND deleted_at IS NULL`;
@@ -3117,7 +3117,7 @@ async function executeCascadeHardDelete(client, tableName, id) {
   const hasIdCol = dbCols.includes('id');
   let deleteQuery = `DELETE FROM "${tableName}" WHERE (${pk} = $1`;
   if (hasIdCol && pk !== 'id') {
-    deleteQuery += ` OR id = $1`;
+    deleteQuery += ` OR id::text = $1`;
   }
   deleteQuery += `) RETURNING *`;
   return await client.query(deleteQuery, [id]);
@@ -3401,7 +3401,7 @@ router.delete('/:tableName/:id', async (req, res) => {
     if (requestChildren.includes(tableName)) {
       let selectQuery = `SELECT request FROM "${tableName}" WHERE (${pk} = $1`;
       if (hasIdCol && pk !== 'id') {
-        selectQuery += ` OR id = $1`;
+        selectQuery += ` OR id::text = $1`;
       }
       selectQuery += `)`;
       if (dbCols.includes('deleted_at')) {
@@ -3434,13 +3434,13 @@ router.delete('/:tableName/:id', async (req, res) => {
         query = `UPDATE "${tableName}" SET deleted_at = CURRENT_TIMESTAMP WHERE (${pk} = $1`;
       }
       if (hasIdCol && pk !== 'id') {
-        query += ` OR id = $1`;
+        query += ` OR id::text = $1`;
       }
       query += `) AND deleted_at IS NULL RETURNING *`;
     } else {
       query = `DELETE FROM "${tableName}" WHERE ${pk} = $1 RETURNING *`;
       if (hasIdCol && pk !== 'id') {
-        query = `DELETE FROM "${tableName}" WHERE ${pk} = $1 OR id = $1 RETURNING *`;
+        query = `DELETE FROM "${tableName}" WHERE ${pk} = $1 OR id::text = $1 RETURNING *`;
       }
     }
     const result = await getPoolForTable(tableName).query(query, [id]);
@@ -3602,13 +3602,13 @@ router.post('/:tableName/bulk-delete', async (req, res) => {
         query = `UPDATE "${tableName}" SET deleted_at = CURRENT_TIMESTAMP WHERE (${pk} = ANY($1)`;
       }
       if (hasIdCol && pk !== 'id') {
-        query += ` OR id = ANY($1)`;
+        query += ` OR id::text = ANY($1::text[])`;
       }
       query += `) AND deleted_at IS NULL`;
     } else {
       query = `DELETE FROM "${tableName}" WHERE ${pk} = ANY($1)`;
       if (hasIdCol && pk !== 'id') {
-        query += ` OR id = ANY($1)`;
+        query += ` OR id::text = ANY($1::text[])`;
       }
     }
     await getPoolForTable(tableName).query(query, [ids]);
@@ -3745,7 +3745,7 @@ router.post('/:tableName/:id/restore', async (req, res) => {
       query = `UPDATE "${tableName}" SET deleted_at = NULL WHERE (${pk} = $1`;
     }
     if (hasIdCol && pk !== 'id') {
-      query += ` OR id = $1`;
+      query += ` OR id::text = $1`;
     }
     query += `) AND deleted_at IS NOT NULL RETURNING *`;
     const result = await pool.query(query, [id]);
@@ -3804,7 +3804,7 @@ router.post('/:tableName/bulk-restore', async (req, res) => {
       query = `UPDATE "${tableName}" SET deleted_at = NULL WHERE (${pk} = ANY($1)`;
     }
     if (hasIdCol && pk !== 'id') {
-      query += ` OR id = ANY($1)`;
+      query += ` OR id::text = ANY($1::text[])`;
     }
     query += `) AND deleted_at IS NOT NULL RETURNING *`;
     const result = await pool.query(query, [ids]);
