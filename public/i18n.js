@@ -130,10 +130,13 @@ function t_val(value) {
     if (mappedValue.toLowerCase() === 'not_started' || mappedValue.toLowerCase() === 'not_started_yet') {
       return 'Not started yet';
     }
-    const formatted = mappedValue
-      .replace(/[_-]+/g, ' ')
-      .replace(/\b\w/g, c => c.toUpperCase());
-    return formatted.charAt(0).toUpperCase() + formatted.slice(1);
+    // Only format pure snake_case status strings (e.g. "in_progress", "pending_approval")
+    if (/^[a-z]+(_[a-z]+)+$/i.test(mappedValue)) {
+      const formatted = mappedValue
+        .replace(/_/g, ' ')
+        .replace(/\b\w/g, c => c.toUpperCase());
+      return formatted;
+    }
   }
   return mappedValue;
 }

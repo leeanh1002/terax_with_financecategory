@@ -10031,7 +10031,7 @@ function buildDetailViewHTML(moduleKey, record) {
         if (k.includes('status') || k === 'approval_status') {
           valHTML = `<span style="display:inline-flex; align-items:center; padding:4px 8px; border-radius:6px; font-size:12px; font-weight:600; ${getBadgeStyles(val)}">${escapeHTML(t_val(displayVal))}</span>${linkIcon}`;
         } else {
-          valHTML = `${escapeHTML(t_val(displayVal))}${linkIcon}`;
+          valHTML = `${escapeHTML(displayVal)}${linkIcon}`;
         }
       }
 
