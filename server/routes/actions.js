@@ -2,7 +2,7 @@ const express = require('express');
 const router = express.Router();
 const pool = require('../db');
 const { z } = require('zod');
-const { STATUS, getStatusKey, enrichRecordWithStatusKeys } = require('../helpers/statuses');
+const { STATUS, getStatusKey, resolveStatusId, getRecordStatusId, getRecordStatusKey, enrichRecordWithStatusCatalog } = require('../helpers/statuses');
 
 
 
@@ -196,7 +196,7 @@ const ACTION_LOGIC = {
     color: 'var(--accent)',
     icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="19" height="19" fill="none" style="vertical-align: middle;"><circle cx="9" cy="6" r="3.5" fill="currentColor"></circle><path d="M2 15a7 7 0 0 1 14 0" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"></path><text x="9" y="21" font-size="6" font-family="-apple-system, BlinkMacSystemFont, \'Segoe UI\', Roboto, sans-serif" font-weight="bold" fill="currentColor" text-anchor="middle" style="stroke:none;">SR</text><path d="M18 3l3 3-7 7h-3v-3l7-7z" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"></path></svg>`,
     when: (r, u) => {
-      const srStatus = Number(r.sr_status);
+      const srStatus = getRecordStatusId(r, 'request', 'sr_status');
       const isValidStatus = srStatus !== 5 && srStatus !== 6; // 5=closed, 6=cancelled
 
       const isPolicyLead = r.policy_lead && u && r.policy_lead.toLowerCase() === u.employee_id.toLowerCase();
@@ -210,8 +210,8 @@ const ACTION_LOGIC = {
     color: 'var(--accent)',
     icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="19" height="19" fill="none" style="vertical-align: middle;"><path d="M12 20h9" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><text x="10" y="14" font-size="8" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-weight="bold" fill="currentColor" style="stroke:none;">E</text></svg>`,
     when: (r) => {
-      const sr = Number(r.sr_status);
-      const pr = Number(r.process_status);
+      const sr = getRecordStatusId(r, 'request', 'sr_status');
+      const pr = getRecordStatusId(r, 'request', 'process_status');
       return sr !== 1 && (pr === 8 || pr === 9); // Not Draft (1), and is Processing (8) or Completed (9)
     }
   },
@@ -220,7 +220,8 @@ const ACTION_LOGIC = {
     color: 'var(--accent)',
     icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle;"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>`,
     when: async (r, u) => {
-      if (Number(r.process_status) !== 9) return false; // 9=completed
+      const pr = getRecordStatusId(r, 'request', 'process_status');
+      if (pr !== 9) return false; // 9=completed
       if (!u || !u.employee_id) return false;
       try {
         const checkRes = await pool.query(
@@ -238,7 +239,8 @@ const ACTION_LOGIC = {
     color: 'var(--accent)',
     icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle;"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>`,
     when: async (r, u) => {
-      if (Number(r.process_status) !== 9) return false; // 9=completed
+      const pr = getRecordStatusId(r, 'request', 'process_status');
+      if (pr !== 9) return false; // 9=completed
       if (!u || !u.employee_id) return false;
       try {
         const checkRes = await pool.query(
@@ -255,50 +257,62 @@ const ACTION_LOGIC = {
     label: 'Re-update Process Status',
     color: 'var(--accent)',
     icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="19" height="19" fill="none" style="vertical-align: middle;"><path d="M12 20h9" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><text x="9" y="12" font-size="6" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-weight="bold" fill="currentColor" style="stroke:none;">PS</text></svg>`,
-    when: (r) => Number(r.sr_status) === 3 && Number(r.process_status) === 9 // 3=Approved, 9=Completed
+    when: (r) => getRecordStatusId(r, 'request', 'sr_status') === 3 && getRecordStatusId(r, 'request', 'process_status') === 9 // 3=Approved, 9=Completed
   },
   'ACT-REQUEST-05': {
     label: 'Request Cancel',
     color: 'var(--accent-red)',
     icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle;"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>`,
-    when: (r) => Number(r.sr_status) === 3 && (Number(r.process_status) === 7 || Number(r.process_status) === 8) // 3=Approved, 7=Not started, 8=Processing
+    when: (r) => {
+      const sr = getRecordStatusId(r, 'request', 'sr_status');
+      const pr = getRecordStatusId(r, 'request', 'process_status');
+      return sr === 3 && (pr === 7 || pr === 8); // 3=Approved, 7=Not started, 8=Processing
+    }
   },
   'ACT-REQUEST-06': {
     label: 'Request Closed',
     color: 'var(--accent-red)',
     icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle;"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>`,
-    when: (r) => Number(r.sr_status) === 3 && Number(r.process_status) === 9 // 3=Approved, 9=Completed
+    when: (r) => getRecordStatusId(r, 'request', 'sr_status') === 3 && getRecordStatusId(r, 'request', 'process_status') === 9 // 3=Approved, 9=Completed
   },
   'ACT-REQUEST-07': {
     label: 'Request Complete',
     color: 'var(--accent-green)',
     icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle;"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>`,
-    when: (r) => Number(r.sr_status) === 3 && Number(r.process_status) === 8 // 3=Approved, 8=Processing
+    when: (r) => getRecordStatusId(r, 'request', 'sr_status') === 3 && getRecordStatusId(r, 'request', 'process_status') === 8 // 3=Approved, 8=Processing
   },
   'ACT-REQUEST-08': {
     label: 'Request Start',
     color: 'var(--accent)',
     icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle;"><polygon points="5 3 19 12 5 21 5 3"/></svg>`,
-    when: (r) => Number(r.sr_status) === 3 && Number(r.process_status) === 7 // 3=Approved, 7=Not started
+    when: (r) => getRecordStatusId(r, 'request', 'sr_status') === 3 && getRecordStatusId(r, 'request', 'process_status') === 7 // 3=Approved, 7=Not started
   },
   'ACT-REQUEST-09': {
     label: 'Submit',
     color: 'var(--accent-green)',
     icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle;"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>`,
-    when: (r) => Number(r.sr_status) === 1 || Number(r.sr_status) === 4 // 1=Draft, 4=Rejected
+    when: (r) => {
+      const sr = getRecordStatusId(r, 'request', 'sr_status');
+      return sr === 1 || sr === 4; // 1=Draft, 4=Rejected
+    }
   },
   'withdraw_request': {
     label: 'Withdraw',
     color: 'var(--accent-red)',
     icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle;"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>`,
-    when: (r) => Number(r.sr_status) === 2 || Number(r.sr_status) === 4 || Number(r.process_status) === 117 // 2=Pending Approval, 4=Rejected, 117=Canceled
+    when: (r) => {
+      const sr = getRecordStatusId(r, 'request', 'sr_status');
+      const pr = getRecordStatusId(r, 'request', 'process_status');
+      return sr === 2 || sr === 4 || pr === 117; // 2=Pending Approval, 4=Rejected, 117=Canceled
+    }
   },
   'approve_request': {
     label: 'Approve',
     color: 'var(--accent-green)',
     icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle;"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1" ry="1"/><polyline points="9 14 11 16 15 11"/></svg>`,
     when: (r, u) => {
-      if (Number(r.sr_status) !== 2) return false; // 2=Pending Approval
+      const sr = getRecordStatusId(r, 'request', 'sr_status');
+      if (sr !== 2) return false; // 2=Pending Approval
       if (!r.approval_flow) return false;
       let flow = null;
       try {
@@ -328,7 +342,8 @@ const ACTION_LOGIC = {
     color: 'var(--accent-red)',
     icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle;"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1" ry="1"/><line x1="10" y1="11" x2="14" y2="15"/><line x1="14" y1="11" x2="10" y2="15"/></svg>`,
     when: (r, u) => {
-      if (Number(r.sr_status) !== 2) return false; // 2=Pending Approval
+      const sr = getRecordStatusId(r, 'request', 'sr_status');
+      if (sr !== 2) return false; // 2=Pending Approval
       if (!r.approval_flow) return false;
       let flow = typeof r.approval_flow === 'string' ? JSON.parse(r.approval_flow) : r.approval_flow;
       if (!flow || !flow.steps) return false;
@@ -377,7 +392,7 @@ const ACTION_LOGIC = {
     color: 'var(--accent)',
     icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle;"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>`,
     when: (r) => {
-      const pr = Number(r.process_status);
+      const pr = getRecordStatusId(r, 'ticket', 'process_status');
       return (pr === 16 || pr === 119) && (r.rating == null); // 16=Completed, 119=Cancelled
     }
   },
@@ -394,7 +409,7 @@ const ACTION_LOGIC = {
     color: 'var(--accent-red)',
     icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle;"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>`,
     when: (r) => {
-      const pr = Number(r.process_status);
+      const pr = getRecordStatusId(r, 'ticket', 'process_status');
       return pr === 14 || pr === 15; // 14=Not started, 15=Processing
     }
   },
@@ -403,8 +418,8 @@ const ACTION_LOGIC = {
     color: 'var(--accent-red)',
     icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle;"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>`,
     when: (r) => {
-      const pr = Number(r.process_status);
-      const sr = Number(r.sr_status);
+      const pr = getRecordStatusId(r, 'ticket', 'process_status');
+      const sr = getRecordStatusId(r, 'ticket', 'sr_status');
       return pr === 14 || pr === 120 || sr === 10; // 14=Not started, 120=Draft, 10=Draft
     }
   },
@@ -413,12 +428,16 @@ const ACTION_LOGIC = {
   'payment_req_outgoing': {
     label: 'Submit for payment', color: 'var(--accent)',
     icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle;"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/><path d="M12 15h4"/></svg>`,
-    when: (r) => Number(r.payment_type) === 61 && Number(r.payment_status) === 30 // 61=Outgoing, 30=Draft
+    when: (r) => {
+      const pType = getRecordStatusId(r, 'payment', 'payment_type');
+      const pStatus = getRecordStatusId(r, 'payment', 'payment_status');
+      return pType === 61 && pStatus === 30; // 61=Outgoing, 30=Draft
+    }
   },
   'payment_paid': {
     label: 'Paid', color: 'var(--accent-green)',
     icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle;"><path d="M12 1v22M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/><path d="M16 21l2 2 4-4" stroke="currentColor" stroke-width="3"/></svg>`,
-    when: (r) => Number(r.payment_status) !== 32 // 32=Paid
+    when: (r) => getRecordStatusId(r, 'payment', 'payment_status') !== 32 // 32=Paid
   },
   'payment_ready': {
     label: 'Ready for Payment', color: 'var(--accent)',
@@ -428,12 +447,12 @@ const ACTION_LOGIC = {
   'payment_update_transaction': {
     label: 'Update Transaction', color: 'var(--accent)',
     icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle;"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>`,
-    when: (r) => Number(r.payment_status) === 32 && (!r.transaction_id || String(r.transaction_id).trim() === '')
+    when: (r) => getRecordStatusId(r, 'payment', 'payment_status') === 32 && (!r.transaction_id || String(r.transaction_id).trim() === '')
   },
   'payment_change_mtr': {
     label: 'Change MTR', color: 'var(--accent)',
     icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle;"><path d="M17 1l4 4-4 4"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><path d="M7 23l-4-4 4-4"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>`,
-    when: (r) => Number(r.payment_status) === 32 && (r.transaction_id && String(r.transaction_id).trim() !== '')
+    when: (r) => getRecordStatusId(r, 'payment', 'payment_status') === 32 && (r.transaction_id && String(r.transaction_id).trim() !== '')
   },
   'update_task_status': {
     label: 'Update Status', color: 'var(--accent-green)',
@@ -516,7 +535,7 @@ router.get('/:tableName/:recordId', async (req, res) => {
     const recordResult = await getPoolForTable(tableName).query(queryStr, [recordId]);
     if (recordResult.rows.length === 0) return res.status(404).json({ error: 'Record not found' });
     const record = recordResult.rows[0];
-    enrichRecordWithStatusKeys(tableName, record);
+    enrichRecordWithStatusCatalog(tableName, record);
     let onlyAllowSplit = false;
     if (tableName === 'payment' && record.contract_id) {
       onlyAllowSplit = true;
@@ -535,7 +554,7 @@ router.get('/:tableName/:recordId', async (req, res) => {
       if (tableName === 'ticket' && !allowedTicketActions.includes(rule.action_id)) return false;
       if (!rule.view_name) return true;
       const views = rule.view_name.split(',').map(v => v.trim().replace(/^\[|\]$/g, '').toLowerCase());
-      return views.includes(viewName.toLowerCase()) || views.includes(tableName.toLowerCase());
+      return views.includes(viewName.toLowerCase());
     });
 
     // --- DOT NOTATION PREFETCH LOGIC ---
@@ -598,14 +617,14 @@ router.get('/:tableName/:recordId', async (req, res) => {
         viewName === 'my_task' &&
         actionId === 'ACT-REQUEST-02' &&
         (
-          (Number(record.process_status) !== 8 && String(record.process_status || '').toLowerCase() !== 'processing') ||
-          (Number(record.sr_status) === 5 || String(record.sr_status || '').toLowerCase() === 'closed')
+          getRecordStatusId(record, 'request', 'process_status') !== 8 ||
+          getRecordStatusId(record, 'request', 'sr_status') === 5
         )
       ) continue;
       if (
         viewName === 'my_team' &&
         actionId === 'ACT-REQUEST-02' &&
-        (Number(record.process_status) === 9 || String(record.process_status || '').toLowerCase() === 'completed')
+        getRecordStatusId(record, 'request', 'process_status') === 9
       ) continue;
       let hasAccess = false;
 
@@ -962,7 +981,7 @@ router.post('/execute', async (req, res) => {
     const recordRes = await client.query(queryStr, [record_id]);
     if (recordRes.rows.length === 0) throw new Error('Record not found');
     const record = recordRes.rows[0];
-    enrichRecordWithStatusKeys(table_name, record);
+    enrichRecordWithStatusCatalog(table_name, record);
 
     // ✅ SECURITY: Only allow rating, cancel, and withdraw actions for tickets in App Dev client portal
     const allowedTicketActions = ['ACT-TICKET-03', 'ACT-TICKET-03-RE', 'ACT-TICKET-05', 'withdraw_ticket'];
@@ -1331,6 +1350,7 @@ router.post('/execute', async (req, res) => {
       }
       const level = flow.current_level;
       const stepIdx = level - 1;
+      if (!Array.isArray(flow.audit_log)) flow.audit_log = [];
 
       if (action_id === 'approve_request') {
         let level = flow.current_level;
@@ -1853,7 +1873,7 @@ router.post('/execute', async (req, res) => {
         );
         if (payRes.rows.length > 0) {
           const payment = payRes.rows[0];
-          if (payment.contract_type && (Number(payment.contract_type) === 69 || String(payment.contract_type).toLowerCase() === 'selling')) {
+          if (payment.contract_type && (getRecordStatusId(payment, 'contract', 'type') === 69 || String(payment.contract_type).toLowerCase() === 'selling')) {
             // Check if invoice already exists for this payment (to avoid duplicates)
             const invExists = await client.query(
               `SELECT 1 FROM invoice WHERE payment_id = $1 AND deleted_at IS NULL`,

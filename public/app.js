@@ -816,7 +816,11 @@ function shouldShowRequestChildTables(moduleKey, record) {
   if (!isActualRequest) return true;
 
   const processStatus = String(record?.process_status || '').trim().toLowerCase();
-  return ['processing', 'completed'].includes(processStatus);
+  const processStatusKey = String(record?.process_status_key || '').trim().toLowerCase();
+  const processStatusNum = Number(record?.process_status);
+  return ['processing', 'completed'].includes(processStatus) ||
+    ['processing', 'completed'].includes(processStatusKey) ||
+    [8, 9].includes(processStatusNum);
 }
 
 function getAllowedDetailChildModules(moduleKey, record, childModules) {
@@ -15827,7 +15831,11 @@ window.isChildTableActionAllowed = function (childKey, actionId, parentKey = cur
     actionId === 'add' &&
     ['my_task', 'my_team'].includes(hashModule) &&
     currentRecord &&
-    String(currentRecord.process_status || '').trim().toLowerCase() === 'completed'
+    (
+      String(currentRecord.process_status || '').trim().toLowerCase() === 'completed' ||
+      String(currentRecord.process_status_key || '').trim().toLowerCase() === 'completed' ||
+      Number(currentRecord.process_status) === 9
+    )
   ) {
     return false;
   }

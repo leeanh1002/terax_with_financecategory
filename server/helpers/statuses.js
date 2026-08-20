@@ -116,6 +116,28 @@ const STATUS = {
       closed_lost: 54
     }
   },
+  mtr: {
+    status: {
+      draft: 55,
+      approved: 56
+    }
+  },
+  cms_tenant_info: {
+    billing_status: {
+      active: 40,
+      grace: 41,
+      expired: 42,
+      canceled: 43,
+      inactive: 44
+    },
+    subscription_status: {
+      active: 45,
+      grace: 46,
+      expired: 47,
+      canceled: 48,
+      inactive: 49
+    }
+  },
   ticket: {
     sr_status: {
       draft: 10,
@@ -153,8 +175,12 @@ function resolveStatusId(tableName, columnName, value) {
   if (value === null || value === undefined) return null;
   
   // If already a number or a numeric string, parse and return it
-  if (!isNaN(value) && String(value).trim() !== '') {
-    return parseInt(value, 10);
+  if (typeof value === 'number' && !isNaN(value)) {
+    return value;
+  }
+  const strVal = String(value).trim();
+  if (strVal !== '' && !isNaN(Number(strVal))) {
+    return parseInt(strVal, 10);
   }
 
   const table = normalizeKey(tableName);
@@ -209,6 +235,41 @@ function getStatusKey(tableName, columnName, id) {
         return key;
       }
     }
+  }
+  return null;
+}
+
+/**
+ * Gets the numeric status ID from a record object, checking both standard column, _id suffix, and _key suffix.
+ */
+function getRecordStatusId(record, tableName, columnName) {
+  if (!record || typeof record !== 'object') return null;
+  const rawVal = record[columnName];
+  if (rawVal !== undefined && rawVal !== null) {
+    const res = resolveStatusId(tableName, columnName, rawVal);
+    if (res !== null) return res;
+  }
+  const idCol = `_${columnName}_id`;
+  if (record[idCol] !== undefined && record[idCol] !== null) {
+    const res = resolveStatusId(tableName, columnName, record[idCol]);
+    if (res !== null) return res;
+  }
+  const keyCol = `${columnName}_key`;
+  if (record[keyCol] !== undefined && record[keyCol] !== null) {
+    const res = resolveStatusId(tableName, columnName, record[keyCol]);
+    if (res !== null) return res;
+  }
+  return null;
+}
+
+/**
+ * Gets the string status key from a record object.
+ */
+function getRecordStatusKey(record, tableName, columnName) {
+  if (!record || typeof record !== 'object') return null;
+  const id = getRecordStatusId(record, tableName, columnName);
+  if (id !== null) {
+    return getStatusKey(tableName, columnName, id);
   }
   return null;
 }
@@ -419,6 +480,8 @@ module.exports = {
   STATUS,
   resolveStatusId,
   getStatusKey,
+  getRecordStatusId,
+  getRecordStatusKey,
   enrichRecordWithStatusKeys,
   enrichRecordWithStatusCatalog
 };
