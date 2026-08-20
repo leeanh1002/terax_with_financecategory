@@ -560,15 +560,18 @@ body .data-table tbody tr.hidden-by-group {
   border-bottom: none !important;
 }
 
-.data-table tbody td {
+.data-table tbody td,
+.data-table td,
+.dv-table-container tbody td,
+.dv-table-container td {
   padding: 12px 16px !important;
   color: #111827 !important;
   font-size: 13px !important;
   font-family: 'Inter', sans-serif !important;
-  max-width: 500px; /* Increased to allow more content */
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap; /* CRITICAL for horizontal scroll */
+  max-width: 500px;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  white-space: nowrap !important; /* CRITICAL for single row display without wrapping */
   border-bottom: 1px solid #F1F5F9 !important;
 }
 
@@ -2408,6 +2411,9 @@ body .data-table tbody tr.hidden-by-group {
 @media (min-width: 769px) {
   #topbar-greeting-icon {
     display: none !important;
+  }
+}
+.modern-card.status-success {
   border-left: 4px solid #16a34a !important;
 }
 .modern-card.status-success:hover {

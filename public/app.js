@@ -6101,18 +6101,36 @@ function buildSingleRowHTML(moduleKey, row, parentGroupId = '', visibleCols = nu
     }
 
     if ((col.badge || ['status', 'payment_status', 'invoice_status', 'sr_status', 'process_status', 'account_status', 'payment_type', 'billing_status', 'subscription_status'].includes(col.key)) && val !== undefined && val !== null && val !== '') {
-      const translatedVal = (typeof t_val === 'function') ? t_val(val) : String(val);
       const customColor = row[col.key + '_color'] || null;
+      let tdStyle = getStickyTableColumnStyle(moduleKey, col.key, false, mod);
+      const rawValStr = String(val).replace(/^\[|\]$/g, '');
+      const parts = (rawValStr.includes(',') && !['status', 'payment_status', 'invoice_status', 'sr_status'].includes(col.key))
+        ? rawValStr.split(',').map(s => s.trim().replace(/^\[|\]$/g, '')).filter(Boolean)
+        : [rawValStr];
+
+      if (parts.length > 1) {
+        const badgesHTML = parts.map(part => {
+          const translatedVal = (typeof t_val === 'function') ? t_val(part) : String(part);
+          const valLower = String(translatedVal).toLowerCase().trim();
+          let cls = ['active', 'approved', 'completed', 'open', 'true', 'yes', 'hoạt động', 'đã duyệt', 'hoàn thành', 'đã thanh toán', 'đã phát hành', 'khoản thu', 'incoming', 'customer', 'khách hàng'].includes(valLower) ? 'badge-active' :
+            ['inactive', 'resigned', 'rejected', 'cancelled', 'canceled', 'closed', 'false', 'no', 'void', 'ngừng hoạt động', 'từ chối', 'đã hủy', 'khoản chi', 'outgoing', 'supplier', 'nhà cung cấp'].includes(valLower) ? 'badge-inactive' : 'badge-blue';
+          let style = customColor ? `background: ${customColor}15; color: ${customColor}; border: 1px solid ${customColor}33;` : '';
+          return `<span class="badge ${cls}" style="${style} margin-right: 4px; display: inline-block;">${escapeHTML(translatedVal)}</span>`;
+        }).join('');
+        return `<td class="col-${col.key}" data-label="${escapeHTML(col.label)}" style="${tdStyle}">${badgesHTML}</td>`;
+      }
+
+      const translatedVal = (typeof t_val === 'function') ? t_val(val) : String(val);
       const valLower = String(translatedVal).toLowerCase().trim();
       let cls = 'badge-blue';
       let style = '';
       if (customColor) {
         style = `background: ${customColor}15; color: ${customColor}; border: 1px solid ${customColor}33;`;
       } else {
-        cls = ['active', 'approved', 'completed', 'open', 'true', 'yes', 'hoạt động', 'đã duyệt', 'hoàn thành', 'đã thanh toán', 'đã phát hành', 'khoản thu', 'incoming'].includes(valLower) ? 'badge-active' :
-          ['inactive', 'resigned', 'rejected', 'cancelled', 'canceled', 'closed', 'false', 'no', 'void', 'ngừng hoạt động', 'từ chối', 'đã hủy', 'khoản chi', 'outgoing'].includes(valLower) ? 'badge-inactive' : 'badge-blue';
+        cls = ['active', 'approved', 'completed', 'open', 'true', 'yes', 'hoạt động', 'đã duyệt', 'hoàn thành', 'đã thanh toán', 'đã phát hành', 'khoản thu', 'incoming', 'customer', 'khách hàng'].includes(valLower) ? 'badge-active' :
+          ['inactive', 'resigned', 'rejected', 'cancelled', 'canceled', 'closed', 'false', 'no', 'void', 'ngừng hoạt động', 'từ chối', 'đã hủy', 'khoản chi', 'outgoing', 'supplier', 'nhà cung cấp'].includes(valLower) ? 'badge-inactive' : 'badge-blue';
       }
-      return `<td class="col-${col.key}" data-label="${escapeHTML(col.label)}"><span class="badge ${cls}" style="${style}">${escapeHTML(translatedVal)}</span></td>`;
+      return `<td class="col-${col.key}" data-label="${escapeHTML(col.label)}" style="${tdStyle}"><span class="badge ${cls}" style="${style}">${escapeHTML(translatedVal)}</span></td>`;
     }
 
     if (col.type === 'child_count') {
@@ -10369,11 +10387,23 @@ function buildDetailViewHTML(moduleKey, record) {
         if ((moduleKey === 'employee' || moduleKey === 'employee_active') && childKey === 'payment') foreignKey = 'employee';
         let foreignVal = pkVal;
         if ((moduleKey === 'my_company' || moduleKey === 'company') && childMod && childMod.fields) {
-          const compField = childMod.fields.find(f => f.optionsFrom === 'my_company' || f.optionsFrom === 'company' || f.key === 'my_company' || f.key === 'company_id' || f.key === 'company_entity');
-          if (compField) {
-            foreignKey = compField.key;
-            if (compField.optionValue && record && record[compField.optionValue] !== undefined && record[compField.optionValue] !== null) {
-              foreignVal = record[compField.optionValue];
+          if (moduleKey === 'company') {
+            if (childKey === 'contact') foreignKey = 'company_id';
+            else if (childKey === 'contract') foreignKey = 'contractor';
+            else if (childKey === 'payment') foreignKey = 'company';
+            else if (childKey === 'oppotunity' || childKey === 'oppo' || childKey === 'opportunity') foreignKey = 'enduser';
+            else {
+              const compField = childMod.fields.find(f => f.optionsFrom === 'my_company' || f.optionsFrom === 'company' || f.key === 'my_company' || f.key === 'company_id' || f.key === 'company_entity' || f.key === 'contractor' || f.key === 'enduser');
+              if (compField) foreignKey = compField.key;
+            }
+            foreignVal = pkVal;
+          } else {
+            const compField = childMod.fields.find(f => f.optionsFrom === 'my_company' || f.optionsFrom === 'company' || f.key === 'my_company' || f.key === 'company_id' || f.key === 'company_entity');
+            if (compField) {
+              foreignKey = compField.key;
+              if (compField.optionValue && record && record[compField.optionValue] !== undefined && record[compField.optionValue] !== null) {
+                foreignVal = record[compField.optionValue];
+              }
             }
           }
         }
@@ -11452,7 +11482,13 @@ async function loadChildTable(childKey, parentKey, parentPkVal, customData) {
     }
   }
   else if (parentKey === 'department') fkCol = 'department_id';
-  else if (parentKey === 'company') fkCol = 'company_id';
+  else if (parentKey === 'company') {
+    if (childKey === 'contact') fkCol = 'company_id';
+    else if (childKey === 'contract') fkCol = 'contractor';
+    else if (childKey === 'payment') fkCol = 'company';
+    else if (childKey === 'oppotunity' || childKey === 'oppo' || childKey === 'opportunity') fkCol = 'enduser';
+    else fkCol = 'company_id';
+  }
   else if (parentKey === 'finance') fkCol = 'finance_id';
   else if (parentKey === 'policy' || parentKey === 'opportunity_list') fkCol = 'request_type';
   else if (parentKey === 'assigned_task') {
@@ -14140,6 +14176,8 @@ function collectFormData(moduleKey) {
         if (moduleKey === 'account' && ['transaction_managed_by', 'finance_control'].includes(field.key)) {
           data[field.key] = selectedVals.length > 0 ? selectedVals.join(', ') : null;
         } else if (field.key === 'view_name') {
+          data[field.key] = selectedVals.length > 0 ? selectedVals.join(', ') : null;
+        } else if (moduleKey === 'company' && field.key === 'type') {
           data[field.key] = selectedVals.length > 0 ? selectedVals.join(', ') : null;
         } else {
           data[field.key] = selectedVals.length > 0 ? selectedVals.map(v => {
