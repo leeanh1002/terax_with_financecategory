@@ -391,12 +391,12 @@ pool.query(`
         CREATE OR REPLACE FUNCTION public.enforce_request_submit_status()
         RETURNS trigger AS $trg$
         BEGIN
-          IF NEW.sr_status = 2 OR LOWER(COALESCE(NEW.sr_status::text, '''')) IN (''submit'', ''submitted'', ''pending approval'', ''2'') THEN
-            NEW.sr_status := 2;
+          IF NEW.sr_status::text = ''2'' OR LOWER(COALESCE(NEW.sr_status::text, '''')) IN (''submit'', ''submitted'', ''pending approval'', ''2'') THEN
+            NEW.sr_status := ''2'';
             IF NEW.sr_submitted_date IS NULL THEN
               NEW.sr_submitted_date := CURRENT_TIMESTAMP;
             END IF;
-          ELSIF NEW.sr_status = 1 OR LOWER(COALESCE(NEW.sr_status::text, '''')) IN (''draft'', ''1'')
+          ELSIF NEW.sr_status::text = ''1'' OR LOWER(COALESCE(NEW.sr_status::text, '''')) IN (''draft'', ''1'')
             AND LOWER(COALESCE(NEW.tier_1_status, '''')) NOT LIKE ''approved%'' THEN
             NEW.tier_1_status := ''Not started yet'';
             NEW.tier_1_update_date := NULL;
@@ -404,7 +404,7 @@ pool.query(`
             NEW.tier_2_update_date := NULL;
             NEW.tier_3_status := ''Not started yet'';
             NEW.tier_3_update_date := NULL;
-            NEW.process_status := 7;
+            NEW.process_status := ''7'';
 
             IF NEW.approval_flow IS NOT NULL AND jsonb_typeof(NEW.approval_flow) = ''object'' AND NEW.approval_flow ? ''steps'' THEN
               NEW.approval_flow := jsonb_set(
@@ -440,7 +440,7 @@ pool.query(`
             tier_2_update_date = NULL,
             tier_3_status = ''Not started yet'',
             tier_3_update_date = NULL,
-            process_status = 7,
+            process_status = ''7'',
             approval_flow = CASE
               WHEN approval_flow IS NOT NULL AND jsonb_typeof(approval_flow) = ''object'' AND approval_flow ? ''steps''
               THEN jsonb_set(
@@ -463,7 +463,7 @@ pool.query(`
               )
               ELSE approval_flow
             END
-        WHERE sr_status = 1 OR COALESCE(sr_status::text, '''') IN (''draft'', ''1'')
+        WHERE sr_status::text = ''1'' OR COALESCE(sr_status::text, '''') IN (''draft'', ''1'')
           AND LOWER(COALESCE(tier_1_status, '''')) NOT LIKE ''approved%'';
       ';
     ELSE
@@ -471,12 +471,11 @@ pool.query(`
         CREATE OR REPLACE FUNCTION public.enforce_request_submit_status()
         RETURNS trigger AS $trg$
         BEGIN
-          IF NEW.sr_status = 2 OR LOWER(COALESCE(NEW.sr_status::text, '''')) IN (''submit'', ''submitted'', ''pending approval'', ''2'') THEN
-            NEW.sr_status := 2;
+          IF NEW.sr_status = 2 THEN
             IF NEW.sr_submitted_date IS NULL THEN
               NEW.sr_submitted_date := CURRENT_TIMESTAMP;
             END IF;
-          ELSIF NEW.sr_status = 1 OR LOWER(COALESCE(NEW.sr_status::text, '''')) IN (''draft'', ''1'') THEN
+          ELSIF NEW.sr_status = 1 THEN
             NEW.process_status := 7;
 
             IF NEW.approval_flow IS NOT NULL AND jsonb_typeof(NEW.approval_flow) = ''object'' AND NEW.approval_flow ? ''steps'' THEN
@@ -530,7 +529,7 @@ pool.query(`
               )
               ELSE approval_flow
             END
-        WHERE sr_status = 1 OR COALESCE(sr_status::text, '''') IN (''draft'', ''1'');
+        WHERE sr_status = 1;
       ';
     END IF;
   END $dyn_trg$;
@@ -546,8 +545,7 @@ pool.query(`
   UPDATE public.request
   SET sr_status = 2,
       sr_submitted_date = COALESCE(sr_submitted_date, CURRENT_TIMESTAMP)
-  WHERE (sr_status = 2 OR sr_status::text IN ('submit', 'submitted', 'pending approval', '2'))
-    AND sr_status IS DISTINCT FROM 2;
+  WHERE sr_status = 2 AND sr_submitted_date IS NULL;
 
   -- Rename sr_owner to sr_coordinator in ticket table if it exists
   DO $$

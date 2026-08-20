@@ -1323,7 +1323,7 @@ router.get('/:tableName', async (req, res) => {
           (SELECT COUNT(*)::int FROM "my_location" l WHERE (l."my_company" = mc."company_shortname" OR l."my_company" = mc."my_company_id")) as "my_location",
           (SELECT COUNT(*)::int FROM "operation_program" op WHERE (op."company_id" = mc."my_company_id" OR op."company_id" = mc."company_shortname")) as "operation_program"
         FROM "my_company" mc
-        LEFT JOIN status_catalog sc ON mc.status::integer = sc.id
+        LEFT JOIN status_catalog sc ON mc.status = sc.id
       ) as "${tableName}"`;
     } else if (tableName === 'employee' || tableName === 'employee_active') {
       baseTableOrCTE = `(

@@ -245,7 +245,7 @@ router.get('/:viewType', async (req, res) => {
     const userUsername = (user.username || '').toLowerCase();
 
     if (viewType === 'my-request') {
-      // My request: user is Requester or Sr creator — match employee_id only
+      // My request: user is Requester or Sr creator (support employee_id and email)
       query = `
         SELECT r.*, mc.company_shortname as company_id, p.policy_name 
         FROM request r
@@ -253,16 +253,16 @@ router.get('/:viewType', async (req, res) => {
         LEFT JOIN my_company mc ON e.company_id = mc.my_company_id
         LEFT JOIN policy_and_program p ON r.request_type = p.policy_id::text
         WHERE (
-          LOWER(r.sr_creater) = $1 OR 
-          LOWER(r.requester) = $1
+          LOWER(r.sr_creater) = $1 OR LOWER(r.sr_creater) = $2 OR
+          LOWER(r.requester) = $1 OR LOWER(r.requester) = $2
         )
           ${isSuperAdmin ? '' : 'AND r.deleted_at IS NULL'}
         ORDER BY r.sr_created_date DESC NULLS LAST
         LIMIT 1000
       `;
-      values = [userEmpId];
+      values = [userEmpId, userEmail];
     } else if (viewType === 'my-approval') {
-      // My approvals: user is an approver in approval_flow.steps — check approver only
+      // My approvals: user is approver (ID or Email), excludes Draft (1), views pending and approved/rejected history
       query = `
         SELECT r.*, mc.company_shortname as company_id, p.policy_name 
         FROM request r
@@ -275,16 +275,16 @@ router.get('/:viewType', async (req, res) => {
             EXISTS (
               SELECT 1
               FROM jsonb_array_elements(r.approval_flow->'steps') AS step
-              WHERE LOWER(step->>'approver') = $1
-              AND LOWER(step->>'status') IN ('pending approval', 'pending', 'not started yet', 'not started', 'submitted')
+              WHERE (LOWER(step->>'approver') = $1 OR LOWER(step->>'approver') = $2)
+              AND LOWER(step->>'status') IN ('pending approval', 'pending', 'approved', 'rejected', 'not started yet', 'not started', 'submitted')
             )
           )
         ORDER BY r.sr_created_date DESC NULLS LAST
         LIMIT 1000
       `;
-      values = [userEmpId];
+      values = [userEmpId, userEmail];
     } else if (viewType === 'my-task') {
-      // My Process Owner: user is SR Owner and request is in approved/closed status
+      // My Process Owner: user is in sr_owner (ID or Email) and request is Approved (3) or Closed (5)
       query = `
         SELECT r.*, mc.company_shortname as company_id, p.policy_name 
         FROM request r
@@ -292,28 +292,34 @@ router.get('/:viewType', async (req, res) => {
         LEFT JOIN my_company mc ON e.company_id = mc.my_company_id
         LEFT JOIN policy_and_program p ON r.request_type = p.policy_id::text
         WHERE (
-          EXISTS (SELECT 1 FROM unnest(r.sr_owner) AS o WHERE LOWER(o) = $1)
+          EXISTS (SELECT 1 FROM unnest(r.sr_owner) AS o WHERE LOWER(o) = $1 OR LOWER(o) = $2)
         )
           AND r.sr_status IN (3, 5)
           ${isSuperAdmin ? '' : 'AND r.deleted_at IS NULL'}
         ORDER BY r.sr_created_date DESC NULLS LAST
         LIMIT 1000
       `;
-      values = [userEmpId];
+      values = [userEmpId, userEmail];
     } else if (viewType === 'my-team') {
-      // My Team: user is policy lead of the request
+      // My Process / My Team: user is policy lead (ID or Email), prior steps Approved, excludes Draft (1), Rejected (4), Cancelled (6)
       query = `
         SELECT r.*, mc.company_shortname as company_id, p.policy_name 
         FROM request r
         LEFT JOIN employee e ON r.requester = e.employee_id
         LEFT JOIN my_company mc ON e.company_id = mc.my_company_id
         LEFT JOIN policy_and_program p ON r.request_type = p.policy_id::text
-        WHERE LOWER(r.policy_lead) = $1
+        WHERE (LOWER(r.policy_lead) = $1 OR LOWER(r.policy_lead) = $2)
+          AND NOT EXISTS (
+            SELECT 1 
+            FROM jsonb_array_elements(r.approval_flow->'steps') AS step 
+            WHERE step->>'status' NOT IN ('Approved', 'approved', 'Not started yet')
+          )
+          AND r.sr_status NOT IN (1, 4, 6)
           ${isSuperAdmin ? '' : 'AND r.deleted_at IS NULL'}
         ORDER BY r.sr_created_date DESC NULLS LAST
         LIMIT 1000
       `;
-      values = [userEmpId];
+      values = [userEmpId, userEmail];
     } else {
       return res.status(400).json({ error: 'Invalid view type' });
     }

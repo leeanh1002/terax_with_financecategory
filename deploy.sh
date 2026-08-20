@@ -7,9 +7,9 @@
 # ==============================================================================
 set -e
 
-if [ -f "/etc/rancher/k3s/k3s.yaml" ]; then
+if [ -r "/etc/rancher/k3s/k3s.yaml" ]; then
   export KUBECONFIG="/etc/rancher/k3s/k3s.yaml"
-else
+elif [ -f "/home/terax/.kube/config" ]; then
   export KUBECONFIG="/home/terax/.kube/config"
 fi
 
@@ -27,8 +27,8 @@ docker build -t crc-dev-app:latest /opt/app/dev/crc_app
 docker build -t crc-web-app:latest /opt/app/dev/crc_app
 
 echo -e "\n📦 [Buoc 1.5] Nap anh Docker vao cache containerd cua K3s..."
-docker save crc-dev-app:latest | /usr/local/bin/k3s ctr -n k8s.io images import -
-docker save crc-web-app:latest | /usr/local/bin/k3s ctr -n k8s.io images import -
+docker save crc-dev-app:latest | sudo /usr/local/bin/k3s ctr -n k8s.io images import -
+docker save crc-web-app:latest | sudo /usr/local/bin/k3s ctr -n k8s.io images import -
 
 echo -e "\n🚀 ${BLUE}[Buoc 2/2] Ap dung cau hinh k8s va khoi dong lai ca 2 Pod...${NC}"
 kubectl apply -f /opt/app/dev/crc_app/k8s-dev-cms.yaml

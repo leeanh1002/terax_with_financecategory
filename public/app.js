@@ -17292,12 +17292,12 @@ function buildFilterSidebar(viewKey, data) {
   if (viewKey === 'my_request') {
     // SR Status filter
     const srCounts = {};
-    data.forEach(r => { const s = r.sr_status || 'Unknown'; srCounts[s] = (srCounts[s] || 0) + 1; });
+    data.forEach(r => { const s = r.sr_status_key || r.sr_status || 'Unknown'; srCounts[s] = (srCounts[s] || 0) + 1; });
     filterGroups.push({ key: 'sr_status', label: 'SR Status', values: srCounts });
 
     // Process Status filter
     const psCounts = {};
-    data.forEach(r => { const s = r.process_status || 'Unknown'; psCounts[s] = (psCounts[s] || 0) + 1; });
+    data.forEach(r => { const s = r.process_status_key || r.process_status || 'Unknown'; psCounts[s] = (psCounts[s] || 0) + 1; });
     filterGroups.push({ key: 'process_status', label: 'Process Status', values: psCounts });
 
     // Rating Status filter
@@ -17311,22 +17311,22 @@ function buildFilterSidebar(viewKey, data) {
   } else if (viewKey === 'my_approval') {
     // SR Status filter
     const srCounts = {};
-    data.forEach(r => { const s = r.sr_status || 'Unknown'; srCounts[s] = (srCounts[s] || 0) + 1; });
+    data.forEach(r => { const s = r.sr_status_key || r.sr_status || 'Unknown'; srCounts[s] = (srCounts[s] || 0) + 1; });
     filterGroups.push({ key: 'sr_status', label: 'SR Status', values: srCounts });
 
     // Process Status
     const psCounts = {};
-    data.forEach(r => { const s = r.process_status || 'Unknown'; psCounts[s] = (psCounts[s] || 0) + 1; });
+    data.forEach(r => { const s = r.process_status_key || r.process_status || 'Unknown'; psCounts[s] = (psCounts[s] || 0) + 1; });
     filterGroups.push({ key: 'process_status', label: 'Process Status', values: psCounts });
   } else if (viewKey === 'my_task') {
     // Process Status
     const psCounts = {};
-    data.forEach(r => { const s = r.process_status || 'Unknown'; psCounts[s] = (psCounts[s] || 0) + 1; });
+    data.forEach(r => { const s = r.process_status_key || r.process_status || 'Unknown'; psCounts[s] = (psCounts[s] || 0) + 1; });
     filterGroups.push({ key: 'process_status', label: 'Process Status', values: psCounts });
 
     // SR Status filter
     const srCounts = {};
-    data.forEach(r => { const s = r.sr_status || 'Unknown'; srCounts[s] = (srCounts[s] || 0) + 1; });
+    data.forEach(r => { const s = r.sr_status_key || r.sr_status || 'Unknown'; srCounts[s] = (srCounts[s] || 0) + 1; });
     filterGroups.push({ key: 'sr_status', label: 'SR Status', values: srCounts });
   } else if (viewKey === 'my_team') {
     // SR Owner filter — sr_owner is TEXT[], handle array
@@ -17346,7 +17346,7 @@ function buildFilterSidebar(viewKey, data) {
 
     // Process Status filter
     const psCounts = {};
-    data.forEach(r => { const s = r.process_status || 'Unknown'; psCounts[s] = (psCounts[s] || 0) + 1; });
+    data.forEach(r => { const s = r.process_status_key || r.process_status || 'Unknown'; psCounts[s] = (psCounts[s] || 0) + 1; });
     filterGroups.push({ key: 'process_status', label: 'Process Status', values: psCounts });
   }
 
@@ -17415,8 +17415,8 @@ function buildFilterSidebar(viewKey, data) {
 
 function getDashboardFilterValue(viewKey, row, filterKey) {
   if (filterKey === 'fy') return row._cache?.fy || getFiscalYear(row.sr_submitted_date || row.sr_created_date || row.created_date);
-  if (filterKey === 'sr_status') return row.sr_status || 'Unknown';
-  if (filterKey === 'process_status') return row.process_status || 'Unknown';
+  if (filterKey === 'sr_status') return row.sr_status_key || row.sr_status || 'Unknown';
+  if (filterKey === 'process_status') return row.process_status_key || row.process_status || 'Unknown';
   if (filterKey === 'approval_status') return row._cache?.approvalStatus || getApprovalStatusForUser(row);
   if (filterKey === 'rating_status') {
     return row._cache?.ratingStatus || ((row.rating && typeof row.rating === 'object' && row.rating.point !== undefined && row.rating.point !== null) ? 'Rated' : 'Pending Rating');
