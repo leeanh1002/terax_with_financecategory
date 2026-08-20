@@ -77,6 +77,7 @@ const MODULES = {
       { key: 'department_code', label: 'Department Code' },
       { key: 'department_name', label: 'Department Name' },
       { key: 'manager_email', label: 'Manager NAME', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name' },
+      { key: 'company_id', label: 'MY COMPANY', labelKey: 'col.my_company', optionsFrom: 'my_company', optionValue: 'my_company_id', optionLabel: 'company_fullname', required: true, hidden: true },
       { key: 'company_shortname', label: 'My Company', labelKey: 'col.my_company', hidden: true },
     ],
     fields: [
@@ -121,6 +122,7 @@ const MODULES = {
       { key: 'status', label: 'Status' },
       { key: 'location_base', label: 'Location Base' },
       { key: 'direct_manager', label: 'Direct Manager', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name' },
+      { key: 'head_manager', label: 'Head Manager', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name', hidden: true },
       { key: 'start_date', label: 'Start Date', hidden: true },
       { key: 'end_date', label: 'End Date', hidden: true },
       { key: 'contract_type', label: 'Contract Type', hidden: true },
@@ -179,40 +181,43 @@ const MODULES = {
       { section: 'basic information' },
       { key: 'employee_id', label: 'EMPLOYEE ID' },
       { key: 'nick_name', label: 'NICK NAME' },
-      { key: 'start_date', label: 'START DATE' },
-      { key: 'end_date', label: 'END DATE' },
+      { key: 'full_name', label: 'FULL NAME' },
       { key: 'gen', label: 'GEN' },
-      { key: 'phone', label: 'PHONE' },
       { key: 'email', label: 'EMAIL' },
-      { key: 'role', label: 'ROLE TYPE' },
+      { key: 'phone', label: 'PHONE' },
       { key: 'location_base', label: 'LOCATION BASE' },
       { key: 'address', label: 'ADDRESS' },
-      { key: 'sow', label: 'SOW' },
       { key: 'avatar', label: 'Avatar', type: 'file' },
 
-      { section: 'employee information' },
+      { section: 'employment information' },
       { key: 'company_id', label: 'MY COMPANY', labelKey: 'col.my_company' },
-      { key: 'position', label: 'POSITION' },
-      { key: 'employee_level', label: 'EMPLOYEE LEVEL', hidden: true },
       { key: 'department_id', label: 'DEPARTMENT', labelKey: 'col.department' },
+      { key: 'position', label: 'POSITION' },
+      { key: 'role', label: 'ROLE TYPE' },
       { key: 'direct_manager', label: 'DIRECT MANAGER' },
+      { key: 'head_manager', label: 'HEAD MANAGER', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name' },
       { key: 'contract_type', label: 'CONTRACT TYPE' },
-      { key: 'status', label: 'STATUS' },
+      { key: 'start_date', label: 'START DATE' },
+      { key: 'end_date', label: 'END DATE' },
+
+      { section: 'job description' },
+      { key: 'sow', label: 'SCOPE OF WORK / RESPONSIBILITIES' },
 
       { section: 'emergency & compliance' },
-      { key: 'pit_code', label: 'PIT CODE' },
       { key: 'emergency_contact_name', label: 'EMERGENCY CONTACT NAME' },
       { key: 'emergency_contact_phone', label: 'EMERGENCY CONTACT PHONE' },
       { key: 'social_insurance_code', label: 'SOCIAL INSURANCE CODE' },
+      { key: 'pit_code', label: 'PIT CODE' },
 
       { section: 'bank information' },
-      { key: 'bank_account', label: 'BANK ACCOUNT' },
       { key: 'bank_name', label: 'BANK NAME' },
+      { key: 'bank_account', label: 'BANK ACCOUNT' },
       { key: 'bank_city', label: 'BANK CITY' },
 
-      { section: 'account & login credentials' },
+      { section: 'account & login' },
       { key: 'username', label: 'USERNAME' },
-      { key: 'app_user_enabled', label: 'APP USER ACCESS' }
+      { key: 'app_user_enabled', label: 'APP USER ACCESS' },
+      { key: 'status', label: 'ACCOUNT STATUS', hidden: true }
     ],
     displayName: (r) => r.full_name || r.email || 'Employee',
     labelTemplate: '{{full_name}}',
@@ -443,8 +448,29 @@ const MODULES = {
       }
       return [id, name].filter(Boolean).join(' | ');
     },
-    groupBy: ['company_id', 'department_id', 'policy_type'],
-    children: ['request']
+    detailFields: [
+      { section: 'process information' },
+      { key: 'policy_name', label: 'PROCESS NAME' },
+      { key: 'policy_type', label: 'PROCESS TYPE' },
+      { key: 'company_id', label: 'MY COMPANY', optionsFrom: 'my_company', optionValue: 'my_company_id', optionLabel: 'company_shortname' },
+      { key: 'department_id', label: 'DEPARTMENT', optionsFrom: 'department', optionValue: 'department_id', optionLabel: 'department_label' },
+      { key: 'description', label: 'DESCRIPTION', full: true },
+
+      { section: 'ownership & approval' },
+      { key: 'approval_level', label: 'APPROVAL LEVEL' },
+      { key: 'tier1_approval', label: 'TIER 1 APPROVAL', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name' },
+      { key: 'tier2_approval', label: 'TIER 2 APPROVAL', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name' },
+      { key: 'tier3_approval', label: 'TIER 3 APPROVAL', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name' },
+      { key: 'policy_lead', label: 'POLICY LEAD', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name' },
+      { key: 'sr_owner', label: 'SR OWNER', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name' },
+
+      { section: 'process documentation' },
+      { key: 'procedure_link', label: 'PROCEDURE LINK', full: true },
+      { key: 'procedure_file', label: 'PROCEDURE FILE', full: true },
+
+      { section: 'process elements' },
+      { key: 'elements', label: 'ELEMENTS' }
+    ],
   },
 
   opportunity_list: {
@@ -584,16 +610,23 @@ const MODULES = {
     labelTemplate: '{{type}}-{{contractspood_no}}-{{contract_name_or_description}}',
     columns: [
       { key: 'contract_id', label: 'Contract ID', hidden: true },
-      { key: 'request', label: 'Request', optionsFrom: 'request', optionValue: 'request_id', optionLabel: 'description' },
+      { key: 'contract_label', label: 'Contract Name' },
+      { key: 'contractspood_no', label: 'Contracts/PO/OD No' },
       { key: 'my_company', label: 'My Company', optionsFrom: 'my_company', optionValue: 'my_company_id', optionLabel: 'company_shortname' },
-      { key: 'department_id', label: 'Department', optionsFrom: 'department', optionValue: 'department_id', optionLabel: 'department_label' },
-      { key: 'contract_name_or_description', label: 'Contract Name/Description' },
+      { key: 'contract_owner', label: 'Contract Owner', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name' },
+      { key: 'contractor', label: 'Contractor', optionsFrom: 'company', optionValue: 'company_id', optionLabel: 'company_fullname' },
       { key: 'type', label: 'Type', badge: true },
-      { key: 'operation_program_id', label: 'Accounting Rule', optionsFrom: 'operation_program', optionValue: 'oper_id', optionLabel: 'payment_name' },
+      { key: 'contract_name_or_description', label: 'Contract Name Or Description', hidden: true },
+      { key: 'contract_signed_date', label: 'Contract Signed Date' },
       { key: 'value_before_vat', label: 'Value Before VAT' },
       { key: 'vat_value', label: 'VAT Value' },
       { key: 'total_value', label: 'Total Value' },
       { key: 'currency', label: 'Currency' },
+      { key: 'exchance_rate', label: 'Exchange Rate' },
+      { key: 'value_before_vat_in_base_currency', label: 'Value Before VAT In Base Currency' },
+      { key: 'vat_value_in_base_currency', label: 'VAT Value In Base Currency' },
+      { key: 'total_value_in_base_currency', label: 'Total Value In Base Currency' },
+      { key: 'request', label: 'Contract Request', optionsFrom: 'request', optionValue: 'request_id', optionLabel: 'description' }
     ],
     fields: [
       { key: 'request', label: 'REQUEST', type: 'select', optionsFrom: 'request', optionValue: 'request_id', optionLabel: 'description', required: true },
@@ -754,25 +787,29 @@ const MODULES = {
     pk: 'payment_id',
     icon: '💳',
     columns: [
-      { key: 'payment_description', label: 'Payment Description' },
-      { key: 'operation_program_id', label: 'Accounting Rule', optionsFrom: 'operation_program', optionValue: 'oper_id', optionLabel: 'payment_name' },
+      { key: 'payment_id', label: 'Payment ID', hidden: true },
+      { key: 'payment_label', label: 'Payment Label', hidden: true },
+      { key: 'payment_no', label: 'Payment No' },
       { key: 'payment_type', label: 'Payment Type', badge: true },
       { key: 'payment_status', label: 'Payment Status', badge: true },
       { key: 'due_date', label: 'Due Date' },
-      { key: 'payment_date', label: 'Payment Date' },
-      { key: 'value', label: 'Value' },
+      { key: 'value', label: 'Amount' },
       { key: 'currency', label: 'Currency' },
-      { key: 'payment_method', label: 'Payment Method' },
       { key: 'exchange_rate', label: 'Exchange Rate' },
-      { key: 'value_in_vnd', label: 'Value In Base Currency' },
+      { key: 'value_in_vnd', label: 'Amount In Base Currency' },
+      { key: 'operation_program_id', label: 'Accounting Rule', optionsFrom: 'operation_program', optionValue: 'oper_id', optionLabel: 'payment_name' },
+      { key: 'payment_description', label: 'Payment Description' },
+      { key: 'payment_term', label: 'Payment Term' },
+      { key: 'payment_period', label: 'Payment Period' },
+      { key: 'payment_method', label: 'Payment Method' },
       { key: 'my_company', label: 'My Company', labelKey: 'col.my_company', optionsFrom: 'my_company', optionValue: 'my_company_id', optionLabel: 'company_shortname' },
       { key: 'counter_party', label: 'Counter Party', optionsFrom: 'company', optionValue: 'company_id', optionLabel: 'company_shortname' },
       { key: 'employee', label: 'Employee', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name' },
       { key: 'company', label: 'Company', optionsFrom: 'company', optionValue: 'company_id' },
-      { key: 'transaction_id', label: 'Transaction ID' },
+      { key: 'contract_id', label: 'Contract', optionsFrom: 'contract', optionValue: 'contract_id', optionLabel: 'contract_name_or_description' },
       { key: 'request', label: 'Request', optionsFrom: 'request', optionValue: 'request_id', optionLabel: 'description' },
-      { key: 'payment_period', label: 'Payment Period' },
-      { key: 'payment_request', label: 'Payment Request', optionsFrom: 'request', optionValue: 'request_id', optionLabel: 'description' }
+      { key: 'payment_request', label: 'Payment Request', optionsFrom: 'request', optionValue: 'request_id', optionLabel: 'description' },
+      { key: 'transaction_id', label: 'Transaction ID' }
     ],
     fields: [
       { section: 'payment summary' },
@@ -874,7 +911,8 @@ const MODULES = {
       { key: 'value_in_vnd', label: 'Value Before VAT in Base Currency' },
       { key: 'vat_value_in_vnd', label: 'VAT Value in Base Currency' },
       { key: 'total_value_in_vnd', label: 'Total Value in Base Currency' },
-      { key: 'request', label: 'Request', optionsFrom: 'request', optionValue: 'request_id', optionLabel: 'description', hidden: true }
+      { key: 'request', label: 'Request', optionsFrom: 'request', optionValue: 'request_id', optionLabel: 'description', hidden: true },
+      { key: 'attached_file', label: 'Attached File', hidden: true }
     ],
     fields: [
       { key: 'request', label: 'Request ID', type: 'select', optionsFrom: 'request', optionValue: 'request_id', optionLabel: 'description', required: true },
@@ -923,7 +961,8 @@ const MODULES = {
       { section: 'request information' },
       { key: 'request', label: 'REQUEST', optionsFrom: 'request', optionValue: 'request_id', full: true },
       { key: 'invoice_request', label: 'INVOICE REQUEST', optionsFrom: 'request', optionValue: 'request_id', full: true },
-      { key: 'request_date', label: 'REQUEST DATE', full: true }
+      { key: 'request_date', label: 'REQUEST DATE', full: true },
+      { key: 'attached_file', label: 'ATTACHED FILE', full: true }
     ],
     displayName: (r) => r.invoice_no || r.description || r.invoice_id,
     children: ['finance_splits']

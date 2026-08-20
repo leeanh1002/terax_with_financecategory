@@ -924,5 +924,12 @@
   "val.yes": "Có",
   "wizard.tab_assign": "3. Giao việc",
   "wizard.tab_detail": "2. Chi tiết yêu cầu",
-  "wizard.tab_request": "1. Yêu cầu"
+  "wizard.tab_request": "1. Yêu cầu",
+  "section.finance_information": "4. Thông tin tài chính",
+  "finance.number_of_payments": "Số lượng {type}",
+  "finance.total_value": "Giá trị {type} ({curr})",
+  "finance.paid_value": "Giá trị {type} đã thanh toán",
+  "finance.paid_ratio": "Tỷ lệ {type} đã thanh toán",
+  "finance.pending_value": "Giá trị {type} còn lại",
+  "finance.no_payments": "Chưa có bản ghi thanh toán."
 }

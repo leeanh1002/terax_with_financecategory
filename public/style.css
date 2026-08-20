@@ -99,6 +99,34 @@ body {
   width: var(--sidebar-width);
 }
 
+.sidebar.expanded .sidebar-logo-full {
+  display: block !important;
+}
+
+.sidebar.expanded .sidebar-logo-collapsed {
+  display: none !important;
+}
+
+.sidebar:not(.expanded) .sidebar-logo-full {
+  display: none !important;
+}
+
+.sidebar:not(.expanded) .sidebar-logo-collapsed {
+  display: block !important;
+  margin: 0 auto;
+}
+
+.sidebar:not(.expanded) .sidebar-logo {
+  justify-content: center !important;
+  padding: 18px 0 16px !important;
+}
+
+.sidebar:not(.expanded) #sidebar-toggle {
+  padding-left: 0 !important;
+  justify-content: center !important;
+  width: 100%;
+}
+
 .sidebar:not(.expanded) .sidebar-logo-text-prefix,
 .sidebar:not(.expanded) .sidebar-section-label,
 .sidebar:not(.expanded) .nav-item span:not(.nav-icon),
@@ -1559,7 +1587,9 @@ body .data-table tbody tr.hidden-by-group {
 
 /* --- Filter Sidebar --- */
 .dv-filter-sidebar {
-  width: 260px !important;
+  width: 240px;
+  min-width: 180px;
+  max-width: 600px;
   flex-shrink: 0 !important;
   background: #ffffff !important;
   border-right: 1px solid #E5E7EB !important;
@@ -6344,7 +6374,9 @@ button.btn-custom-action:hover:not(:disabled),
 /* Strict 38px Filter Header matching table header computed height exactly */
 .dv-filter-sidebar,
 .fv-filter-sidebar {
-  width: 240px !important;
+  width: 240px;
+  min-width: 180px;
+  max-width: 600px;
   padding: 0 !important;
   margin: 0 !important;
   background: #FFFFFF !important;

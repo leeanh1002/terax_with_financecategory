@@ -245,7 +245,7 @@ router.get('/:viewType', async (req, res) => {
     const userUsername = (user.username || '').toLowerCase();
 
     if (viewType === 'my-request') {
-      // My request: user is Requester or Sr creator
+      // My request: user is Requester or Sr creator — match employee_id only
       query = `
         SELECT r.*, mc.company_shortname as company_id, p.policy_name 
         FROM request r
@@ -253,16 +253,16 @@ router.get('/:viewType', async (req, res) => {
         LEFT JOIN my_company mc ON e.company_id = mc.my_company_id
         LEFT JOIN policy_and_program p ON r.request_type = p.policy_id::text
         WHERE (
-          LOWER(r.sr_creater) IN ($1, $2, $3) OR 
-          LOWER(r.requester) IN ($1, $2, $3)
+          LOWER(r.sr_creater) = $1 OR 
+          LOWER(r.requester) = $1
         )
           ${isSuperAdmin ? '' : 'AND r.deleted_at IS NULL'}
         ORDER BY r.sr_created_date DESC NULLS LAST
         LIMIT 1000
       `;
-      values = [userEmpId, userEmail, userUsername];
+      values = [userEmpId];
     } else if (viewType === 'my-approval') {
-      // My approvals: user is approver in current or upcoming approval tier (including direct manager tier)
+      // My approvals: user is an approver in approval_flow.steps — check approver only
       query = `
         SELECT r.*, mc.company_shortname as company_id, p.policy_name 
         FROM request r
@@ -275,21 +275,16 @@ router.get('/:viewType', async (req, res) => {
             EXISTS (
               SELECT 1
               FROM jsonb_array_elements(r.approval_flow->'steps') AS step
-              WHERE (
-                LOWER(step->>'approver') IN ($1, $2, $3)
-                OR LOWER(step->>'approver') = 'vs-120'
-                OR (LOWER(step->>'approver') IN ('direct manager', 'direct_manager', '') AND LOWER(e.direct_manager) IN ($1, $2, $3))
-                OR (step->>'level' = '1' AND LOWER(e.direct_manager) IN ($1, $2, $3))
-              )
+              WHERE LOWER(step->>'approver') = $1
               AND LOWER(step->>'status') IN ('pending approval', 'pending', 'not started yet', 'not started', 'submitted')
             )
           )
         ORDER BY r.sr_created_date DESC NULLS LAST
         LIMIT 1000
       `;
-      values = [userEmpId, userEmail, userUsername];
+      values = [userEmpId];
     } else if (viewType === 'my-task') {
-      // My process owner: user is in list SR Owner, assigned a task, or policy lead of policy
+      // My Process Owner: user is SR Owner and request is in approved/closed status
       query = `
         SELECT r.*, mc.company_shortname as company_id, p.policy_name 
         FROM request r
@@ -297,33 +292,28 @@ router.get('/:viewType', async (req, res) => {
         LEFT JOIN my_company mc ON e.company_id = mc.my_company_id
         LEFT JOIN policy_and_program p ON r.request_type = p.policy_id::text
         WHERE (
-          EXISTS (SELECT 1 FROM unnest(r.sr_owner) AS o WHERE LOWER(o) IN ($1, $2, $3) OR LOWER(o) = 'vs-120')
-          OR EXISTS (SELECT 1 FROM assigned_task at WHERE at.request_id = r.request_id AND LOWER(at.employee_id) IN ($1, $2, $3) AND at.deleted_at IS NULL)
-          OR LOWER(p.policy_lead) IN ($1, $2, $3)
+          EXISTS (SELECT 1 FROM unnest(r.sr_owner) AS o WHERE LOWER(o) = $1)
         )
+          AND r.sr_status IN (3, 5)
           ${isSuperAdmin ? '' : 'AND r.deleted_at IS NULL'}
         ORDER BY r.sr_created_date DESC NULLS LAST
         LIMIT 1000
       `;
-      values = [userEmpId, userEmail, userUsername];
+      values = [userEmpId];
     } else if (viewType === 'my-team') {
-      // My process: user is policy lead of request or policy
+      // My Team: user is policy lead of the request
       query = `
         SELECT r.*, mc.company_shortname as company_id, p.policy_name 
         FROM request r
         LEFT JOIN employee e ON r.requester = e.employee_id
         LEFT JOIN my_company mc ON e.company_id = mc.my_company_id
         LEFT JOIN policy_and_program p ON r.request_type = p.policy_id::text
-        WHERE (
-          LOWER(r.policy_lead) IN ($1, $2, $3)
-          OR LOWER(r.policy_lead) = 'vs-120'
-          OR LOWER(p.policy_lead) IN ($1, $2, $3)
-        )
+        WHERE LOWER(r.policy_lead) = $1
           ${isSuperAdmin ? '' : 'AND r.deleted_at IS NULL'}
         ORDER BY r.sr_created_date DESC NULLS LAST
         LIMIT 1000
       `;
-      values = [userEmpId, userEmail, userUsername];
+      values = [userEmpId];
     } else {
       return res.status(400).json({ error: 'Invalid view type' });
     }

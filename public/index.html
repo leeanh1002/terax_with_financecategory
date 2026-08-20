@@ -31,8 +31,9 @@
   <aside class="sidebar expanded">
     <div class="sidebar-logo"
       style="padding: 20px 18px 16px; justify-content: flex-start; border-bottom: 1px solid rgba(255, 255, 255, 0.05); overflow: hidden; white-space: nowrap; display: flex; align-items: center; width: 100%;">
-      <div id="sidebar-toggle" style="display: flex; align-items: center; padding-left: 6px; cursor: pointer;" onclick="document.querySelector('.sidebar').classList.toggle('expanded')">
-        <span class="sidebar-logo-text-prefix" style="font-size: 20px; font-weight: 700; color: var(--text-light); letter-spacing: -0.5px; transition: opacity 0.3s ease, width 0.3s ease;">Tera</span><span class="sidebar-logo-text-suffix" style="font-size: 20px; font-weight: 700; color: #f97316;">X</span>
+      <div id="sidebar-toggle" style="display: flex; align-items: center; padding-left: 6px; cursor: pointer;" onclick="document.querySelector('.sidebar').classList.toggle('expanded')" title="Toggle Menu">
+        <img class="sidebar-logo-full" src="/assets/terax-logo-light.png" alt="TeraX" style="height: 24px; max-width: 140px; object-fit: contain; transition: opacity 0.2s ease;" />
+        <img class="sidebar-logo-collapsed" src="/assets/terax-icon-light.png" alt="X" style="height: 24px; width: 24px; object-fit: contain; display: none;" />
       </div>
       <div class="sidebar-sync-btn" style="margin-left: auto; cursor: pointer; display: flex; align-items: center; justify-content: center; color: rgba(255, 255, 255, 0.6); transition: color 0.2s;" onclick="location.reload()" title="Reload App">
         <span class="material-symbols-rounded" style="font-size: 20px;">sync</span>

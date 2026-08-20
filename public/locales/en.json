@@ -924,5 +924,12 @@
   "val.yes": "Yes",
   "wizard.tab_assign": "3. Assign task",
   "wizard.tab_detail": "2. Request detail",
-  "wizard.tab_request": "1. Request"
+  "wizard.tab_request": "1. Request",
+  "section.finance_information": "4. Finance Information",
+  "finance.number_of_payments": "Number of {type} Payment",
+  "finance.total_value": "{type} Value ({curr})",
+  "finance.paid_value": "Paid {type} Value",
+  "finance.paid_ratio": "{type} Paid Ratio",
+  "finance.pending_value": "Pending {type} Payment",
+  "finance.no_payments": "No payment records."
 }

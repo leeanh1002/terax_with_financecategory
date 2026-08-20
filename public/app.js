@@ -5185,6 +5185,13 @@ window.initSidebarResizer = function (moduleOrViewKey, isDashboard = false) {
   const sidebar = document.getElementById(sidebarId);
   if (!sidebar) return;
 
+  const savedWidth = localStorage.getItem('crc-filter-sidebar-width');
+  if (savedWidth) {
+    sidebar.style.setProperty('width', savedWidth, 'important');
+    sidebar.style.setProperty('min-width', savedWidth, 'important');
+    sidebar.style.setProperty('max-width', savedWidth, 'important');
+  }
+
   // Insert resizer element after sidebar if not already present
   let resizer = sidebar.nextElementSibling;
   if (!resizer || !resizer.classList.contains('dv-sidebar-resizer')) {
@@ -5196,6 +5203,7 @@ window.initSidebarResizer = function (moduleOrViewKey, isDashboard = false) {
   let startX, startWidth;
 
   function onMouseDown(e) {
+    e.preventDefault();
     startX = e.clientX;
     startWidth = sidebar.getBoundingClientRect().width;
     resizer.classList.add('is-dragging');
@@ -5213,7 +5221,9 @@ window.initSidebarResizer = function (moduleOrViewKey, isDashboard = false) {
     if (newWidth < 180) newWidth = 180;
     if (newWidth > 600) newWidth = 600;
     
-    sidebar.style.width = newWidth + 'px';
+    sidebar.style.setProperty('width', newWidth + 'px', 'important');
+    sidebar.style.setProperty('min-width', newWidth + 'px', 'important');
+    sidebar.style.setProperty('max-width', newWidth + 'px', 'important');
     // Save to localStorage
     localStorage.setItem('crc-filter-sidebar-width', newWidth + 'px');
   }
@@ -10159,7 +10169,7 @@ function buildDetailViewHTML(moduleKey, record) {
       html += `
         <!-- SECTION TITLE ABOVE CARD -->
         <div style="font-size: 14px; font-weight: 600; color: #374151; margin: 0 0 12px 0; display: flex; align-items: center; gap: 6px; text-transform: uppercase; letter-spacing: 0.3px;">
-          <span>4. FINANCE INFORMATION</span>
+          <span>${typeof t === 'function' ? t('section.finance_information', '4. THÔNG TIN TÀI CHÍNH') : '4. FINANCE INFORMATION'}</span>
         </div>
         <!-- SECTION VALUE CARD CONTAINER -->
         <div class="section-card" style="border: 1px solid #E5E7EB; border-radius: 8px; padding: 16px; background: #FFFFFF; display: flex; flex-direction: column; width: 100%; box-sizing: border-box; margin-bottom: 24px; box-shadow: 0 1px 3px rgba(0,0,0,0.02);">
@@ -10519,38 +10529,70 @@ async function loadFinanceSummary(parentModuleKey, pkVal, targetId) {
     };
 
     // ─── PAYMENT: dynamic types, prefer Outgoing | Incoming order ───
-    const paidStatuses = ['paid', 'completed', 'approved'];
-    const rawPayTypes = [...new Set(payments.map(r => r.payment_type || 'N/A'))];
+    const normalizePayType = (typ) => {
+      const num = Number(typ);
+      if (num === 61 || String(typ).toLowerCase() === 'outgoing') return 'Outgoing';
+      if (num === 60 || String(typ).toLowerCase() === 'incoming') return 'Incoming';
+      return String(typ || 'N/A');
+    };
+
+    const getPayTypeLabel = (typKey) => {
+      if (typKey === 'Outgoing') return typeof t === 'function' ? t('val.outgoing', 'Khoản chi') : 'Outgoing';
+      if (typKey === 'Incoming') return typeof t === 'function' ? t('val.incoming', 'Khoản thu') : 'Incoming';
+      return typKey;
+    };
+
+    const rawPayTypes = [...new Set(payments.map(r => normalizePayType(r.payment_type)))];
     const knownPayOrder = ['Outgoing', 'Incoming'];
     const payTypes = [
       ...knownPayOrder.filter(t => rawPayTypes.includes(t)),
       ...rawPayTypes.filter(t => !knownPayOrder.includes(t))
     ];
 
-    const buildPayCol = (typ) => {
-      const recs = payments.filter(r => (r.payment_type || 'N/A') === typ);
+    const buildPayCol = (typKey) => {
+      const typeLabel = getPayTypeLabel(typKey);
+      const recs = payments.filter(r => normalizePayType(r.payment_type) === typKey);
       const total = recs.reduce((s, r) => s + (parseFloat(r.value_in_vnd) || 0), 0);
       const paid = recs.filter(r => Number(r.payment_status) === 32 || String(r.payment_status || '').toLowerCase() === 'paid')
         .reduce((s, r) => s + (parseFloat(r.value_in_vnd) || 0), 0);
       const pending = total - paid;
       const ratio = total > 0 ? Math.round(paid / total * 100) : 0;
+
+      const numLabel = typeof t === 'function'
+        ? t('finance.number_of_payments', 'Số lượng {type}').replace('{type}', typeLabel)
+        : `Number of ${typKey} Payment`;
+      const valLabel = typeof t === 'function'
+        ? t('finance.total_value', 'Giá trị {type} ({curr})').replace('{type}', typeLabel).replace('{curr}', baseCurrency)
+        : `${typKey} Value (${baseCurrency})`;
+      const paidLabel = typeof t === 'function'
+        ? t('finance.paid_value', 'Giá trị {type} đã thanh toán').replace('{type}', typeLabel)
+        : `Paid ${typKey} Value`;
+      const ratioLabel = typeof t === 'function'
+        ? t('finance.paid_ratio', 'Tỷ lệ {type} đã thanh toán').replace('{type}', typeLabel)
+        : `${typKey} Paid Ratio`;
+      const pendingLabel = typeof t === 'function'
+        ? t('finance.pending_value', 'Giá trị {type} còn lại').replace('{type}', typeLabel)
+        : `Pending ${typKey} Payment`;
+
       return `
-        ${cell('Number of ' + typ + ' Payment', recs.length)}
-        ${cell(typ + ' Value (' + baseCurrency + ')', fmtVal(total))}
-        ${cell('Paid ' + typ + ' Value', fmtVal(paid))}
-        ${cell(typ + ' Paid Ratio', ratio + '%')}
-        ${cell('Pending ' + typ + ' Payment', fmtVal(pending))}
+        ${cell(numLabel, recs.length)}
+        ${cell(valLabel, fmtVal(total))}
+        ${cell(paidLabel, fmtVal(paid))}
+        ${cell(ratioLabel, ratio + '%')}
+        ${cell(pendingLabel, fmtVal(pending))}
       `;
     };
 
     // Build payment section (1 or 2 columns dynamically)
+    const sectionTitle = typeof t === 'function' ? t('col.payment', 'Thanh toán') : 'Payment';
     let paySectionHTML = '';
     if (payments.length === 0) {
-      paySectionHTML = `<div style="color:#9CA3AF; font-size:12px; padding:4px 0;">No payment records.</div>`;
+      const noRecordsText = typeof t === 'function' ? t('finance.no_payments', 'Chưa có bản ghi thanh toán.') : 'No payment records.';
+      paySectionHTML = `<div style="color:#9CA3AF; font-size:12px; padding:4px 0;">${noRecordsText}</div>`;
     } else if (payTypes.length === 1) {
-      paySectionHTML = twoColSection('Payment', buildPayCol(payTypes[0]), '');
+      paySectionHTML = twoColSection(sectionTitle, buildPayCol(payTypes[0]), '');
     } else {
-      paySectionHTML = twoColSection('Payment', buildPayCol(payTypes[0]), buildPayCol(payTypes[1]));
+      paySectionHTML = twoColSection(sectionTitle, buildPayCol(payTypes[0]), buildPayCol(payTypes[1]));
     }
 
     container.innerHTML = `<div class="finance-loaded">
@@ -15852,7 +15894,10 @@ async function applyCustomBranding() {
   }
 
   // Fallback to default TeraX logo
-  toggleEl.innerHTML = `<span class="sidebar-logo-text-prefix" style="font-size: 20px; font-weight: 700; color: var(--text-light); letter-spacing: -0.5px; transition: opacity 0.3s ease, width 0.3s ease;">Tera</span><span class="sidebar-logo-text-suffix" style="font-size: 20px; font-weight: 700; color: #f97316;">X</span>`;
+  toggleEl.innerHTML = `
+    <img class="sidebar-logo-full" src="/assets/terax-logo-light.png" alt="TeraX" style="height: 24px; max-width: 140px; object-fit: contain; transition: opacity 0.2s ease;" />
+    <img class="sidebar-logo-collapsed" src="/assets/terax-icon-light.png" alt="X" style="height: 24px; width: 24px; object-fit: contain; display: none;" />
+  `;
 }
 
 async function applyMenuPermissions() {

@@ -556,7 +556,7 @@ async function isUserNamedOnRequest(targetRequest, user) {
   if (userIds.length === 0) return false;
 
   const roleName = String(user.role || '').toUpperCase();
-  if (roleName === 'SUPER ADMIN' || roleName === 'ADMIN' || roleName === 'ADMINISTRATOR' || roleName === 'HR') {
+  if (roleName === 'SUPER ADMIN') {
     return true;
   }
 
@@ -577,41 +577,6 @@ async function isUserNamedOnRequest(targetRequest, user) {
       );
       if (polRes.rows.length > 0) return true;
     } catch (err) {}
-  }
-
-  // Check if user is direct manager of requester, creator, or any sr_owner
-  const ownerArr = Array.isArray(targetRequest.sr_owner) ? targetRequest.sr_owner : (targetRequest.sr_owner ? [targetRequest.sr_owner] : []);
-  const checkIds = [targetRequest.requester, targetRequest.sr_creater, ...ownerArr].filter(Boolean);
-  if (checkIds.length > 0) {
-    try {
-      const mgrRes = await pool.query(
-        `SELECT 1 FROM employee 
-         WHERE (LOWER(employee_id) = ANY($1) OR LOWER(email) = ANY($1) OR LOWER(username) = ANY($1)) 
-           AND (LOWER(direct_manager) = ANY($2) OR LOWER(direct_manager) = ANY($3)) 
-         LIMIT 1`,
-        [checkIds.map(s => s.toLowerCase()), userIds, userIds]
-      );
-      if (mgrRes.rows.length > 0) return true;
-    } catch (err) {
-      console.error('Error checking direct manager in isUserNamedOnRequest:', err);
-    }
-  }
-
-  // Check assigned_task
-  if (targetRequest.request_id) {
-    try {
-      const taskRes = await pool.query(
-        `SELECT 1 FROM assigned_task 
-         WHERE request_id = $1 
-           AND (LOWER(employee_id) = ANY($2) OR LOWER(employee_id) = ANY($3)) 
-           AND deleted_at IS NULL 
-         LIMIT 1`,
-        [targetRequest.request_id, userIds, userIds]
-      );
-      if (taskRes.rows.length > 0) return true;
-    } catch (err) {
-      console.error('Error checking assigned_task in isUserNamedOnRequest:', err);
-    }
   }
 
   // Check if tagged in comment
@@ -1374,12 +1339,6 @@ router.get('/:tableName', async (req, res) => {
         SELECT d.*, mc.company_shortname as company_shortname
         FROM "department" d
         LEFT JOIN "my_company" mc ON d.company_id = mc.my_company_id
-      ) as "${tableName}"`;
-    } else if (tableName === 'my_location') {
-      baseTableOrCTE = `(
-        SELECT l.*, mc.company_shortname as company_shortname
-        FROM "my_location" l
-        LEFT JOIN "my_company" mc ON l.my_company = mc.my_company_id OR l.my_company = mc.company_shortname
       ) as "${tableName}"`;
     } else if (tableName === 'finance') {
       const fdIdx = valIdx;
