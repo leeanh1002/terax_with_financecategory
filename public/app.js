@@ -553,7 +553,43 @@ function showAlert(msg, type = 'success', title = 'Done!') {
 
 window.getFormattedRequestCode = function (record) {
   if (!record) return '';
-  return record.request_id || '';
+  const reqNum = record.request_id || '';
+
+  // If the request_id is already formatted (contains dashes and is not a UUID)
+  const isUUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(reqNum);
+  if (reqNum.includes('-') && !isUUID) {
+    return reqNum;
+  }
+
+  const processCode = record.request_type || '';
+
+  let dateStr = '';
+  if (record.sr_submitted_date) {
+    const d = new Date(record.sr_submitted_date);
+    if (!isNaN(d.getTime())) {
+      const dd = String(d.getDate()).padStart(2, '0');
+      const mm = String(d.getMonth() + 1).padStart(2, '0');
+      const yy = String(d.getFullYear()).slice(-2);
+      dateStr = `${dd}${mm}${yy}`;
+    }
+  }
+  if (!dateStr) {
+    const d = new Date();
+    const dd = String(d.getDate()).padStart(2, '0');
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    const yy = String(d.getFullYear()).slice(-2);
+    dateStr = `${dd}${mm}${yy}`;
+  }
+
+  let reqPrefix = '';
+  const requesterEmail = record.requester || '';
+  if (requesterEmail) {
+    const prefix = requesterEmail.split('@')[0];
+    reqPrefix = prefix.slice(0, 2).toUpperCase();
+  }
+
+  // [Process]-[ddmmyy]-[2 chars requester]-[request_id]
+  return `${processCode}-${dateStr}-${reqPrefix}-${reqNum}`;
 };
 
 function formatFileNameDisplay(val) {
