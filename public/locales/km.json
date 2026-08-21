@@ -423,5 +423,12 @@
   "access_denied.message": "You do not have permission to view this section.",
   "common.close": "Close",
   "loading.provinces": "Loading provinces...",
-  "loading.cities": "Loading cities..."
+  "loading.cities": "Loading cities...",
+  "val.not_started_yet": "មិនទាន់ចាប់ផ្តើម",
+  "val.on_going": "កំពុងដំណើរការ",
+  "val.going_to_expired": "ជិតផុតកំណត់",
+  "val.expired": "ផុតកំណត់",
+  "val.failured": "ខូច",
+  "val.in_used": "កំពុងប្រើ",
+  "val.no_used": "មិនប្រើ"
 }

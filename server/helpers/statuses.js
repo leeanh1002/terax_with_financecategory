@@ -69,19 +69,17 @@ const STATUS = {
   },
   asset: {
     status: {
-      draft: 21,
-      pending: 22,
-      in_progress: 23,
-      approved: 24,
-      completed: 25
+      failured: 21,
+      in_used: 22,
+      no_used: 23
     }
   },
   service: {
     status: {
-      draft: 26,
-      pending: 27,
-      in_progress: 28,
-      completed: 29
+      not_started_yet: 26,
+      on_going: 27,
+      going_to_expired: 28,
+      expired: 29
     }
   },
   assigned_task: {
@@ -314,17 +312,15 @@ const fallbackCatalog = {
   20: { key: 'inactive', color: '#ef4444', table: 'account', column: 'account_status' },
 
   // asset.status
-  21: { key: 'draft', color: '#64748b', table: 'asset', column: 'status' },
-  22: { key: 'pending', color: '#3b82f6', table: 'asset', column: 'status' },
-  23: { key: 'in_progress', color: '#3b82f6', table: 'asset', column: 'status' },
-  24: { key: 'approved', color: '#10b981', table: 'asset', column: 'status' },
-  25: { key: 'completed', color: '#10b981', table: 'asset', column: 'status' },
+  21: { key: 'failured', color: '#64748b', table: 'asset', column: 'status' },
+  22: { key: 'in_used', color: '#3b82f6', table: 'asset', column: 'status' },
+  23: { key: 'no_used', color: '#3b82f6', table: 'asset', column: 'status' },
 
   // service.status
-  26: { key: 'draft', color: '#64748b', table: 'service', column: 'status' },
-  27: { key: 'pending', color: '#3b82f6', table: 'service', column: 'status' },
-  28: { key: 'in_progress', color: '#3b82f6', table: 'service', column: 'status' },
-  29: { key: 'completed', color: '#10b981', table: 'service', column: 'status' },
+  26: { key: 'not_started_yet', color: '#64748b', table: 'service', column: 'status' },
+  27: { key: 'on_going', color: '#3b82f6', table: 'service', column: 'status' },
+  28: { key: 'going_to_expired', color: '#f59e0b', table: 'service', column: 'status' },
+  29: { key: 'expired', color: '#ef4444', table: 'service', column: 'status' },
 
   // payment.payment_status
   30: { key: 'draft', color: '#64748b', table: 'payment', column: 'payment_status' },

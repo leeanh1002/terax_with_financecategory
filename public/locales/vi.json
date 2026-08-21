@@ -932,5 +932,12 @@
   "finance.paid_value": "Giá trị {type} đã thanh toán",
   "finance.paid_ratio": "Tỷ lệ {type} đã thanh toán",
   "finance.pending_value": "Giá trị {type} còn lại",
-  "finance.no_payments": "Chưa có bản ghi thanh toán."
+  "finance.no_payments": "Chưa có bản ghi thanh toán.",
+  "val.not_started_yet": "Chưa bắt đầu",
+  "val.on_going": "Đang thực hiện",
+  "val.going_to_expired": "Sắp hết hạn",
+  "val.expired": "Đã hết hạn",
+  "val.failured": "Hỏng",
+  "val.in_used": "Đang sử dụng",
+  "val.no_used": "Không sử dụng"
 }

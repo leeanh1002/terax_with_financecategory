@@ -9,7 +9,7 @@ const MODULES = {
     pk: 'my_company_id',
     icon: '🏢',
     columns: [
-      { key: 'logo', label: ' ' }, 
+      { key: 'logo', label: ' ' },
       { key: 'my_company_id', label: 'ID', hidden: true },
       { key: 'company_shortname', label: 'Company Short Name' },
       { key: 'company_fullname', label: 'Company Full Name' },
@@ -109,6 +109,7 @@ const MODULES = {
     icon: '💼',
     columns: [
       { key: 'employee_id', label: 'Employee ID', hidden: true },
+      { key: 'employee_code', label: 'Employee Code' },
       { key: 'full_name', label: 'Full Name' },
       { key: 'nick_name', label: 'Nick Name' },
       { key: 'username', label: 'Username' },
@@ -139,6 +140,7 @@ const MODULES = {
     fields: [
       { section: 'employee information' },
       { key: 'employee_id', label: 'EMPLOYEE ID', type: 'text', editReadonly: true, placeholder: 'Auto-generated', hidden: true },
+      { key: 'employee_code', label: 'EMPLOYEE CODE', type: 'text' },
       { key: 'full_name', label: 'FULL NAME', type: 'text', required: true },
       { key: 'nick_name', label: 'NICK NAME', type: 'text' },
       { key: 'gen', label: 'GEN', type: 'radio', options: ['Male', 'Female', 'Other'] },
@@ -164,9 +166,9 @@ const MODULES = {
 
       { section: 'emergency & compliance' },
       { key: 'social_insurance_code', label: 'SOCIAL INSURANCE CODE', type: 'text', required: true },
-      { key: 'emergency_contact_name', label: 'EMERGENCY CONTACT NAME', type: 'text', required: true },
-      { key: 'emergency_contact_phone', label: 'EMERGENCY CONTACT PHONE', type: 'text', required: true },
       { key: 'pit_code', label: 'PIT CODE', type: 'text' },
+      { key: 'emergency_contact_name', label: 'EMERGENCY CONTACT NAME', type: 'text' },
+      { key: 'emergency_contact_phone', label: 'EMERGENCY CONTACT PHONE', type: 'text' },
 
       { section: 'bank information' },
       { key: 'bank_account', label: 'BANK ACCOUNT', type: 'datalist' },
@@ -179,8 +181,9 @@ const MODULES = {
       { key: 'app_user_enabled', label: 'APP USER ACCESS', type: 'segmented', options: [{ value: 'true', label: 'Enabled' }, { value: 'false', label: 'Disabled' }], defaultValue: 'true' }
     ],
     detailFields: [
-      { section: 'basic information' },
+      { section: 'employee information' },
       { key: 'employee_id', label: 'EMPLOYEE ID' },
+      { key: 'employee_code', label: 'EMPLOYEE CODE' },
       { key: 'nick_name', label: 'NICK NAME' },
       { key: 'full_name', label: 'FULL NAME' },
       { key: 'gen', label: 'GENDER' },
@@ -191,8 +194,8 @@ const MODULES = {
       { key: 'avatar', label: 'AVATAR', type: 'file' },
 
       { section: 'employment information' },
-      { key: 'company_id', label: 'MY COMPANY', labelKey: 'col.my_company' },
-      { key: 'department_id', label: 'DEPARTMENT', labelKey: 'col.department' },
+      { key: 'company_id', label: 'MY COMPANY', labelKey: 'col.my_company', optionsFrom: 'my_company', optionValue: 'my_company_id', optionLabel: 'company_shortname', full: true },
+      { key: 'department_id', label: 'DEPARTMENT', labelKey: 'col.department', full: true },
       { key: 'position', label: 'POSITION' },
       { key: 'role', label: 'ROLE TYPE' },
       { key: 'direct_manager', label: 'DIRECT MANAGER' },
@@ -205,10 +208,10 @@ const MODULES = {
       { key: 'sow', label: 'SCOPE OF WORK / RESPONSIBILITIES' },
 
       { section: 'emergency & compliance' },
-      { key: 'emergency_contact_name', label: 'EMERGENCY CONTACT NAME' },
-      { key: 'emergency_contact_phone', label: 'EMERGENCY CONTACT PHONE' },
       { key: 'social_insurance_code', label: 'SOCIAL INSURANCE CODE' },
       { key: 'pit_code', label: 'PIT CODE' },
+      { key: 'emergency_contact_name', label: 'EMERGENCY CONTACT NAME' },
+      { key: 'emergency_contact_phone', label: 'EMERGENCY CONTACT PHONE' },
 
       { section: 'bank information' },
       { key: 'bank_name', label: 'BANK NAME' },
@@ -286,16 +289,17 @@ const MODULES = {
       { key: 'logo', label: 'Logo', hidden: true },
     ],
     fields: [
-      { section: 'location information' },
-      { key: 'country', label: 'COUNTRY', type: 'select', optionsFrom: 'cms_country', optionValue: 'name', optionLabel: 'display_name', onchange: 'handleCompanyCountryChange()' },
-      { key: 'province', label: 'PROVINCE/STATE', type: 'select', optionsFrom: 'cms_province', optionValue: 'name', optionLabel: 'name', onchange: 'handleCompanyProvinceChange()', filterByCountryField: 'country' },
-      { key: 'city', label: 'CITY', type: 'select', optionsFrom: 'cms_city', optionValue: 'name', optionLabel: 'name', filterByProvinceField: 'province' },
-      { key: 'address', label: 'ADDRESS', type: 'textarea', full: true },
+      { section: 'company information' },
       { key: 'tax_code', label: 'TAX CODE', type: 'text', onchange: 'handleCompanyTaxCodeChange()' },
       { key: 'type', label: 'TYPE', type: 'multiselect', options: ['Partner', 'Customer', 'Supplier'] },
       { key: 'company_shortname', label: 'COMPANY SHORTNAME', type: 'text', oninput: 'updateCompanyLabel()' },
       { key: 'company_fullname', label: 'COMPANY FULLNAME', type: 'text', oninput: 'updateCompanyLabel()' },
       { key: 'counter_party_label', label: 'COMPANY LABEL', type: 'text', createReadonly: true, editReadonly: true, hidden: true },
+      { section: 'location information' },
+      { key: 'country', label: 'COUNTRY', type: 'select', optionsFrom: 'cms_country', optionValue: 'name', optionLabel: 'display_name', onchange: 'handleCompanyCountryChange()' },
+      { key: 'province', label: 'PROVINCE/STATE', type: 'select', optionsFrom: 'cms_province', optionValue: 'name', optionLabel: 'name', onchange: 'handleCompanyProvinceChange()', filterByCountryField: 'country' },
+      { key: 'city', label: 'CITY', type: 'select', optionsFrom: 'cms_city', optionValue: 'name', optionLabel: 'name', filterByProvinceField: 'province' },
+      { key: 'address', label: 'ADDRESS', type: 'textarea', full: true },
       { section: 'branding & contact' },
       { key: 'logo', label: 'LOGO', type: 'file', accept: 'image/*', full: true },
       { key: 'website', label: 'WEBSITE', type: 'text' },
@@ -373,17 +377,17 @@ const MODULES = {
       { key: 'title', label: 'Title' },
       { key: 'email', label: 'Email' },
       { key: 'mobile_no', label: 'Mobile' },
-      { key: 'company_shortname', label: 'Customer / Supplier', labelKey: 'col.customer_supplier' },
+      { key: 'company_shortname', label: 'Customer / Supplier', labelKey: 'col.customer_supplier', hidden: true },
       { key: 'gen', label: 'Gender' },
     ],
     fields: [
       { key: 'name', label: 'Full Name', type: 'text' },
       { key: 'title', label: 'Title', type: 'text' },
-      { key: 'email', label: 'Email', type: 'email' },
+      { key: 'email', label: 'Email', type: 'email', required: true },
       { key: 'mobile_no', label: 'Mobile No', type: 'text' },
       { key: 'gen', label: 'Gender', type: 'radio', options: ['Male', 'Female', 'Other'] },
       { key: 'birthday', label: 'Birthday', type: 'date' },
-      { key: 'company_id', label: 'CUSTOMER / SUPPLIER', labelKey: 'col.customer_supplier', type: 'select', optionsFrom: 'company', optionValue: 'company_id', optionLabel: 'company_shortname' },
+      { key: 'company_id', label: 'CUSTOMER / SUPPLIER', labelKey: 'col.customer_supplier', type: 'select', optionsFrom: 'company', optionValue: 'company_id', optionLabel: 'company_shortname', hidden: true },
       { key: 'company_shortname', label: 'Comp Name', hidden: true },
     ],
     displayName: (r) => { const prefix = r.gen === 'Male' ? 'Mr' : (r.gen === 'Female' ? 'Ms' : ''); return (prefix ? prefix + ' ' : '') + (r.name || '') + ' | ' + (r.email || '') + ' | ' + (r.mobile_no || ''); },
@@ -427,9 +431,9 @@ const MODULES = {
       { key: 'department_id', label: 'Restrict to Department', type: 'select', optionsFrom: 'department', optionValue: 'department_id', optionLabel: 'department_label', required: true },
       { key: 'procedure_link', label: 'Procedure Link', type: 'text', full: true },
       { key: 'procedure_file', label: 'Procedure File', type: 'file', full: true },
-      { key: 'elements', label: 'Elements', type: 'multiselect', options: ['CONTRACT', 'PAYMENT', 'SERVICE', 'ASSET', 'INVOICE', 'TARGET TABLE', 'ASSIGN_TASK'], full: true, required: true },
+      { key: 'elements', label: 'Elements', type: 'multiselect', options: ['CONTRACT', 'PAYMENT', 'SERVICE', 'ASSET', 'INVOICE', 'TARGET TABLE', 'ASSIGN_TASK', 'OPPORTUNITY'], full: true, required: true },
       { key: 'description', label: 'Description', type: 'textarea', full: true, required: true },
-      
+
       // Hidden logic fields
       { key: 'tier1_name', label: 'T1 Name', hidden: true },
       { key: 'tier2_name', label: 'T2 Name', hidden: true },
@@ -444,12 +448,12 @@ const MODULES = {
       { section: 'process information' },
       { key: 'policy_name', label: 'PROCESS NAME' },
       { key: 'policy_type', label: 'PROCESS TYPE' },
-      { key: 'company_id', label: 'MY COMPANY', optionsFrom: 'my_company', optionValue: 'my_company_id', optionLabel: 'company_shortname' },
-      { key: 'department_id', label: 'DEPARTMENT', optionsFrom: 'department', optionValue: 'department_id', optionLabel: 'department_label' },
+      { key: 'company_id', label: 'MY COMPANY', optionsFrom: 'my_company', optionValue: 'my_company_id', optionLabel: 'company_shortname', full: true },
+      { key: 'department_id', label: 'DEPARTMENT', optionsFrom: 'department', optionValue: 'department_id', optionLabel: 'department_label', full: true },
       { key: 'description', label: 'DESCRIPTION', full: true },
 
       { section: 'ownership & approval' },
-      { key: 'approval_level', label: 'APPROVAL LEVEL' },
+      { key: 'approval_level', label: 'APPROVAL LEVEL', full: true },
       { key: 'tier1_approval', label: 'TIER 1 APPROVAL', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name' },
       { key: 'tier2_approval', label: 'TIER 2 APPROVAL', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name' },
       { key: 'tier3_approval', label: 'TIER 3 APPROVAL', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name' },
@@ -547,13 +551,13 @@ const MODULES = {
       { section: 'requester' },
       { key: 'sr_status', type: 'text', hidden: true, defaultValue: 1 },
       { key: 'requester', label: 'REQUESTER', type: 'select', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name', defaultValue: () => authUser.employee_id, onchange: 'handleRequestTypeChange(\'requester\')', full: true, required: true },
-      { 
-        key: 'company_id', 
-        label: 'MY COMPANY', 
-        labelKey: 'col.my_company', 
-        type: 'select', 
-        optionsFrom: 'my_company', 
-        optionValue: 'my_company_id', 
+      {
+        key: 'company_id',
+        label: 'MY COMPANY',
+        labelKey: 'col.my_company',
+        type: 'select',
+        optionsFrom: 'my_company',
+        optionValue: 'my_company_id',
         optionLabel: 'company_shortname',
         onchange: 'handleRequestCompanyChange()',
         required: true
@@ -563,10 +567,10 @@ const MODULES = {
       { key: 'process_type_description', label: 'PROCESS TYPE DESCRIPTION', type: 'textarea', createReadonly: true, editReadonly: true, full: true },
       { key: 'description', label: 'DESCRIPTION', type: 'textarea', full: true, required: true },
       { section: 'request detail' },
-      { key: 'elements', label: 'ELEMENTS', type: 'multiselect', options: ['Payment', 'Invoice', 'MTR', 'Service', 'Asset', 'Contract', 'Target table', 'Assign task'], createHidden: true, editReadonly: true, full: true },
+      { key: 'elements', label: 'ELEMENTS', type: 'multiselect', options: ['Payment', 'Invoice', 'MTR', 'Service', 'Asset', 'Contract', 'Target table', 'Assign task', 'Opportunity'], createHidden: true, editReadonly: true, full: true },
       { key: 'comment', label: 'COMMENT', type: 'textarea', full: true },
       { key: 'file', label: 'FILE', type: 'file', full: true },
-          ],
+    ],
     detailFields: [
       { section: 'request information' },
       { key: 'non_standard', label: 'Non Standard' },
@@ -583,18 +587,18 @@ const MODULES = {
       { section: 'process information' },
       { key: 'policy_lead', label: 'Policy Lead' },
       { key: 'sr_owner', label: 'SR Owner' },
-            { key: 'process_start_date', label: 'Process Start Date' },
+      { key: 'process_start_date', label: 'Process Start Date' },
       { key: 'process_end_date', label: 'Process End Date' },
       { key: 'elements', label: 'Elements', full: true },
     ],
     displayName: (r) => {
       let pName = r.request_type || '';
       try {
-         if (typeof selectCache !== 'undefined' && selectCache['policy']) {
-            const p = selectCache['policy'].find(x => x.policy_id === r.request_type);
-            if (p) pName = p.policy_name || r.request_type;
-         }
-      } catch(e){}
+        if (typeof selectCache !== 'undefined' && selectCache['policy']) {
+          const p = selectCache['policy'].find(x => x.policy_id === r.request_type);
+          if (p) pName = p.policy_name || r.request_type;
+        }
+      } catch (e) { }
       const reqId = (window.getFormattedRequestCode ? window.getFormattedRequestCode(r) : r.request_id) || '';
       const desc = r.description || '';
       const procStatus = r.process_status || '';
@@ -710,11 +714,11 @@ const MODULES = {
     displayName: (r) => {
       let pName = r.ticket_type;
       try {
-         if (typeof selectCache !== 'undefined' && selectCache['helpdesk_policy']) {
-            const p = selectCache['helpdesk_policy'].find(x => x.policy_id === r.ticket_type);
-            if (p) pName = p.policy_name;
-         }
-      } catch(e){}
+        if (typeof selectCache !== 'undefined' && selectCache['helpdesk_policy']) {
+          const p = selectCache['helpdesk_policy'].find(x => x.policy_id === r.ticket_type);
+          if (p) pName = p.policy_name;
+        }
+      } catch (e) { }
       return `${pName || 'Support'} | ${r.description || ''} (${r.ticket_id})`;
     }
   },
@@ -809,13 +813,13 @@ const MODULES = {
     ],
     fields: [
       { section: 'payment summary' },
-      { 
-        key: 'my_company', 
-        label: 'MY COMPANY', 
-        labelKey: 'col.my_company', 
-        type: 'select', 
-        optionsFrom: 'my_company', 
-        optionValue: 'my_company_id', 
+      {
+        key: 'my_company',
+        label: 'MY COMPANY',
+        labelKey: 'col.my_company',
+        type: 'select',
+        optionsFrom: 'my_company',
+        optionValue: 'my_company_id',
         optionLabel: 'company_shortname',
         onchange: 'handlePaymentCompanyChange()',
         required: true,
@@ -870,10 +874,8 @@ const MODULES = {
       { key: 'payment_period', label: 'PAYMENT PERIOD' },
       { key: 'payment_method', label: 'PAYMENT METHOD' },
       { section: 'parties' },
-      { key: 'my_company', label: 'MY COMPANY', labelKey: 'col.my_company' },
-      { key: 'counter_party', label: 'COUNTER PARTY', hidden: true },
-      { key: 'employee', label: 'EMPLOYEE', optionsFrom: 'employee' },
-      { key: 'company', label: 'COMPANY', optionsFrom: 'company' },
+      { key: 'my_company', label: 'MY COMPANY', labelKey: 'col.my_company', full: true },
+      { key: 'pay_to', label: 'PAY TO', full: true },
       { section: 'request information' },
       { key: 'request', label: 'REQUEST', optionsFrom: 'request', full: true },
       { key: 'payment_request', label: 'PAYMENT REQUEST', optionsFrom: 'request', full: true },
@@ -944,8 +946,8 @@ const MODULES = {
       { key: 'payment_method', label: 'PAYMENT METHOD' },
       { key: 'invoice_type', label: 'INVOICE TYPE' },
       { key: 'invoice_date', label: 'INVOICE DATE' },
-      { key: 'my_company', label: 'MY COMPANY', optionsFrom: 'my_company', optionValue: 'my_company_id' },
-      { key: 'counter_party', label: 'COMPANY', optionsFrom: 'company', optionValue: 'company_id' },
+      { key: 'my_company', label: 'MY COMPANY', optionsFrom: 'my_company', optionValue: 'my_company_id', full: true },
+      { key: 'counter_party', label: 'COMPANY', optionsFrom: 'company', optionValue: 'company_id', full: true },
       { section: 'financial information' },
       { key: 'currency', label: 'CURRENCY' },
       { key: 'exchange_rate', label: 'EXCHANGE RATE' },
@@ -1166,13 +1168,13 @@ const MODULES = {
       { key: 'account_number', label: 'ACCOUNT NUMBER', type: 'text' },
       { key: 'bank_name', label: 'BANK NAME', type: 'text' },
       { key: 'account_label', label: 'ACCOUNT LABEL', type: 'text', createReadonly: true, editReadonly: true, virtual: true, full: true },
-      { key: 'type', label: 'TYPE', type: 'segmented', options: ['Bank', 'Cash', 'Other'] },
+      { key: 'type', label: 'TYPE', type: 'segmented', options: ['Bank', 'Cash', 'Other'], required: true },
       { key: 'account_status', label: 'ACCOUNT STATUS', type: 'segmented', options: [{ value: 19, label: 'Open' }, { value: 20, label: 'Closed' }], defaultValue: 19 },
       { section: 'financial information' },
-      { key: 'currency', label: 'CURRENCY', type: 'select', optionsFrom: 'cms_currency', optionValue: 'code', optionLabel: 'label' },
+      { key: 'currency', label: 'CURRENCY', type: 'select', optionsFrom: 'cms_currency', optionValue: 'code', optionLabel: 'label', required: true },
       { key: 'exchange_rate', label: 'EXCHANGE RATE', type: 'text', required: true },
       { section: 'management & control' },
-      { key: 'transaction_managed_by', label: 'TRANSACTION MANAGED BY', type: 'multiselect', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name', full: true },
+      { key: 'transaction_managed_by', label: 'TRANSACTION MANAGED BY', type: 'multiselect', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name', full: true, required: true },
       { key: 'finance_control', label: 'FINANCE CONTROL', type: 'multiselect', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name', full: true },
       { section: 'additional information' },
       { key: 'id_request', label: 'REQUEST ID', type: 'text', hidden: true },
@@ -1217,10 +1219,10 @@ const MODULES = {
     ],
     fields: [
       { key: 'type', label: 'TYPE', type: 'segmented', options: ['Edit', 'Delete'], defaultValue: 'Edit', required: true },
-      { 
-        key: 'table_name', 
-        label: 'TABLE', 
-        type: 'select', 
+      {
+        key: 'table_name',
+        label: 'TABLE',
+        type: 'select',
         options: [
           { value: 'employee', label: 'Employee' },
           { value: 'my_company', label: 'My Company' },
@@ -1229,9 +1231,9 @@ const MODULES = {
           { value: 'service', label: 'Service' },
           { value: 'contact', label: 'Contact' },
           { value: 'policy', label: 'Process' }
-        ], 
-        required: true, 
-        onchange: 'handleTargetTableChange()' 
+        ],
+        required: true,
+        onchange: 'handleTargetTableChange()'
       },
       { key: 'record_ids', label: 'RECORD IDS', type: 'target_record_multiselect', full: true, required: true },
       { key: 'request', label: 'REQUEST', type: 'select', optionsFrom: 'request', optionValue: 'request_id', optionLabel: 'description', hidden: true }
@@ -1264,12 +1266,13 @@ const MODULES = {
     ],
     fields: [
       { section: 'service information' },
-      { key: 'my_company', label: 'MY COMPANY', labelKey: 'col.my_company', type: 'select', optionsFrom: 'my_company', optionValue: 'my_company_id', optionLabel: 'company_shortname' },
+      { key: 'my_company', label: 'MY COMPANY', labelKey: 'col.my_company', type: 'select', optionsFrom: 'my_company', optionValue: 'my_company_id', optionLabel: 'company_shortname', createReadonly: true, editReadonly: true },
       { key: 'service_name', label: 'SERVICE NAME', type: 'text', required: true },
       { key: 'service_type', label: 'SERVICE TYPE', type: 'select_with_add', onchange: 'handleServiceTypeChange()', required: true },
-      { key: 'status', label: 'SERVICE STATUS', type: 'select', options: [{ value: 26, label: 'Draft' }, { value: 27, label: 'Pending' }, { value: 28, label: 'In Progress' }, { value: 29, label: 'Completed' }], defaultValue: 26 },
+      { key: 'status', label: 'SERVICE STATUS', type: 'select', options: [{ value: 26, label: 'not_started_yet' }, { value: 27, label: 'on_going' }, { value: 28, label: 'going_to_expired' }, { value: 29, label: 'expired' }], defaultValue: 26 },
+      { key: 'service_owner', label: 'SERVICE OWNER', type: 'select', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name', required: true },
       { key: 'note', label: 'NOTE', type: 'textarea', full: true },
-      { key: 'service_id', label: 'SERVICE CODE', type: 'text', hint: 'Auto-generated code, feel free to edit if needed' },
+      { key: 'service_id', label: 'SERVICE CODE', type: 'text', hint: 'Auto-generated code, feel free to edit if needed', hidden: true },
       { section: 'service period' },
       { key: 'start_date', label: 'START DATE', type: 'date', required: true },
       { key: 'end_date', label: 'END DATE', type: 'date', required: true },
@@ -1277,9 +1280,10 @@ const MODULES = {
     ],
     detailFields: [
       { section: 'service information' },
-      { key: 'service_id', label: 'SERVICE CODE' },
-      { key: 'my_company', label: 'MY COMPANY', labelKey: 'col.my_company' },
-      { key: 'service_type', label: 'SERVICE TYPE' },
+      { key: 'my_company', label: 'MY COMPANY', labelKey: 'col.my_company', full: true },
+      { key: 'service_owner', label: 'SERVICE OWNER', full: true },
+      { key: 'service_id', label: 'SERVICE CODE', hidden: true },
+      { key: 'service_type', label: 'SERVICE TYPE', hidden: true },
       { key: 'note', label: 'NOTE' },
       { section: 'service period' },
       { key: 'start_date', label: 'START DATE' },
@@ -1315,19 +1319,19 @@ const MODULES = {
       { section: 'asset information' },
       { key: 'asset_name', label: 'ASSET NAME', type: 'text', required: true },
       { key: 'type', label: 'TYPE', type: 'select_with_add', options: ['Accessories', 'Nội thất văn phòng', 'Electronics', 'Khác'], onchange: 'handleAssetTypeChange()', required: true },
-      { key: 'status', label: 'STATUS', type: 'select', options: [{ value: 21, label: 'Draft' }, { value: 22, label: 'Pending' }, { value: 23, label: 'In Progress' }, { value: 24, label: 'Approved' }, { value: 25, label: 'Completed' }], defaultValue: 21, required: true },
+      { key: 'status', label: 'STATUS', type: 'select', options: [{ value: 21, label: 'failured' }, { value: 22, label: 'in_used' }, { value: 23, label: 'no_used' }], defaultValue: 21, required: true },
       { key: 'qty', label: 'QTY', type: 'number', required: true },
       { key: 'note', label: 'NOTE', type: 'textarea', full: true },
       { key: 'office_asset_id', label: 'ASSET CODE', type: 'text', hint: 'Auto-generated code, feel free to edit if needed' },
       { section: 'ownership & location' },
       { key: 'current_owner', label: 'CURRENT OWNER', type: 'select', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name', required: true },
-      { key: 'location', label: 'LOCATION', type: 'text', required: true },
+      { key: 'location', label: 'LOCATION', type: 'select', optionsFrom: 'my_location', optionValue: 'my_location_id', required: true },
       { key: 'id__my_company', label: 'MY COMPANY', type: 'select', optionsFrom: 'my_company', optionValue: 'my_company_id' },
       { section: 'financial' },
-      { key: 'purchase_date', label: 'PURCHASE DATE', type: 'date', required: true },
+      { key: 'purchase_date', label: 'PURCHASE DATE', type: 'date' },
       { key: 'purchase_cost', label: 'PURCHASE COST', type: 'text', oninput: 'handleAssetValueChange()', required: true },
       { key: 'currency', label: 'CURRENCY', type: 'select', optionsFrom: 'account_currency', optionValue: 'code', optionLabel: 'label', onchange: 'handleAssetValueChange()', required: true },
-      { key: 'exchange_rate', label: 'EXCHANGE RATE', type: 'text', oninput: 'handleAssetValueChange()', required: true },
+      { key: 'exchange_rate', label: 'EXCHANGE RATE', type: 'text', oninput: 'handleAssetValueChange()' },
       { key: 'value_in_base_currency', label: 'VALUE IN BASE CURRENCY', type: 'text', createReadonly: true, editReadonly: true },
       { section: 'identification' },
       { key: 'identity_number', label: 'IDENTITY NUMBER', type: 'text' },
@@ -1341,7 +1345,7 @@ const MODULES = {
       { section: 'ownership & location' },
       { key: 'current_owner', label: 'CURRENT OWNER' },
       { key: 'location', label: 'LOCATION' },
-      { key: 'id__my_company', label: 'MY COMPANY', optionsFrom: 'my_company', optionValue: 'my_company_id' },
+      { key: 'id__my_company', label: 'MY COMPANY', optionsFrom: 'my_company', optionValue: 'my_company_id', full: true },
       { section: 'financial' },
       { key: 'purchase_date', label: 'PURCHASE DATE' },
       { key: 'purchase_cost', label: 'PURCHASE COST' },
@@ -1401,18 +1405,20 @@ const MODULES = {
     ],
     fields: [
       { key: 'action_id', label: 'Action ID', type: 'text' },
-      { key: 'view_name', label: 'View Name', type: 'multiselect', options: [
-        // My Views
-        'my_request', 'my_approval', 'my_task', 'my_team',
-        // Request process tables
-        'request', 'comment', 'payment', 'invoice', 'mtr', 'service', 'asset', 'target_table',
-        // Organization
-        'my_company', 'department', 'employee', 'employee_active',
-        // Process & configuration
-        'policy', 'operation_program', 'account', 'my_location',
-        // Partner
-        'company', 'contact',
-      ] },
+      {
+        key: 'view_name', label: 'View Name', type: 'multiselect', options: [
+          // My Views
+          'my_request', 'my_approval', 'my_task', 'my_team',
+          // Request process tables
+          'request', 'comment', 'payment', 'invoice', 'mtr', 'service', 'asset', 'target_table',
+          // Organization
+          'my_company', 'department', 'employee', 'employee_active',
+          // Process & configuration
+          'policy', 'operation_program', 'account', 'my_location',
+          // Partner
+          'company', 'contact',
+        ]
+      },
       { key: 'display_name', label: 'Display Name', type: 'text' },
       { key: 'display', label: 'Display (Active)', type: 'segmented', options: ['true', 'false'], defaultValue: 'true' },
       { key: 'description', label: 'Description', type: 'textarea', full: true },
@@ -1526,7 +1532,7 @@ const MODULES = {
     readOnly: true,
     displayName: (r) => r.plan_name || 'My Subscription',
   },
-  
+
   logs: {
     label: 'History & Logs',
     icon: 'history',
@@ -1671,43 +1677,59 @@ MODULES.oppotunity = {
   endpoint: '/table/oppotunity',
   pk: 'project_id',
   icon: '🎯',
+  groupBy: ['fy_recognized', 'fy_target_closed_date', 'quarter_by_closed_date', 'id__my_company', 'status', 'sale_lead'],
   columns: [
     { key: 'project_id', label: 'Project ID', hidden: true },
-    { key: 'project_name', label: 'Project Name' },
-    { key: 'enduser', label: 'Customer / End User', optionsFrom: 'company', optionValue: 'company_id', optionLabel: 'company_fullname' },
+    { key: 'project_name', label: 'Project Name', hidden: true },
+    { key: 'project_label', label: 'PROJECT LABEL' },
+    { key: 'fy_recognized', label: 'Fy Recognized', hidden: true },
+    { key: 'fy_target_closed_date', label: 'Fy Target Closed Date', hidden: true },
+    { key: 'quarter_by_closed_date', label: 'Quarter By Closed Date', hidden: true },
+    { key: 'id__my_company', label: 'My Company', optionsFrom: 'my_company', optionValue: 'my_company_id', optionLabel: 'company_shortname' },
+    { key: 'id__company', label: 'END USER', optionsFrom: 'company', optionValue: 'company_id', optionLabel: 'company_fullname' },
+    { key: 'status', label: 'STATUS', badge: true },
     { key: 'estimated_revenue', label: 'Estimated Revenue' },
     { key: 'currency', label: 'Currency' },
-    { key: 'status', label: 'Status', badge: true },
     { key: 'stage', label: 'Stage' },
+    { key: 'sources', label: 'Sources' },
+    { key: 'sale_lead', label: 'Sale Lead', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name' },
+    { key: 'sale_team', label: 'Sale Team', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name' },
     { key: 'close_date', label: 'Close Date' },
-    { key: 'sale_lead', label: 'Sale Lead', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name' }
+    { key: 'create_date', label: 'Create Date' }
   ],
   fields: [
-    { key: 'project_name', label: 'PROJECT NAME', type: 'text', required: true },
-    { key: 'enduser', label: 'CUSTOMER / END USER', type: 'select', optionsFrom: 'company', optionValue: 'company_id', optionLabel: 'company_fullname', required: true },
+    { key: 'project_name', label: 'PROJECT NAME', type: 'text', required: true, full: true },
+    { key: 'id__my_company', label: 'MY COMPANY', type: 'select', optionsFrom: 'my_company', optionValue: 'my_company_id', optionLabel: 'company_shortname' },
+    { key: 'id__company', label: 'CUSTOMER / END USER', type: 'select', optionsFrom: 'company', optionValue: 'company_id', optionLabel: 'company_fullname', required: true },
+    { key: 'id__request', label: 'REQUEST', type: 'select', optionsFrom: 'request', optionValue: 'request_id', optionLabel: 'request_title' },
     { key: 'estimated_revenue', label: 'ESTIMATED REVENUE', type: 'text' },
-    { key: 'currency', label: 'CURRENCY', type: 'select', optionsFrom: 'cms_currency', optionValue: 'code', optionLabel: 'label' },
+    { key: 'currency', label: 'CURRENCY', type: 'select', optionsFrom: 'cms_currency', optionValue: 'code', optionLabel: 'label', required: true },
     { key: 'exchange_rate', label: 'EXCHANGE RATE', type: 'text' },
     { key: 'status', label: 'STATUS', type: 'segmented', options: [{ value: 52, label: 'Open' }, { value: 53, label: 'Closed Won' }, { value: 54, label: 'Closed Lost' }], defaultValue: 52 },
     { key: 'stage', label: 'STAGE', type: 'text' },
     { key: 'sources', label: 'SOURCES', type: 'text' },
     { key: 'close_date', label: 'CLOSE DATE', type: 'date' },
-    { key: 'sale_lead', label: 'SALE LEAD', type: 'select', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name' }
+    { key: 'create_date', label: 'CREATE DATE', type: 'date' },
+    { key: 'sale_lead', label: 'SALE LEAD', type: 'select', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name' },
+    { key: 'sale_team', label: 'SALE TEAM', type: 'multiselect', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name' }
   ],
   detailFields: [
     { section: 'opportunity information' },
-    { key: 'project_id', label: 'PROJECT ID' },
-    { key: 'project_name', label: 'PROJECT NAME' },
-    { key: 'enduser', label: 'CUSTOMER / END USER', optionsFrom: 'company', optionValue: 'company_id', optionLabel: 'company_fullname' },
-    { key: 'status', label: 'STATUS' },
+    { key: 'project_name', label: 'PROJECT NAME', full: true },
+    { key: 'project_id', label: 'PROJECT ID', full: true },
+    { key: 'id__my_company', label: 'MY COMPANY', optionsFrom: 'my_company', optionValue: 'my_company_id', optionLabel: 'company_shortname', full: true },
+    { key: 'id__company', label: 'CUSTOMER / END USER', optionsFrom: 'company', optionValue: 'company_id', optionLabel: 'company_fullname', full: true },
     { key: 'stage', label: 'STAGE' },
     { key: 'sources', label: 'SOURCES' },
+    { key: 'create_date', label: 'CREATE DATE' },
     { key: 'close_date', label: 'CLOSE DATE' },
-    { key: 'sale_lead', label: 'SALE LEAD', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name' },
     { section: 'financial information' },
     { key: 'estimated_revenue', label: 'ESTIMATED REVENUE' },
     { key: 'currency', label: 'CURRENCY' },
-    { key: 'exchange_rate', label: 'EXCHANGE RATE' }
+    { key: 'exchange_rate', label: 'EXCHANGE RATE' },
+    { section: 'opportunity person' },
+    { key: 'sale_lead', label: 'SALE LEAD', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name' },
+    { key: 'sale_team', label: 'SALE TEAM', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name' }
   ],
   displayName: (r) => r.project_name || r.project_id
 };

@@ -309,7 +309,7 @@ router.post('/', async (req, res) => {
   convertStatusFieldsToIds('employee', data);
 
   let {
-    employee_id, username, password, full_name, nick_name, avatar, gen, position, employee_level, company_id, department_id,
+    employee_id, employee_code, username, password, full_name, nick_name, avatar, gen, position, employee_level, company_id, department_id,
     status, direct_manager, role, location_base, email, phone, address,
     emergency_contact_name, emergency_contact_phone, social_insurance_code,
     pit_code, start_date, end_date, bank_account, bank_name, bank_city, sow,
@@ -411,14 +411,14 @@ router.post('/', async (req, res) => {
   try {
     const result = await pool.query(
       `INSERT INTO EMPLOYEE (
-        employee_id, username, password, full_name, nick_name, avatar, gen, position, employee_level, company_id, department_id,
+        employee_id, employee_code, username, password, full_name, nick_name, avatar, gen, position, employee_level, company_id, department_id,
         status, direct_manager, role, location_base, email, phone, address,
         emergency_contact_name, emergency_contact_phone, social_insurance_code,
         pit_code, start_date, end_date, bank_account, bank_name, bank_city, sow,
         created_by, log, app_user_enabled
-      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30::jsonb,$31)
+      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31::jsonb,$32)
       RETURNING *`,
-      [employee_id, username, passwordHash, full_name, nick_name, avatar, gen, position, employee_level, company_id, department_id,
+      [employee_id, employee_code, username, passwordHash, full_name, nick_name, avatar, gen, position, employee_level, company_id, department_id,
        status, direct_manager, resolvedRole, location_base, email, phone, address,
        emergency_contact_name, emergency_contact_phone, social_insurance_code,
        pit_code, start_date, end_date, bank_account, bank_name, bank_city, sow,
@@ -459,7 +459,7 @@ router.put('/:id', async (req, res) => {
   convertStatusFieldsToIds('employee', data);
 
   let {
-    employee_id, username, password, full_name, nick_name, avatar, gen, position, employee_level, company_id, department_id,
+    employee_id, employee_code, username, password, full_name, nick_name, avatar, gen, position, employee_level, company_id, department_id,
     status, direct_manager, role, location_base, email, phone, address,
     emergency_contact_name, emergency_contact_phone, social_insurance_code,
     pit_code, start_date, end_date, bank_account, bank_name, bank_city, sow,
@@ -518,7 +518,8 @@ router.put('/:id', async (req, res) => {
         status=$12, direct_manager=$13, role=$14, location_base=$15, email=$16, phone=$17, address=$18,
         emergency_contact_name=$19, emergency_contact_phone=$20, social_insurance_code=$21, pit_code=$22, start_date=$23, end_date=$24, bank_account=$25, bank_name=$26, bank_city=$27, sow=$28,
         log=COALESCE(log, '[]'::jsonb) || $29::jsonb,
-        app_user_enabled=COALESCE($31, app_user_enabled)
+        app_user_enabled=COALESCE($31, app_user_enabled),
+        employee_code=$32
        WHERE (employee_id=$30 OR email=$30 OR username=$30)`;
     if (!isSuperAdmin) {
       query += ' AND deleted_at IS NULL';
@@ -530,7 +531,7 @@ router.put('/:id', async (req, res) => {
        status, direct_manager, resolvedRole, location_base, email, phone, address,
        emergency_contact_name, emergency_contact_phone, social_insurance_code,
        pit_code, start_date, end_date, bank_account, bank_name, bank_city, sow,
-       JSON.stringify([logEntry]), req.params.id, enabledVal !== undefined ? enabledVal : null]
+       JSON.stringify([logEntry]), req.params.id, enabledVal !== undefined ? enabledVal : null, employee_code]
     );
     if (result.rows.length === 0) return res.status(404).json({ error: 'Not found' });
     

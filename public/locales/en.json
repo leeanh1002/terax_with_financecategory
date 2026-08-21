@@ -869,7 +869,6 @@
   "val.new": "New",
   "val.no": "No",
   "val.non-standard": "Non Standard",
-  "val.not_start_yet": "Not started yet",
   "val.not_started_yet": "Not started yet",
   "val.not_started": "Not started yet",
   "val.on_demand": "On Demand",
@@ -932,5 +931,12 @@
   "finance.paid_value": "Paid {type} Value",
   "finance.paid_ratio": "{type} Paid Ratio",
   "finance.pending_value": "Pending {type} Payment",
-  "finance.no_payments": "No payment records."
+  "finance.no_payments": "No payment records.",
+  "val.not_started_yet": "Not Started Yet",
+  "val.on_going": "On Going",
+  "val.going_to_expired": "Going To Expired",
+  "val.expired": "Expired",
+  "val.failured": "Failed",
+  "val.in_used": "In Use",
+  "val.no_used": "Not In Use"
 }
