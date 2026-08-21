@@ -850,6 +850,11 @@ router.get('/:tableName', async (req, res) => {
     for (let [key, value] of Object.entries(filters)) {
       if (key === 'slice' || key === 'pk') continue; // Exclude system parameters
 
+      const specialFilters = ['employee_related', 'my_company', 'contract_owner', 'fy', 'overdue', 'request_type', 'policy_name', 'payment_id', 'status'];
+      if (!dbCols.includes(key) && !specialFilters.includes(key)) {
+        continue;
+      }
+
       if (key === 'payment_id' && tableName === 'finance_logs') {
         key = 'reference_id';
       }

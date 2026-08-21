@@ -90,6 +90,9 @@ async function ensureAutomationTables() {
       updated_at timestamptz NOT NULL DEFAULT now()
     );
 
+    ALTER TABLE automation_registry ADD COLUMN IF NOT EXISTS updated_by text;
+    ALTER TABLE automation_registry ADD COLUMN IF NOT EXISTS updated_at timestamptz NOT NULL DEFAULT now();
+
     CREATE TABLE IF NOT EXISTS automation_run_logs (
       id bigserial PRIMARY KEY,
       automation_id text NOT NULL,

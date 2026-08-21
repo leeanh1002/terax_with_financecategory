@@ -78,7 +78,9 @@ function getStickyTableColumnStyle(moduleKey, columnKey, isHeader, mod = null) {
     account: 'account_name',
     service: 'service_name',
     asset: 'asset_name',
-    policy: 'policy_name'
+    policy: 'policy_name',
+    oppotunity: 'project_label',
+    opportunity: 'project_label'
   };
   if (leftPinnedColumns[moduleKey] === columnKey) {
     return `position: sticky; left: 0; background: ${background}; z-index: ${zIndex}; border-right: 1px solid #E2E8F0;`;
@@ -246,6 +248,96 @@ document.addEventListener('click', function (e) {
     closeUserSwitcher();
   }
 }, true);
+
+// Table Column Resizing Handler
+(function() {
+  let startX, startWidth, thEl;
+
+  document.addEventListener('mousedown', function(e) {
+    if (e.target.classList.contains('col-resizer')) {
+      thEl = e.target.parentElement;
+      startX = e.pageX;
+      startWidth = thEl.offsetWidth;
+      
+      e.target.classList.add('resizing');
+      document.addEventListener('mousemove', onMouseMove);
+      document.addEventListener('mouseup', onMouseUp);
+      e.preventDefault();
+    }
+  });
+
+  window.initStickyOffsets = function(moduleKeyOrTable) {
+    let table = null;
+    if (typeof moduleKeyOrTable === 'string') {
+      table = document.querySelector(`#view-${moduleKeyOrTable} table.data-table`);
+    } else if (moduleKeyOrTable instanceof HTMLElement) {
+      table = moduleKeyOrTable;
+    }
+    if (table) {
+      const rows = table.querySelectorAll('tr');
+      rows.forEach(row => {
+        let accumulatedLeft = 0;
+        const cells = Array.from(row.cells);
+        cells.forEach(cell => {
+          const isHeader = cell.tagName.toLowerCase() === 'th';
+          const style = cell.style.position || getComputedStyle(cell).position;
+          
+          const isSticky = style === 'sticky' || 
+                           cell.classList.contains('request-row-menu-cell') || 
+                           cell.classList.contains('row-actions') || 
+                           cell.querySelector('input[type="checkbox"]') !== null ||
+                           cell.classList.contains('row-bulk-checkbox');
+
+          if (isSticky) {
+            cell.style.position = 'sticky';
+            cell.style.left = accumulatedLeft + 'px';
+            cell.style.zIndex = isHeader ? '15' : '10';
+            cell.style.background = isHeader ? '#F8FAFC' : '#ffffff';
+            accumulatedLeft += cell.offsetWidth;
+          } else {
+            accumulatedLeft += cell.offsetWidth;
+          }
+        });
+      });
+    }
+  };
+
+  function onMouseMove(e) {
+    if (!thEl) return;
+    const deltaX = e.pageX - startX;
+    const newWidth = Math.max(50, startWidth + deltaX);
+    
+    const table = thEl.closest('table');
+    const colClass = Array.from(thEl.classList).find(c => c.startsWith('col-'));
+    if (colClass) {
+      if (table) {
+        const cells = table.querySelectorAll(`.${colClass}`);
+        cells.forEach(cell => {
+          cell.style.width = newWidth + 'px';
+          cell.style.minWidth = newWidth + 'px';
+          cell.style.maxWidth = newWidth + 'px';
+        });
+      }
+    } else {
+      thEl.style.width = newWidth + 'px';
+      thEl.style.minWidth = newWidth + 'px';
+      thEl.style.maxWidth = newWidth + 'px';
+    }
+
+    if (table) {
+      window.initStickyOffsets(table);
+    }
+  }
+
+  function onMouseUp(e) {
+    const resizer = document.querySelector('.col-resizer.resizing');
+    if (resizer) resizer.classList.remove('resizing');
+    
+    document.removeEventListener('mousemove', onMouseMove);
+    document.removeEventListener('mouseup', onMouseUp);
+    thEl = null;
+  }
+})();
 
 function redirectToAccessDenied() {
   const returnTo = window.location.hash || '';
@@ -1826,6 +1918,8 @@ window.resolveSelectDisplayVal = function (optionsFrom, val) {
   return val;
 };
 
+const lookupFieldDefCache = new Map();
+
 function resolveLookupValue(moduleKey, fieldKey, val) {
   if (val === null || val === undefined || val === '') return val;
 
@@ -1925,11 +2019,12 @@ function resolveLookupValue(moduleKey, fieldKey, val) {
 
   // Enforce returning only fullname for any employee match in list/detail views
   if (selectCache['employee']) {
-    if (!selectCache['employee_index_by_id'] || selectCache['employee_index_by_id'].size !== selectCache['employee'].length) {
+    if (!selectCache['employee_index_by_id'] || selectCache['employee_index_by_id']._lastLength !== selectCache['employee'].length) {
       const m = new Map();
       selectCache['employee'].forEach(x => {
         if (x.employee_id) m.set(String(x.employee_id).toLowerCase(), x);
       });
+      m._lastLength = selectCache['employee'].length;
       selectCache['employee_index_by_id'] = m;
     }
     const valStr = String(val).toLowerCase();
@@ -1941,19 +2036,25 @@ function resolveLookupValue(moduleKey, fieldKey, val) {
     }
   }
 
-  const topMod = MODULES[moduleKey];
-  const topFieldDef = topMod ? ((topMod.fields && topMod.fields.find(f => f.key === fieldKey)) || (topMod.columns && topMod.columns.find(c => c.key === fieldKey))) : null;
+  const cacheKey = `${moduleKey}_${fieldKey}`;
+  let topFieldDef = lookupFieldDefCache.get(cacheKey);
+  if (topFieldDef === undefined) {
+    const topMod = MODULES[moduleKey];
+    topFieldDef = topMod ? ((topMod.fields && topMod.fields.find(f => f.key === fieldKey)) || (topMod.columns && topMod.columns.find(c => c.key === fieldKey))) || null : null;
+    lookupFieldDefCache.set(cacheKey, topFieldDef);
+  }
   const topOptionsFrom = topFieldDef ? topFieldDef.optionsFrom : null;
 
   // --- OVERRIDE FOR REQUEST ---
   const isRequestField = ['request', 'request_id', 'payment_request', 'invoice_request', 'mtr_request', 'service_request', 'asset_request'].includes(fieldKey) || (topOptionsFrom === 'request');
   if (isRequestField) {
     if (selectCache['request']) {
-      if (!selectCache['request_index_by_id'] || selectCache['request_index_by_id'].size !== selectCache['request'].length) {
+      if (!selectCache['request_index_by_id'] || selectCache['request_index_by_id']._lastLength !== selectCache['request'].length) {
         const m = new Map();
         selectCache['request'].forEach(x => {
           if (x.request_id) m.set(String(x.request_id).trim().toLowerCase(), x);
         });
+        m._lastLength = selectCache['request'].length;
         selectCache['request_index_by_id'] = m;
       }
       const match = selectCache['request_index_by_id'].get(String(val).trim().toLowerCase());
@@ -1982,11 +2083,12 @@ function resolveLookupValue(moduleKey, fieldKey, val) {
 
     if (typeVal === 'employee') {
       if (selectCache['employee']) {
-        if (!selectCache['employee_index_by_id'] || selectCache['employee_index_by_id'].size !== selectCache['employee'].length) {
+        if (!selectCache['employee_index_by_id'] || selectCache['employee_index_by_id']._lastLength !== selectCache['employee'].length) {
           const m = new Map();
           selectCache['employee'].forEach(x => {
             if (x.employee_id) m.set(String(x.employee_id).toLowerCase(), x);
           });
+          m._lastLength = selectCache['employee'].length;
           selectCache['employee_index_by_id'] = m;
         }
         const match = selectCache['employee_index_by_id'].get(cleanLookup);
@@ -1994,12 +2096,13 @@ function resolveLookupValue(moduleKey, fieldKey, val) {
       }
     } else {
       if (selectCache['my_company']) {
-        if (!selectCache['my_company_index_shortname'] || selectCache['my_company_index_shortname'].size !== selectCache['my_company'].length * 2) {
+        if (!selectCache['my_company_index_shortname'] || selectCache['my_company_index_shortname']._lastLength !== selectCache['my_company'].length) {
           const m = new Map();
           selectCache['my_company'].forEach(x => {
             if (x.my_company_id) m.set(String(x.my_company_id).trim().toLowerCase(), x);
             if (x.company_shortname) m.set(String(x.company_shortname).trim().toLowerCase(), x);
           });
+          m._lastLength = selectCache['my_company'].length;
           selectCache['my_company_index_shortname'] = m;
         }
         const match = selectCache['my_company_index_shortname'].get(cleanLookup);
@@ -2008,12 +2111,13 @@ function resolveLookupValue(moduleKey, fieldKey, val) {
         }
       }
       if (selectCache['company']) {
-        if (!selectCache['company_index_shortname'] || selectCache['company_index_shortname'].size !== selectCache['company'].length * 2) {
+        if (!selectCache['company_index_shortname'] || selectCache['company_index_shortname']._lastLength !== selectCache['company'].length) {
           const m = new Map();
           selectCache['company'].forEach(x => {
             if (x.company_id) m.set(String(x.company_id).trim().toLowerCase(), x);
             if (x.company_shortname) m.set(String(x.company_shortname).trim().toLowerCase(), x);
           });
+          m._lastLength = selectCache['company'].length;
           selectCache['company_index_shortname'] = m;
         }
         const match = selectCache['company_index_shortname'].get(cleanLookup);
@@ -2026,11 +2130,12 @@ function resolveLookupValue(moduleKey, fieldKey, val) {
   const isProcessField = ['request_type', 'policy_id'].includes(fieldKey) || (topOptionsFrom === 'policy' || topOptionsFrom === 'helpdesk_policy');
   if (isProcessField) {
     if (selectCache['policy']) {
-      if (!selectCache['policy_index_id'] || selectCache['policy_index_id'].size !== selectCache['policy'].length) {
+      if (!selectCache['policy_index_id'] || selectCache['policy_index_id']._lastLength !== selectCache['policy'].length) {
         const m = new Map();
         selectCache['policy'].forEach(x => {
           if (x.policy_id) m.set(String(x.policy_id).trim().toLowerCase(), x);
         });
+        m._lastLength = selectCache['policy'].length;
         selectCache['policy_index_id'] = m;
       }
       const match = selectCache['policy_index_id'].get(String(val).trim().toLowerCase());
@@ -2039,11 +2144,12 @@ function resolveLookupValue(moduleKey, fieldKey, val) {
       }
     }
     if (selectCache['helpdesk_policy']) {
-      if (!selectCache['helpdesk_policy_index_id'] || selectCache['helpdesk_policy_index_id'].size !== selectCache['helpdesk_policy'].length) {
+      if (!selectCache['helpdesk_policy_index_id'] || selectCache['helpdesk_policy_index_id']._lastLength !== selectCache['helpdesk_policy'].length) {
         const m = new Map();
         selectCache['helpdesk_policy'].forEach(x => {
           if (x.policy_id) m.set(String(x.policy_id).trim().toLowerCase(), x);
         });
+        m._lastLength = selectCache['helpdesk_policy'].length;
         selectCache['helpdesk_policy_index_id'] = m;
       }
       const match = selectCache['helpdesk_policy_index_id'].get(String(val).trim().toLowerCase());
@@ -2055,12 +2161,13 @@ function resolveLookupValue(moduleKey, fieldKey, val) {
 
   if (['company_id', 'my_company', 'company_entity'].includes(fieldKey)) {
     if (selectCache['my_company']) {
-      if (!selectCache['my_company_index_id'] || selectCache['my_company_index_id'].size !== selectCache['my_company'].length) {
+      if (!selectCache['my_company_index_id'] || selectCache['my_company_index_id']._lastLength !== selectCache['my_company'].length) {
         const idMap = new Map();
         selectCache['my_company'].forEach(x => {
           idMap.set(String(x.my_company_id), x);
           idMap.set(String(x.company_shortname), x);
         });
+        idMap._lastLength = selectCache['my_company'].length;
         selectCache['my_company_index_id'] = idMap;
       }
       const match = selectCache['my_company_index_id'].get(String(val));
@@ -2070,13 +2177,14 @@ function resolveLookupValue(moduleKey, fieldKey, val) {
 
   if (fieldKey === 'department_id') {
     if (selectCache['department']) {
-      if (!selectCache['department_index_id'] || selectCache['department_index_id'].size !== selectCache['department'].length * 3) {
+      if (!selectCache['department_index_id'] || selectCache['department_index_id']._lastLength !== selectCache['department'].length) {
         const idMap = new Map();
         selectCache['department'].forEach(x => {
           if (x.department_id) idMap.set(String(x.department_id), x);
           if (x.department_name) idMap.set(String(x.department_name), x);
           if (x.department_label) idMap.set(String(x.department_label), x);
         });
+        idMap._lastLength = selectCache['department'].length;
         selectCache['department_index_id'] = idMap;
       }
       const match = selectCache['department_index_id'].get(String(val));
@@ -2152,24 +2260,26 @@ function resolveLookupValue(moduleKey, fieldKey, val) {
     // 2. Company / Customer Lookups
     else if (['company_id', 'vendor', 'customer', 'partner', 'my_company', 'company', 'company_entity', 'counter_party', 'company_shortname'].includes(fieldKey)) {
       if (selectCache['my_company']) {
-        if (!selectCache['my_company_index_id'] || selectCache['my_company_index_id'].size !== selectCache['my_company'].length) {
+        if (!selectCache['my_company_index_id'] || selectCache['my_company_index_id']._lastLength !== selectCache['my_company'].length) {
           const idMap = new Map();
           selectCache['my_company'].forEach(x => {
             idMap.set(String(x.my_company_id), x);
             idMap.set(String(x.company_shortname), x);
           });
+          idMap._lastLength = selectCache['my_company'].length;
           selectCache['my_company_index_id'] = idMap;
         }
         const match = selectCache['my_company_index_id'].get(String(val));
         if (match) return window.formatCompanyLabel(match) || val;
       }
       if (selectCache['company']) {
-        if (!selectCache['company_index_id'] || selectCache['company_index_id'].size !== selectCache['company'].length) {
+        if (!selectCache['company_index_id'] || selectCache['company_index_id']._lastLength !== selectCache['company'].length) {
           const idMap = new Map();
           selectCache['company'].forEach(x => {
             idMap.set(String(x.company_id), x);
             idMap.set(String(x.company_shortname), x);
           });
+          idMap._lastLength = selectCache['company'].length;
           selectCache['company_index_id'] = idMap;
         }
         const match = selectCache['company_index_id'].get(String(val));
@@ -2218,11 +2328,12 @@ function resolveLookupValue(moduleKey, fieldKey, val) {
     const labelKey = fieldDef ? fieldDef.optionLabel : fallbackLabelKey;
 
     // Create an O(1) Index Map for hyper-fast lookup if not exists
-    if (!selectCache[`${refModKey}_index_${valKey}`] || selectCache[`${refModKey}_index_${valKey}`].size !== optionArr.length) {
+    if (!selectCache[`${refModKey}_index_${valKey}`] || selectCache[`${refModKey}_index_${valKey}`]._lastLength !== optionArr.length) {
       const idxMap = new Map();
       for (let i = 0; i < optionArr.length; i++) {
         idxMap.set(String(optionArr[i][valKey]), optionArr[i]);
       }
+      idxMap._lastLength = optionArr.length;
       selectCache[`${refModKey}_index_${valKey}`] = idxMap;
     }
 
@@ -2241,12 +2352,13 @@ function resolveLookupValue(moduleKey, fieldKey, val) {
 
     // Mismatched configuration fallback: if match not found, try primary key index fallback
     if (!match && refMod && refMod.pk && valKey !== refMod.pk) {
-      if (!selectCache[`${refModKey}_index_${refMod.pk}`] || selectCache[`${refModKey}_index_${refMod.pk}`].size !== optionArr.length) {
-        const pkIdxMap = new Map();
+      if (!selectCache[`${refModKey}_index_${refMod.pk}`] || selectCache[`${refModKey}_index_${refMod.pk}`]._lastLength !== optionArr.length) {
+        const primaryKeyMap = new Map();
         for (let i = 0; i < optionArr.length; i++) {
-          pkIdxMap.set(String(optionArr[i][refMod.pk]), optionArr[i]);
+          primaryKeyMap.set(String(optionArr[i][refMod.pk]), optionArr[i]);
         }
-        selectCache[`${refModKey}_index_${refMod.pk}`] = pkIdxMap;
+        primaryKeyMap._lastLength = optionArr.length;
+        selectCache[`${refModKey}_index_${refMod.pk}`] = primaryKeyMap;
       }
       match = selectCache[`${refModKey}_index_${refMod.pk}`].get(String(val));
     }
@@ -2528,7 +2640,7 @@ function renderTabsBar() {
     return;
   }
 
-  let html = '';
+  let listHtml = '';
   panes.forEach(p => {
     const isActive = p.id === 'content';
     const hash = p.dataset.hash || p.id.replace('pane-', '').replace(/-/, '/');
@@ -2538,7 +2650,7 @@ function renderTabsBar() {
     const isRoot = isRootPath(hash);
     const icon = isRoot ? 'grid_view' : 'description';
 
-    html += `
+    listHtml += `
       <div class="topbar-tab-item ${isActive ? 'active' : ''}" onclick="window.location.hash = '${hash}'" oncontextmenu="showTabContextMenu(event, '${p.id}')" title="${escapeHTML(p.dataset.title || '')} (Chuột phải để mở menu thao tác)">
         <span class="material-symbols-rounded" style="font-size:13px; opacity:${isActive ? '0.8' : '0.6'}; flex-shrink:0;">${icon}</span>
         <span style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:130px;">${escapeHTML(title)}</span>
@@ -2547,15 +2659,21 @@ function renderTabsBar() {
     `;
   });
 
+  let quickMenuHtml = '';
   if (panes.length > 1) {
-    html += `
-      <div class="topbar-tab-item" style="padding:0 6px; height:26px; border-radius:5px; opacity:0.75;" onclick="showTabQuickMenu(event)" title="Tùy chọn quản lý tab">
+    quickMenuHtml = `
+      <div class="topbar-tab-item tab-quick-menu-btn" style="padding:0 6px; height:32px; width:32px; display:inline-flex; align-items:center; justify-content:center; border-radius:6px; opacity:0.75; flex-shrink:0; cursor:pointer;" onclick="showTabQuickMenu(event)" title="Tùy chọn quản lý tab">
         <span class="material-symbols-rounded" style="font-size:16px;">more_horiz</span>
       </div>
     `;
   }
 
-  tabsBar.innerHTML = html;
+  tabsBar.innerHTML = `
+    <div id="topbar-tabs-list" style="display:flex; overflow-x:auto; gap:4px; flex:1; scrollbar-width:none; align-items:center; height:100%;">
+      ${listHtml}
+    </div>
+    ${quickMenuHtml}
+  `;
   tabsBar.style.display = 'flex';
 }
 
@@ -3343,9 +3461,10 @@ function resolveCompanyForRecord(rowData) {
   if (!rowData.request) return 'N/A';
 
   if (selectCache['request']) {
-    if (!selectCache['request_index_by_id'] || selectCache['request_index_by_id'].size !== selectCache['request'].length) {
+    if (!selectCache['request_index_by_id'] || selectCache['request_index_by_id']._lastLength !== selectCache['request'].length) {
       const m = new Map();
       selectCache['request'].forEach(x => m.set(String(x.request_id), x));
+      m._lastLength = selectCache['request'].length;
       selectCache['request_index_by_id'] = m;
     }
     const req = selectCache['request_index_by_id'].get(String(rowData.request));
@@ -3421,13 +3540,16 @@ function getTableDropdownValue(moduleKey, row, key) {
 
 function rowMatchesTableFilters(moduleKey, row, { search = '', colFilters = {}, dropdownFilters = {}, excludeFilterKey = null } = {}) {
   if (search) {
-    let rowText = '';
-    for (const k in row) {
-      rowText += ' ' + String(row[k] || '');
-      const resolved = resolveLookupValue(moduleKey, k, row[k]);
-      if (resolved && resolved !== row[k]) rowText += ' ' + String(resolved);
+    if (!row._searchText) {
+      let rowText = '';
+      for (const k in row) {
+        rowText += ' ' + String(row[k] || '');
+        const resolved = resolveLookupValue(moduleKey, k, row[k]);
+        if (resolved && resolved !== row[k]) rowText += ' ' + String(resolved);
+      }
+      row._searchText = rowText.toLowerCase();
     }
-    if (!rowText.toLowerCase().includes(search)) return false;
+    if (!row._searchText.includes(search)) return false;
   }
 
   for (const [key, filterVal] of Object.entries(colFilters || {})) {
@@ -4156,12 +4278,13 @@ function resolveFilterDisplayVal(groupKey, val) {
     }
   } else if (groupKey === 'department_name' || groupKey === 'department_id') {
     if (selectCache['department']) {
-      if (!selectCache['department_index_by_name'] || selectCache['department_index_by_name'].size !== selectCache['department'].length * 2) {
+      if (!selectCache['department_index_by_name'] || selectCache['department_index_by_name']._lastLength !== selectCache['department'].length) {
         const m = new Map();
         selectCache['department'].forEach(d => {
           if (d.department_name) m.set(String(d.department_name).trim().toLowerCase(), d);
           if (d.department_id) m.set(String(d.department_id).trim().toLowerCase(), d);
         });
+        m._lastLength = selectCache['department'].length;
         selectCache['department_index_by_name'] = m;
       }
       const cleanVal = String(val).trim().toLowerCase();
@@ -5619,7 +5742,7 @@ async function renderTableView(moduleKey, page = 1, skipFetch = false) {
 
     const dropdownFiltersHTML = buildDropdownFiltersHTML(moduleKey);
     const isSidebarModule = (moduleKey === 'employee' || moduleKey === 'employee_active' || moduleKey === 'payment' || moduleKey === 'invoice' || moduleKey === 'request' || moduleKey === 'service' || moduleKey === 'asset' || moduleKey === 'mtr' || moduleKey === 'account' || moduleKey === 'my_company' || moduleKey === 'request_activity_log' || moduleKey === 'finance' || moduleKey === 'operation_program' || moduleKey === 'contract' || !!(mod && mod.groupBy));
-    const noAddButtonModules = new Set(['employee', 'employee_active', 'payment', 'invoice', 'account', 'service', 'asset', 'my_approval', 'my_task', 'my_team', 'policy']);
+    const noAddButtonModules = new Set(['employee', 'employee_active', 'payment', 'invoice', 'account', 'service', 'asset', 'my_approval', 'my_task', 'my_team', 'policy', 'oppotunity']);
 
     const actionsHTML = `
       ${await buildActionButtons(moduleKey)}
@@ -5702,7 +5825,7 @@ async function renderTableView(moduleKey, page = 1, skipFetch = false) {
                 ${mod.hasRowActions ? `<th style="width:70px; min-width:70px; max-width:70px; text-align:center; ${moduleKey === 'finance' ? 'position: sticky; left: 0; background: #f8fafc; z-index: 12; border-right: 1px solid #E2E8F0;' : ''}"></th>` : ''}
                 ${mod.columns.filter(c => !c.hidden && isColumnAllowed(moduleKey, c.key)).map(c => {
         const extraStyle = getStickyTableColumnStyle(moduleKey, c.key, true, mod);
-        return `<th onclick="toggleTableSort('${moduleKey}', '${c.key}')" style="cursor:pointer; user-select:none; ${extraStyle}">${t(c.labelKey || ('col.' + c.key), c.label)}${getSortIcon(moduleKey, c.key)}</th>`;
+        return `<th class="col-${c.key}" onclick="toggleTableSort('${moduleKey}', '${c.key}')" style="cursor:pointer; user-select:none; ${extraStyle} position: relative;">${t(c.labelKey || ('col.' + c.key), c.label)}${getSortIcon(moduleKey, c.key)}<div class="col-resizer" onclick="event.stopPropagation()"></div></th>`;
       }).join('')}
               </tr>
             </thead>
@@ -5728,7 +5851,7 @@ async function renderTableView(moduleKey, page = 1, skipFetch = false) {
     } else {
 
       content.innerHTML = `
-  <div class="view active" id="view-${moduleKey}" style="display:flex; flex-direction:column; gap:8px;">
+  <div class="view active" id="view-${moduleKey}" style="display:flex; flex-direction:column; height:100%; overflow:hidden; gap:8px;">
     <div class="table-container" style="flex:1;">
       <div class="table-toolbar" style="display:flex; flex-direction:column; gap:12px; padding:10px 16px;">
          <div class="search-box" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; width:100%;">
@@ -5744,7 +5867,7 @@ async function renderTableView(moduleKey, page = 1, skipFetch = false) {
          </div>
          ${dropdownFiltersHTML ? `<div class="table-filter-panel ${window.tableFilterPanelOpen[moduleKey] ? 'is-open' : ''}" id="table-filter-panel-${moduleKey}">${dropdownFiltersHTML}</div>` : ''}
       </div>
-      <div class="table-wrapper">
+      <div class="table-wrapper" style="flex:1; overflow-y:auto;">
         <table class="data-table">
           <thead>
             <tr class="header-row">
@@ -5757,7 +5880,7 @@ async function renderTableView(moduleKey, page = 1, skipFetch = false) {
               ${mod.hasRowActions ? `<th style="width:70px; min-width:70px; max-width:70px; text-align:center; ${moduleKey === 'finance' ? 'position: sticky; left: 0; background: #f8fafc; z-index: 12; border-right: 1px solid #E2E8F0;' : ''}"></th>` : ''}
               ${mod.columns.filter(c => !c.hidden && isColumnAllowed(moduleKey, c.key)).map(c => {
         const extraStyle = getStickyTableColumnStyle(moduleKey, c.key, true, mod);
-        return `<th onclick="toggleTableSort('${moduleKey}', '${c.key}')" style="cursor:pointer; user-select:none; ${extraStyle}">${t(c.labelKey || ('col.' + c.key), c.label)}${getSortIcon(moduleKey, c.key)}</th>`;
+        return `<th class="col-${c.key}" onclick="toggleTableSort('${moduleKey}', '${c.key}')" style="cursor:pointer; user-select:none; ${extraStyle} position: relative;">${t(c.labelKey || ('col.' + c.key), c.label)}${getSortIcon(moduleKey, c.key)}<div class="col-resizer" onclick="event.stopPropagation()"></div></th>`;
       }).join('')}
             </tr>
           </thead>
@@ -6251,9 +6374,8 @@ function buildSingleRowHTML(moduleKey, row, parentGroupId = '', visibleCols = nu
         : 'width:32px;height:32px;border-radius:50%;object-fit:cover;';
       return `<td class="col-${col.key}" data-label="${escapeHTML(col.label)}"><img src="${val.trim()}" alt="Img" style="${style}vertical-align:middle;" /></td>`;
     }
-    const display = String(val).length > 50 ? String(val).substring(0, 48) + '…' : String(val);
     let tdStyle = getStickyTableColumnStyle(moduleKey, col.key, false, mod);
-    return `<td class="col-${col.key}" data-label="${escapeHTML(col.label)}" title="${escapeHTML(String(val))}" style="${tdStyle}">${escapeHTML(display)}</td>`;
+    return `<td class="col-${col.key}" data-label="${escapeHTML(col.label)}" title="${escapeHTML(String(val))}" style="${tdStyle}">${escapeHTML(String(val))}</td>`;
   });
 
   if (row.deleted_at && cellsArray.length > 0) {
@@ -6618,15 +6740,18 @@ function applyAllFilters(moduleKey) {
       // Global Search
       let matchesGlobal = true;
       if (search) {
-        let rowText = '';
-        for (const k in row) {
-          rowText += ' ' + String(row[k] || '');
-          const resolved = resolveLookupValue(moduleKey, k, row[k]);
-          if (resolved && resolved !== row[k]) {
-            rowText += ' ' + String(resolved);
+        if (!row._searchText) {
+          let rowText = '';
+          for (const k in row) {
+            rowText += ' ' + String(row[k] || '');
+            const resolved = resolveLookupValue(moduleKey, k, row[k]);
+            if (resolved && resolved !== row[k]) {
+              rowText += ' ' + String(resolved);
+            }
           }
+          row._searchText = rowText.toLowerCase();
         }
-        matchesGlobal = rowText.toLowerCase().includes(search);
+        matchesGlobal = row._searchText.includes(search);
       }
       if (!matchesGlobal) continue;
 
@@ -6767,6 +6892,9 @@ function applyAllFilters(moduleKey) {
   }
 
   tbody.innerHTML = buildTableRows(moduleKey, paginatedData);
+  requestAnimationFrame(() => {
+    if (typeof initStickyOffsets === 'function') initStickyOffsets(moduleKey);
+  });
 
   if (countEl) countEl.textContent = `${currentTableTotal || filteredData.length} ${t('table.records', 'records')}`;
 
@@ -10188,7 +10316,7 @@ function buildDetailViewHTML(moduleKey, record) {
           currentGridCols = 3;
         } else if (secLower.includes('process')) {
           currentGridCols = 2;
-        } else if (secLower.includes('detail')) {
+        } else if (secLower.includes('detail') && !secLower.includes('financial')) {
           currentGridCols = 1;
         }
 
@@ -10248,7 +10376,7 @@ function buildDetailViewHTML(moduleKey, record) {
             currentGridCols = 3;
           } else if (secLower.includes('process')) {
             currentGridCols = 2;
-          } else if (secLower.includes('detail')) {
+          } else if (secLower.includes('detail') && !secLower.includes('financial')) {
             currentGridCols = 1;
           }
 
@@ -14590,6 +14718,9 @@ async function refreshTableData(moduleKey, silent = false) {
 
     // Update the tbody content immediately for instant feedback
     tbody.innerHTML = buildTableRows(moduleKey, data);
+    requestAnimationFrame(() => {
+      if (typeof initStickyOffsets === 'function') initStickyOffsets(moduleKey);
+    });
 
     // Reapply existing searches and column filters immediately
     applyAllFilters(moduleKey);
@@ -17148,9 +17279,10 @@ function getHighestTierApprovalStatus(record) {
 function resolvePolicyName(policyId) {
   if (!policyId) return 'Unknown';
   if (selectCache['policy']) {
-    if (!selectCache['policy_index_by_id'] || selectCache['policy_index_by_id'].size !== selectCache['policy'].length) {
+    if (!selectCache['policy_index_by_id'] || selectCache['policy_index_by_id']._lastLength !== selectCache['policy'].length) {
       const m = new Map();
       selectCache['policy'].forEach(x => m.set(String(x.policy_id), x));
+      m._lastLength = selectCache['policy'].length;
       selectCache['policy_index_by_id'] = m;
     }
     const p = selectCache['policy_index_by_id'].get(String(policyId));
@@ -17162,14 +17294,16 @@ function resolvePolicyName(policyId) {
 function resolveEmployeeName(val) {
   if (!val) return '';
   if (selectCache['employee']) {
-    if (!selectCache['employee_index_by_email'] || selectCache['employee_index_by_email'].size !== selectCache['employee'].length) {
+    if (!selectCache['employee_index_by_email'] || selectCache['employee_index_by_email']._lastLength !== selectCache['employee'].length) {
       const m = new Map();
       selectCache['employee'].forEach(x => { if (x.email) m.set(x.email.toLowerCase(), x); });
+      m._lastLength = selectCache['employee'].length;
       selectCache['employee_index_by_email'] = m;
     }
-    if (!selectCache['employee_index_by_id'] || selectCache['employee_index_by_id'].size !== selectCache['employee'].length) {
+    if (!selectCache['employee_index_by_id'] || selectCache['employee_index_by_id']._lastLength !== selectCache['employee'].length) {
       const m = new Map();
       selectCache['employee'].forEach(x => { if (x.employee_id) m.set(x.employee_id.toLowerCase(), x); });
+      m._lastLength = selectCache['employee'].length;
       selectCache['employee_index_by_id'] = m;
     }
     const valLc = val.toLowerCase().trim();
