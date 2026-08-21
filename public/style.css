@@ -5465,8 +5465,10 @@ button[onclick*="openEditModal"].btn-custom-action {
 
 /* Compact first-column cell for the hamburger button */
 .request-row-menu-cell {
-  width: 36px !important;
-  padding: 4px 6px !important;
+  width: 45px !important;
+  min-width: 45px !important;
+  max-width: 45px !important;
+  padding: 4px 15px 4px 2px !important;
   text-align: center !important;
   vertical-align: middle !important;
 }

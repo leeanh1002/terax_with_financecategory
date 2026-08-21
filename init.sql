@@ -1078,7 +1078,9 @@ ALTER TABLE public.operation_program OWNER TO teraxadmin;
 CREATE TABLE public.oppotunity (
     project_id character varying(50) NOT NULL,
     project_name text,
-    enduser integer,
+    id__company character varying(50),
+    id__my_company character varying(50),
+    id__request character varying(50),
     estimated_revenue numeric,
     currency text,
     exchange_rate integer,
@@ -1087,11 +1089,8 @@ CREATE TABLE public.oppotunity (
     sources text,
     close_date date,
     sale_lead text,
-    created_by text,
+    sale_team text,
     create_date date,
-    created_date timestamp without time zone DEFAULT now(),
-    updated_by character varying(50),
-    updated_date timestamp without time zone,
     log jsonb DEFAULT '[]'::jsonb,
     deleted_at timestamp without time zone
 );
@@ -1458,10 +1457,7 @@ CREATE TABLE public.service (
     end_date date,
     note text,
     fy text,
-    created_by character varying(50),
-    created_date timestamp without time zone DEFAULT now(),
-    updated_by character varying(50),
-    updated_date timestamp without time zone,
+    service_owner text,
     log jsonb DEFAULT '[]'::jsonb,
     my_company character varying(50),
     deleted_at timestamp without time zone

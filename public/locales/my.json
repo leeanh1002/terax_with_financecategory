@@ -423,5 +423,12 @@
   "access_denied.message": "You do not have permission to view this section.",
   "common.close": "Close",
   "loading.provinces": "Loading provinces...",
-  "loading.cities": "Loading cities..."
+  "loading.cities": "Loading cities...",
+  "val.not_started_yet": "မစတင်သေးပါ",
+  "val.on_going": "လုပ်ဆောင်နေသည်",
+  "val.going_to_expired": "သက်တမ်းကုန်တော့မည်",
+  "val.expired": "သက်တမ်းကုန်ပြီ",
+  "val.failured": "ပျက်စီးနေသည်",
+  "val.in_used": "အသုံးပြုနေသည်",
+  "val.no_used": "အသုံးမပြုပါ"
 }

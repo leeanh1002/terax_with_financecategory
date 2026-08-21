@@ -90,9 +90,9 @@ function t_val(value) {
     // account.account_status
     '19': 'active', '20': 'inactive',
     // asset.status
-    '21': 'draft', '22': 'pending', '23': 'in_progress', '24': 'approved', '25': 'completed',
+    '21': 'failured', '22': 'in_used', '23': 'no_used',
     // service.status
-    '26': 'draft', '27': 'pending', '28': 'in_progress', '29': 'completed',
+    '26': 'not_started_yet', '27': 'on_going', '28': 'going_to_expired', '29': 'expired',
     // payment.payment_status
     '30': 'draft', '31': 'ready_for_payment', '32': 'paid', '33': 'deleted',
     // invoice.invoice_status

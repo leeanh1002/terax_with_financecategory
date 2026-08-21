@@ -422,5 +422,12 @@
   "access_denied.message": "You do not have permission to view this section.",
   "common.close": "Close",
   "loading.provinces": "Loading provinces...",
-  "loading.cities": "Loading cities..."
+  "loading.cities": "Loading cities...",
+  "val.not_started_yet": "尚未开始",
+  "val.on_going": "进行中",
+  "val.going_to_expired": "即将过期",
+  "val.expired": "已过期",
+  "val.failured": "损坏",
+  "val.in_used": "使用中",
+  "val.no_used": "未使用"
 }
