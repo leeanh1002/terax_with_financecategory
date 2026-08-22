@@ -713,6 +713,7 @@ ALTER VIEW public.v_department OWNER TO teraxadmin;
 CREATE TABLE public.employee (
     full_name character varying,
     nick_name character varying,
+    employee_code character varying,
     picture bytea,
     gen character varying,
     "position" character varying,

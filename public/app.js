@@ -609,13 +609,26 @@ window.getBadgeStyles = function (status, customColor) {
   const idToKey = {
     '1': 'draft', '2': 'pending_approval', '3': 'approved', '4': 'rejected', '5': 'closed', '6': 'cancelled',
     '7': 'not_started', '8': 'processing', '9': 'completed',
+    '10': 'draft', '11': 'pending', '12': 'in_progress', '13': 'completed',
+    '14': 'not_started', '15': 'processing', '16': 'completed',
     '17': 'active', '18': 'inactive',
     '19': 'active', '20': 'inactive',
-    '21': 'active', '22': 'inactive',
-    '34': 'draft', '35': 'issued', '36': 'issued', '37': 'paid', '38': 'void', '39': 'deleted',
+    '21': 'failured', '22': 'in_used', '23': 'no_used',
+    '26': 'not_started_yet', '27': 'on_going', '28': 'going_to_expired', '29': 'expired',
+    '30': 'draft', '31': 'ready_for_payment', '32': 'paid', '33': 'deleted',
+    '34': 'draft', '35': 'ready_to_issue', '36': 'issued', '37': 'paid', '38': 'void', '39': 'deleted',
     '40': 'active', '41': 'grace', '42': 'expired', '43': 'canceled', '44': 'inactive',
     '45': 'active', '46': 'grace', '47': 'expired', '48': 'canceled', '49': 'inactive',
-    '50': 'active'
+    '50': 'active', '51': 'inactive',
+    '52': 'open', '53': 'closed_won', '54': 'closed_lost',
+    '55': 'draft', '56': 'approved',
+    '57': 'active', '58': 'inactive',
+    '60': 'incoming', '61': 'outgoing',
+    '62': 'not_started', '63': 'processing', '64': 'completed',
+    '65': 'pending', '66': 'completed',
+    '67': 'active', '68': 'inactive',
+    '69': 'selling', '70': 'buying', '71': 'internal',
+    '117': 'canceled', '118': 'cancelled', '119': 'cancelled', '120': 'draft'
   };
   const mappedStatus = idToKey[String(status)] || status;
   const hex = (customColor && String(customColor).startsWith('#')) ? customColor
@@ -652,11 +665,11 @@ function renderApprovalFlowWidget(record) {
     const fallbackSteps = [];
     if (record && (record.policy_lead || record.sr_owner)) {
       if (record.policy_lead) {
-        fallbackSteps.push({ level: 1, approver: record.policy_lead, status: Number(record.sr_status) === 3 ? 'Approved' : (Number(record.sr_status) === 4 ? 'Rejected' : 'Pending Approval') });
+        fallbackSteps.push({ level: 1, approver: record.policy_lead, status: Number(record.sr_status) === 3 ? 3 : (Number(record.sr_status) === 4 ? 4 : 2) });
       }
       if (record.sr_owner) {
         const srOwnerVal = Array.isArray(record.sr_owner) ? record.sr_owner.join(', ') : record.sr_owner;
-        fallbackSteps.push({ level: 2, approver: srOwnerVal, status: Number(record.sr_status) === 3 ? 'Approved' : 'Not started yet' });
+        fallbackSteps.push({ level: 2, approver: srOwnerVal, status: Number(record.sr_status) === 3 ? 3 : 7 });
       }
     }
     if (fallbackSteps.length > 0) {
@@ -670,17 +683,7 @@ function renderApprovalFlowWidget(record) {
 
   flow.steps.forEach((step, idx) => {
     const level = step.level || (idx + 1);
-    const status = step.status || 'Not started yet';
-    const statusLower = String(status).toLowerCase();
-
-    let statusIcon = 'radio_button_unchecked';
-    if (statusLower === 'approved') {
-      statusIcon = 'check_circle';
-    } else if (statusLower === 'pending approval') {
-      statusIcon = 'hourglass_top';
-    } else if (statusLower === 'rejected') {
-      statusIcon = 'cancel';
-    }
+    const status = step.status != null ? step.status : 7;
 
     const approverVal = step.approver || '';
     const approverObj = (typeof selectCache !== 'undefined' && selectCache['employee']) ? selectCache['employee'].find(e => String(e.employee_id).toLowerCase() === String(approverVal).toLowerCase() || String(e.email).toLowerCase() === String(approverVal).toLowerCase()) : null;
@@ -1484,8 +1487,11 @@ async function getSelectOptions(moduleKey) {
   if (!mod) return [];
 
   let endpointUrl = mod.endpoint;
-  if (['employee', 'my_company', 'department', 'policy', 'company', 'operation_program', 'account', 'v_finance', 'finance', 'cms_country', 'cms_province', 'cms_city', 'cms_currency', 'asset', 'service', 'my_location'].includes(moduleKey)) {
-    endpointUrl += (endpointUrl.includes('?') ? '&' : '?') + 'limit=1000000';
+  if (['employee', 'my_company', 'department', 'policy', 'operation_program', 'account', 'cms_currency'].includes(moduleKey)) {
+    endpointUrl += (endpointUrl.includes('?') ? '&' : '?') + 'limit=10000';
+  }
+  if (moduleKey === 'my_company') {
+    endpointUrl += (endpointUrl.includes('?') ? '&' : '?') + 'summary=false';
   }
 
   inFlightSelectRequests[moduleKey] = apiGet(endpointUrl).then(res => {
@@ -1687,9 +1693,10 @@ async function prefetchLookups(moduleKey, dataArr = typeof currentData !== 'unde
     }
   }
 
-  const smallTables = ['employee', 'department', 'my_company', 'policy', 'company', 'operation_program', 'account', 'v_finance', 'finance', 'cms_country', 'cms_province', 'cms_city', 'cms_currency'];
+  const smallTables = ['employee', 'department', 'my_company', 'policy', 'operation_program', 'account'];
 
-  const allFields = [...(mod.fields || []), ...(mod.columns || [])];
+  const isTableListPrefetch = dataArr && Array.isArray(dataArr) && dataArr.length > 1;
+  const allFields = isTableListPrefetch ? (mod.columns || []) : [...(mod.fields || []), ...(mod.columns || [])];
   const uniqueFields = [];
   const seenKeys = new Set();
   for (const f of allFields) {
@@ -1701,6 +1708,10 @@ async function prefetchLookups(moduleKey, dataArr = typeof currentData !== 'unde
 
   for (const f of uniqueFields) {
     if (f.optionsFrom) {
+      // Bảng quốc gia, tỉnh thành, tiền tệ được lưu trực tiếp dạng chuỗi trong DB, chỉ cần khi mở Form Add/Edit!
+      if (['cms_country', 'cms_province', 'cms_city', 'cms_currency'].includes(f.optionsFrom)) {
+        continue;
+      }
       if (smallTables.includes(f.optionsFrom)) {
         if (!selectCache[f.optionsFrom] || !selectCache[f.optionsFrom].isFullList) {
           promises.push(getSelectOptions(f.optionsFrom).catch(e => console.error("Prefetch error", e)));
@@ -4067,10 +4078,28 @@ function buildTableStatusCards(moduleKey, data) {
     return '#f3f4f6';
   };
 
+  const resolveStyle = (st) => {
+    if (!st) return { color: '#64748b', icon: 'info' };
+    const raw = String(st).trim();
+    const lc = raw.toLowerCase().replace(/\s+/g, '_');
+    
+    if (colorMap[raw]) return { color: colorMap[raw], icon: icons[raw] || 'info' };
+    if (colorMap[lc]) return { color: colorMap[lc], icon: icons[lc] || icons[raw] || 'info' };
+
+    if (['draft'].includes(lc)) return { color: '#64748b', icon: 'edit_note' };
+    if (['pending', 'pending_approval', 'submitted', 'on_going', 'processing'].includes(lc)) return { color: '#3b82f6', icon: 'hourglass_top' };
+    if (['approved', 'paid', 'active', 'completed', 'closed_won', 'in_used'].includes(lc)) return { color: '#10b981', icon: 'task_alt' };
+    if (['rejected', 'cancelled', 'canceled', 'failed', 'failured', 'closed_lost', 'void', 'expired', 'inactive'].includes(lc)) return { color: '#ef4444', icon: 'cancel' };
+    if (['ready_for_payment', 'ready_to_issue', 'going_to_expired'].includes(lc)) return { color: '#f59e0b', icon: 'schedule' };
+    
+    return { color: '#64748b', icon: 'info' };
+  };
+
   let html = '<div class="dv-status-cards" style="display:flex; gap:12px; width: 100%; overflow-x: auto; padding-bottom: 2px;">';
   for (const [status, count] of Object.entries(counts)) {
-    const color = colorMap[status] || '#64748b';
-    const icon = icons[status] || 'info';
+    const style = resolveStyle(status);
+    const color = style.color;
+    const icon = style.icon;
     const bgLight = getBgLight(color);
 
     // Capitalize status to Title Case or translate if possible
@@ -7216,9 +7245,8 @@ async function openDetailInternal(moduleKey, pkVal, force = false, silent = fals
       baseChildren
     );
     if (childModules.length > 0) {
-      for (const childKey of childModules) {
-        loadChildTable(childKey, moduleKey, pkVal);
-      }
+      const activeChild = activeChildKey || childModules[0];
+      loadChildTable(activeChild, moduleKey, pkVal);
     }
     // Auto-load inline Finance summary for request modules
     const isRequestModule = ['request', 'my_request', 'my_approval', 'my_task', 'my_team'].includes(moduleKey);
@@ -10613,6 +10641,23 @@ window.switchTab = function (btnOrKey, childKey) {
         if (pkVal) loadFinanceSummary(currentModule, pkVal, contentEl);
       }
     }
+  } else {
+    // Child tables: lazy load on first click if not loaded yet
+    const childContainer = container.querySelector(`#child-table-container-${key}`);
+    if (childContainer && childContainer.dataset.loaded !== 'true') {
+      const pane = btn ? btn.closest('.main > .content, .main > [id^="pane-"]') : document.getElementById('content');
+      const hash = pane ? (pane.dataset.hash || '') : '';
+      const [path] = hash.split('&');
+      const [resolvedModule, resolvedPkVal] = path.split('/');
+      if (resolvedModule && resolvedPkVal) {
+        loadChildTable(key, resolvedModule, resolvedPkVal);
+      } else if (typeof currentRecord !== 'undefined' && currentRecord && typeof currentModule !== 'undefined' && currentModule) {
+        const mod = MODULES[currentModule];
+        if (mod && mod.pk && currentRecord[mod.pk]) {
+          loadChildTable(key, currentModule, currentRecord[mod.pk]);
+        }
+      }
+    }
   }
 };
 
@@ -11091,6 +11136,7 @@ async function loadChildTable(childKey, parentKey, parentPkVal, customData) {
   if (!contentPane) return;
   const container = contentPane.querySelector(`#child-table-container-${childKey}`);
   if (!container) return;
+  container.dataset.loaded = 'true';
 
   if (childKey === 'finance_splits' || childKey === 'finance_logs') {
     getSelectOptions('contract').catch(() => { });
@@ -16227,11 +16273,6 @@ window.addEventListener('DOMContentLoaded', async () => {
   // Initial route - sometimes browsers need a tiny tick to parse hash correctly after redirects
   setTimeout(handleHashChange, 50);
 
-  // Background prefetch for instant lookups
-  setTimeout(() => {
-    ['employee', 'request', 'my_company', 'department', 'policy', 'company', 'finance', 'asset', 'service', 'my_location'].forEach(k => getSelectOptions(k).catch(() => { }));
-  }, 1500);
-
   // Start background auto-refresh
   startAutoSync();
 });
@@ -17110,6 +17151,16 @@ function getApprovalStatusForUser(record) {
   const username = (authUser && authUser.username) ? authUser.username.toLowerCase() : '';
   if (!email && !empId && !username) return 'N/A';
 
+  const mapStatus = (st) => {
+    if (st === undefined || st === null) return 'Not started yet';
+    const sStr = String(st).toLowerCase().trim();
+    if (sStr === '2' || sStr === 'pending' || sStr === 'pending_approval' || sStr === 'pending approval') return 'Pending Approval';
+    if (sStr === '3' || sStr === 'approved') return 'Approved';
+    if (sStr === '4' || sStr === 'rejected') return 'Rejected';
+    if (sStr === '7' || sStr === 'not_started' || sStr === 'not started' || sStr === 'not started yet') return 'Not started yet';
+    return st;
+  };
+
   // Try parsing approval_flow first
   let flow = record.approval_flow;
   if (typeof flow === 'string') {
@@ -17121,27 +17172,33 @@ function getApprovalStatusForUser(record) {
       return app === email || app === empId || app === username;
     });
     if (userStep) {
-      return userStep.status || 'Not started yet';
+      return mapStatus(userStep.status);
     }
   }
 
   // Fallback to legacy fields
   if (record.tier_1_approval && [email, empId, username].includes(record.tier_1_approval.toLowerCase().trim())) {
-    return record.tier_1_status || 'Not started yet';
+    return mapStatus(record.tier_1_status);
   }
   if (record.tier_2_approval && [email, empId, username].includes(record.tier_2_approval.toLowerCase().trim())) {
-    return record.tier_2_status || 'Not started yet';
+    return mapStatus(record.tier_2_status);
   }
   if (record.tier_3_approval && [email, empId, username].includes(record.tier_3_approval.toLowerCase().trim())) {
-    return record.tier_3_status || 'Not started yet';
+    return mapStatus(record.tier_3_status);
   }
   return 'N/A';
 }
 
 function getHighestTierApprovalStatus(record) {
-  if (!record) return 'Draft';
+  if (!record) return 1;
+  const statusNum = Number(record.sr_status);
+  if (!isNaN(statusNum)) return statusNum;
   const status = record.sr_status || 'Draft';
-  if (status === 'Pending Approval' || status === 'Submitted' || status === 'Pending') return 'Pending Approval';
+  if (status === 'Pending Approval' || status === 'Submitted' || status === 'Pending') return 2;
+  if (status === 'Approved') return 3;
+  if (status === 'Rejected') return 4;
+  if (status === 'Closed') return 5;
+  if (status === 'Cancelled') return 6;
   return status;
 }
 
@@ -17339,29 +17396,31 @@ function buildStatusCards(viewKey, data) {
       'Rejected': 0,
       'Draft': 0
     };
-    data.forEach(r => {
-      const srStatus = r.sr_status || '';
-      const procStatus = r.process_status || '';
+    (data || []).forEach(r => {
+      const srNum = Number(r.sr_status);
+      const srKey = String(r.sr_status_key || r.sr_status || '').toLowerCase().trim();
+      const procNum = Number(r.process_status);
+      const procKey = String(r.process_status_key || r.process_status || '').toLowerCase().trim();
 
-      if (srStatus === 'Draft') {
+      if (srNum === 1 || srKey === 'draft') {
         counts['Draft']++;
-      } else if (srStatus === 'Rejected') {
+      } else if (srNum === 4 || srKey === 'rejected') {
         counts['Rejected']++;
-      } else if (srStatus === 'Pending Approval' || srStatus === 'Submitted') {
+      } else if (srNum === 2 || srKey === 'pending_approval' || srKey === 'submitted' || srKey === 'pending approval' || srKey === 'pending') {
         counts['Pending Approval']++;
-      } else if (srStatus === 'Approved') {
+      } else if (srNum === 3 || srKey === 'approved') {
         counts['Approved']++;
-      } else if (procStatus === 'Completed' || srStatus === 'Closed') {
+      } else if (procNum === 9 || procKey === 'completed' || srNum === 5 || srKey === 'closed') {
         counts['Completed']++;
       }
     });
 
     cardConfigs = [
-      { key: 'Pending Approval', label: 'Pending Approval', count: counts['Pending Approval'], color: '#F59E0B', icon: 'hourglass_top', bgLight: '#FFFBEB' },
-      { key: 'Approved', label: 'Approved', count: counts['Approved'], color: '#3B82F6', icon: 'thumb_up', bgLight: '#EFF6FF' },
-      { key: 'Completed', label: 'Completed', count: counts['Completed'], color: '#10B981', icon: 'task_alt', bgLight: '#ECFDF5' },
-      { key: 'Rejected', label: 'Rejected', count: counts['Rejected'], color: '#EF4444', icon: 'cancel', bgLight: '#FEF2F2' },
-      { key: 'Draft', label: 'Draft', count: counts['Draft'], color: '#6B7280', icon: 'edit_note', bgLight: '#F3F4F6' }
+      { key: 'Pending Approval', label: typeof t === 'function' ? t('status.pending_approval', 'Pending Approval') : 'Pending Approval', count: counts['Pending Approval'], color: '#F59E0B', icon: 'hourglass_top', bgLight: '#FFFBEB' },
+      { key: 'Approved', label: typeof t === 'function' ? t('status.approved', 'Approved') : 'Approved', count: counts['Approved'], color: '#3B82F6', icon: 'thumb_up', bgLight: '#EFF6FF' },
+      { key: 'Completed', label: typeof t === 'function' ? t('status.completed', 'Completed') : 'Completed', count: counts['Completed'], color: '#10B981', icon: 'task_alt', bgLight: '#ECFDF5' },
+      { key: 'Rejected', label: typeof t === 'function' ? t('status.rejected', 'Rejected') : 'Rejected', count: counts['Rejected'], color: '#EF4444', icon: 'cancel', bgLight: '#FEF2F2' },
+      { key: 'Draft', label: typeof t === 'function' ? t('status.draft', 'Draft') : 'Draft', count: counts['Draft'], color: '#6B7280', icon: 'edit_note', bgLight: '#F3F4F6' }
     ];
   } else if (viewKey === 'my_approval') {
     let counts = {
@@ -17370,22 +17429,24 @@ function buildStatusCards(viewKey, data) {
       'Rejected': 0,
       'Not started yet': 0
     };
-    data.forEach(r => {
+    (data || []).forEach(r => {
       const s = getApprovalStatusForUser(r);
-      if (counts[s] !== undefined) {
-        counts[s]++;
-      } else if (s === 'Pending') {
+      if (s === 'Pending Approval' || s === 'Pending' || s === 'pending_approval' || s === '2' || s === 2) {
         counts['Pending Approval']++;
+      } else if (s === 'Approved' || s === 'approved' || s === '3' || s === 3) {
+        counts['Approved']++;
+      } else if (s === 'Rejected' || s === 'rejected' || s === '4' || s === 4) {
+        counts['Rejected']++;
       } else {
         counts['Not started yet']++;
       }
     });
 
     cardConfigs = [
-      { key: 'Pending Approval', label: 'Pending Approval', count: counts['Pending Approval'], color: '#F59E0B', icon: 'hourglass_top', bgLight: '#FFFBEB' },
-      { key: 'Approved', label: 'Approved', count: counts['Approved'], color: '#10B981', icon: 'task_alt', bgLight: '#ECFDF5' },
-      { key: 'Rejected', label: 'Rejected', count: counts['Rejected'], color: '#EF4444', icon: 'cancel', bgLight: '#FEF2F2' },
-      { key: 'Not started yet', label: 'Not started yet', count: counts['Not started yet'], color: '#6B7280', icon: 'schedule', bgLight: '#F3F4F6' }
+      { key: 'Pending Approval', label: typeof t === 'function' ? t('status.pending_approval', 'Pending Approval') : 'Pending Approval', count: counts['Pending Approval'], color: '#F59E0B', icon: 'hourglass_top', bgLight: '#FFFBEB' },
+      { key: 'Approved', label: typeof t === 'function' ? t('status.approved', 'Approved') : 'Approved', count: counts['Approved'], color: '#10B981', icon: 'task_alt', bgLight: '#ECFDF5' },
+      { key: 'Rejected', label: typeof t === 'function' ? t('status.rejected', 'Rejected') : 'Rejected', count: counts['Rejected'], color: '#EF4444', icon: 'cancel', bgLight: '#FEF2F2' },
+      { key: 'Not started yet', label: typeof t === 'function' ? t('status.not_started_yet', 'Not started yet') : 'Not started yet', count: counts['Not started yet'], color: '#6B7280', icon: 'schedule', bgLight: '#F3F4F6' }
     ];
   } else if (viewKey === 'my_task' || viewKey === 'my_team') {
     let counts = {
@@ -17393,19 +17454,23 @@ function buildStatusCards(viewKey, data) {
       'Processing': 0,
       'Completed': 0
     };
-    data.forEach(r => {
-      const s = r.process_status || 'Not started yet';
-      if (counts[s] !== undefined) {
-        counts[s]++;
+    (data || []).forEach(r => {
+      const procNum = Number(r.process_status);
+      const procKey = String(r.process_status_key || r.process_status || '').toLowerCase().trim();
+
+      if (procNum === 8 || procKey === 'processing') {
+        counts['Processing']++;
+      } else if (procNum === 9 || procKey === 'completed') {
+        counts['Completed']++;
       } else {
         counts['Not started yet']++;
       }
     });
 
     cardConfigs = [
-      { key: 'Not started yet', label: 'Not started yet', count: counts['Not started yet'], color: '#6B7280', icon: 'schedule', bgLight: '#F3F4F6' },
-      { key: 'Processing', label: 'Processing', count: counts['Processing'], color: '#3B82F6', icon: 'sync', bgLight: '#EFF6FF' },
-      { key: 'Completed', label: 'Completed', count: counts['Completed'], color: '#10B981', icon: 'task_alt', bgLight: '#ECFDF5' }
+      { key: 'Not started yet', label: typeof t === 'function' ? t('status.not_started_yet', 'Not started yet') : 'Not started yet', count: counts['Not started yet'], color: '#6B7280', icon: 'schedule', bgLight: '#F3F4F6' },
+      { key: 'Processing', label: typeof t === 'function' ? t('status.processing', 'Processing') : 'Processing', count: counts['Processing'], color: '#3B82F6', icon: 'sync', bgLight: '#EFF6FF' },
+      { key: 'Completed', label: typeof t === 'function' ? t('status.completed', 'Completed') : 'Completed', count: counts['Completed'], color: '#10B981', icon: 'task_alt', bgLight: '#ECFDF5' }
     ];
   }
 

@@ -409,21 +409,33 @@ router.post('/', async (req, res) => {
   const logEntry = { timestamp: tzTimeStr, user: userEmail, action: 'created employee' };
 
   try {
-    const result = await pool.query(
-      `INSERT INTO EMPLOYEE (
+    const insertQuery = `INSERT INTO EMPLOYEE (
         employee_id, employee_code, username, password, full_name, nick_name, avatar, gen, position, employee_level, company_id, department_id,
         status, direct_manager, role, location_base, email, phone, address,
         emergency_contact_name, emergency_contact_phone, social_insurance_code,
         pit_code, start_date, end_date, bank_account, bank_name, bank_city, sow,
         created_by, log, app_user_enabled
       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31::jsonb,$32)
-      RETURNING *`,
-      [employee_id, employee_code, username, passwordHash, full_name, nick_name, avatar, gen, position, employee_level, company_id, department_id,
-       status, direct_manager, resolvedRole, location_base, email, phone, address,
-       emergency_contact_name, emergency_contact_phone, social_insurance_code,
-       pit_code, start_date, end_date, bank_account, bank_name, bank_city, sow,
-       userEmail, JSON.stringify([logEntry]), enabledVal]
-    );
+      RETURNING *`;
+    const insertParams = [
+      employee_id, employee_code, username, passwordHash, full_name, nick_name, avatar, gen, position, employee_level, company_id, department_id,
+      status, direct_manager, resolvedRole, location_base, email, phone, address,
+      emergency_contact_name, emergency_contact_phone, social_insurance_code,
+      pit_code, start_date, end_date, bank_account, bank_name, bank_city, sow,
+      userEmail, JSON.stringify([logEntry]), enabledVal
+    ];
+
+    let result;
+    try {
+      result = await pool.query(insertQuery, insertParams);
+    } catch (dbErr) {
+      if (dbErr.message && dbErr.message.includes('employee_code')) {
+        await pool.query('ALTER TABLE "employee" ADD COLUMN IF NOT EXISTS "employee_code" VARCHAR(100)');
+        result = await pool.query(insertQuery, insertParams);
+      } else {
+        throw dbErr;
+      }
+    }
 
     const emp = result.rows[0];
     broadcastSSE('db_change', { action: 'insert', table: 'employee', record: emp });
@@ -525,14 +537,26 @@ router.put('/:id', async (req, res) => {
       query += ' AND deleted_at IS NULL';
     }
     query += ' RETURNING *';
-    const result = await pool.query(
-      query,
-      [employee_id, username, passwordHash, full_name, nick_name, avatar, gen, position, employee_level, company_id, department_id,
-       status, direct_manager, resolvedRole, location_base, email, phone, address,
-       emergency_contact_name, emergency_contact_phone, social_insurance_code,
-       pit_code, start_date, end_date, bank_account, bank_name, bank_city, sow,
-       JSON.stringify([logEntry]), req.params.id, enabledVal !== undefined ? enabledVal : null, employee_code]
-    );
+    const updateParams = [
+      employee_id, username, passwordHash, full_name, nick_name, avatar, gen, position, employee_level, company_id, department_id,
+      status, direct_manager, resolvedRole, location_base, email, phone, address,
+      emergency_contact_name, emergency_contact_phone, social_insurance_code,
+      pit_code, start_date, end_date, bank_account, bank_name, bank_city, sow,
+      JSON.stringify([logEntry]), req.params.id, enabledVal !== undefined ? enabledVal : null, employee_code
+    ];
+
+    let result;
+    try {
+      result = await pool.query(query, updateParams);
+    } catch (dbErr) {
+      if (dbErr.message && dbErr.message.includes('employee_code')) {
+        await pool.query('ALTER TABLE "employee" ADD COLUMN IF NOT EXISTS "employee_code" VARCHAR(100)');
+        result = await pool.query(query, updateParams);
+      } else {
+        throw dbErr;
+      }
+    }
+
     if (result.rows.length === 0) return res.status(404).json({ error: 'Not found' });
     
     const emp = result.rows[0];

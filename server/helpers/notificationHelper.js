@@ -158,7 +158,7 @@ async function triggerNotifications(tableName, oldRecord, newRecord) {
             const oldStatus = oldRecord ? oldRecord.payment_status : null;
             const newStatus = newRecord.payment_status;
             
-            if (oldStatus !== newStatus && newStatus === 'Paid') {
+            if (oldStatus !== newStatus && Number(newStatus) === 32) { // 32 = Paid
                 // Fetch related request
                 const reqRes = await pool.query(`SELECT requester, sr_creater, sr_owner, policy_lead FROM "request" WHERE request_id = $1`, [newRecord.request]);
                 if (reqRes.rows.length > 0) {
@@ -177,8 +177,8 @@ async function triggerNotifications(tableName, oldRecord, newRecord) {
             const baseLink = `my_request/${newRecord.request_id}`;
             const context = { tableName: 'request', id: newRecord.request_id, pk: 'request_id' };
             const notifyTier = async (oldStatus, newStatus, approverId, tierName) => {
-                if (oldStatus !== newStatus && newRecord.sr_status !== 'Draft' && approverId) {
-                    if (newStatus === 'Pending Approval') {
+                if (oldStatus !== newStatus && Number(newRecord.sr_status) !== 1 && approverId) {
+                    if (Number(newStatus) === 2) { // 2 = Pending Approval
                         const title = `✍️ Action Required: Pending Approval`;
                         const body = `Please review: ${newRecord.request_type || 'Request'} | ${newRecord.description || ''}`;
                         const approvalLink = `my_approval/${newRecord.request_id}`;
@@ -187,54 +187,52 @@ async function triggerNotifications(tableName, oldRecord, newRecord) {
                 }
             };
 
-            // Fallback logic for ticket, etc. But for request, handle approval flow
-            if (tableName === 'request') {
-              let flow = null;
-              if (newRecord.approval_flow && typeof newRecord.approval_flow === 'string') {
-                try { flow = JSON.parse(newRecord.approval_flow); } catch(e) {}
-              } else {
-                flow = newRecord.approval_flow;
-              }
-              if (flow && flow.steps) {
-                 for (let i = 0; i < flow.steps.length; i++) {
-                   const step = flow.steps[i];
-                   const oldStep = (oldRecord && oldRecord.approval_flow && oldRecord.approval_flow.steps) ? oldRecord.approval_flow.steps[i] : null;
-                   await notifyTier(oldStep ? oldStep.status : null, step.status, step.approver, 'Tier ' + (i+1));
-                 }
-              }
+            let flow = null;
+            if (newRecord.approval_flow && typeof newRecord.approval_flow === 'string') {
+              try { flow = JSON.parse(newRecord.approval_flow); } catch(e) {}
             } else {
-              await notifyTier(oldRecord ? oldRecord.tier_1_status : null, newRecord.tier_1_status, newRecord.tier_1_approval, 'Tier 1');
-              await notifyTier(oldRecord ? oldRecord.tier_2_status : null, newRecord.tier_2_status, newRecord.tier_2_approval, 'Tier 2');
-              await notifyTier(oldRecord ? oldRecord.tier_3_status : null, newRecord.tier_3_status, newRecord.tier_3_approval, 'Tier 3');
+              flow = newRecord.approval_flow;
+            }
+            if (flow && flow.steps) {
+               for (let i = 0; i < flow.steps.length; i++) {
+                 const step = flow.steps[i];
+                 let oldFlow = oldRecord ? oldRecord.approval_flow : null;
+                 if (oldFlow && typeof oldFlow === 'string') {
+                   try { oldFlow = JSON.parse(oldFlow); } catch(e) {}
+                 }
+                 const oldStep = (oldFlow && oldFlow.steps) ? oldFlow.steps[i] : null;
+                 await notifyTier(oldStep ? oldStep.status : null, step.status, step.approver, 'Tier ' + (i+1));
+               }
             }
 
             // Final Approval Status
             const getEnrichedApprovalStatus = (rec) => {
                 if (!rec) return null;
-                const status = rec.sr_status || '';
-                if (status === 'Draft' || status === 'Cancelled' || status === 'Closed' || status === 'Approved' || status === 'Rejected') {
-                    return status;
-                } else if (status === 'Pending Approval' || status === 'Submitted' || status === 'Pending') {
-                    return 'Pending Approval';
-                }
-                return status;
+                const status = Number(rec.sr_status);
+                if (status === 1) return 'Draft';
+                if (status === 2) return 'Pending Approval';
+                if (status === 3) return 'Approved';
+                if (status === 4) return 'Rejected';
+                if (status === 5) return 'Closed';
+                if (status === 6) return 'Cancelled';
+                return null;
             };
             const oldAppStatus = getEnrichedApprovalStatus(oldRecord);
             const newAppStatus = getEnrichedApprovalStatus(newRecord);
-            if (oldRecord && oldAppStatus !== newAppStatus && newRecord.sr_status !== 'Draft') {
+            if (oldRecord && oldAppStatus !== newAppStatus && Number(newRecord.sr_status) !== 1) {
                 const title = `📄 Request ${newAppStatus}`;
                 const body = `${newRecord.request_type || 'Request'} | ${newRecord.description || ''}`;
                 await createNotification(usersBase, title, body, baseLink, context);
             }
-            // Process Status Processing
-            if (oldRecord && oldRecord.process_status !== newRecord.process_status && newRecord.request_type === '5' && newRecord.process_status === 'Processing') {
+            // Process Status Processing (8 = Processing)
+            if (oldRecord && Number(oldRecord.process_status) !== Number(newRecord.process_status) && (newRecord.request_type === '5' || newRecord.request_type === 'RPM') && Number(newRecord.process_status) === 8) {
                 const title = `💳 Action Required | Process Payment`;
                 const body = `Dear Money Account Owner. Please make money transaction for : ${newRecord.description}. Request ID: ${newRecord.request_id}`;
                 await createNotification(usersBase, title, body, baseLink, context);
             }
 
-            // Process Status Completed (Rating trigger)
-            if (oldRecord && oldRecord.process_status !== newRecord.process_status && newRecord.process_status === 'Completed' && newRecord.sr_owner) {
+            // Process Status Completed (9 = Completed) (Rating trigger)
+            if (oldRecord && Number(oldRecord.process_status) !== Number(newRecord.process_status) && Number(newRecord.process_status) === 9 && newRecord.sr_owner) {
                 const title = `⭐ Request Completed - Rating Required`;
                 const body = `Please rate the completed request: ${newRecord.request_type || 'Request'} | ${newRecord.description || ''}`;
                 await createNotification([newRecord.sr_owner], title, body, baseLink, context);

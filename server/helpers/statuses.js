@@ -444,6 +444,38 @@ function enrichRecordWithStatusCatalog(tableName, record) {
       }
     }
   }
+
+  // Also enrich steps inside approval_flow or processing_flow
+  const flowCols = ['approval_flow', 'processing_flow'];
+  for (const fCol of flowCols) {
+    if (record[fCol]) {
+      let flow = record[fCol];
+      let wasString = false;
+      if (typeof flow === 'string') {
+        try {
+          flow = JSON.parse(flow);
+          wasString = true;
+        } catch (e) {
+          flow = null;
+        }
+      }
+      if (flow && Array.isArray(flow.steps)) {
+        flow.steps.forEach(step => {
+          if (step && step.status !== undefined && step.status !== null) {
+            const sId = parseInt(step.status, 10);
+            if (!isNaN(sId) && catalogCache[sId]) {
+              step.status_key = catalogCache[sId].key;
+              step.status_color = catalogCache[sId].color;
+            }
+          }
+        });
+        if (!wasString) {
+          record[fCol] = flow;
+        }
+      }
+    }
+  }
+
   return record;
 }
 

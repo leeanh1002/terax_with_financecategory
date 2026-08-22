@@ -322,7 +322,7 @@ const ACTION_LOGIC = {
       const curLevel = flow.current_level;
       if (curLevel > flow.total_levels) return false;
       const curStep = flow.steps[curLevel - 1];
-      if (!curStep || (curStep.status && !['pending approval', 'pending_approval', 'pending'].includes(curStep.status.toLowerCase()))) return false;
+      if (!curStep || Number(curStep.status) !== 2) return false;
 
       let approvers = [null];
       if (r.approval_flow && typeof r.approval_flow === 'string') {
@@ -350,7 +350,7 @@ const ACTION_LOGIC = {
       const curLevel = flow.current_level;
       if (curLevel > flow.total_levels) return false;
       const curStep = flow.steps[curLevel - 1];
-      if (!curStep || (curStep.status && !['pending approval', 'pending_approval', 'pending'].includes(curStep.status.toLowerCase()))) return false;
+      if (!curStep || Number(curStep.status) !== 2) return false;
 
       let approvers = [null];
       if (r.approval_flow && typeof r.approval_flow === 'string') {
@@ -1237,7 +1237,7 @@ router.post('/execute', async (req, res) => {
       if (flow && flow.steps && flow.steps.length > 0) {
         flow.current_level = 1;
         flow.steps.forEach((step, idx) => {
-          step.status = idx === 0 ? 'Pending Approval' : 'Not started yet';
+          step.status = idx === 0 ? 2 : 7;
           step.action_by = null;
           step.action_date = null;
         });
@@ -1269,7 +1269,7 @@ router.post('/execute', async (req, res) => {
       if (flow && flow.steps && flow.steps.length > 0) {
         flow.current_level = 1;
         flow.steps.forEach(step => {
-          step.status = 'Not started yet';
+          step.status = 7;
           step.action_by = null;
           step.action_date = null;
         });
@@ -1384,7 +1384,7 @@ router.post('/execute', async (req, res) => {
           if (isApprover || (isSuperAdmin && level === flow.current_level)) {
             const tzTimeStr = new Date().toISOString();
 
-            flow.steps[stepIdx].status = 'Approved';
+            flow.steps[stepIdx].status = 3;
             flow.steps[stepIdx].action_by = user.employee_id;
             flow.steps[stepIdx].action_date = tzTimeStr;
             const logMsg = JSON.stringify({ timestamp: tzTimeStr, user: user.employee_id, action: `approved Tier ${level}` }, null, 2);
@@ -1410,23 +1410,23 @@ router.post('/execute', async (req, res) => {
         let finalSrStatus = null;
         const nextStepIdx = flow.steps.findIndex(step =>
           Number(step.level) >= level &&
-          String(step.status || '').trim().toLowerCase() === 'not started yet' &&
+          [7, '7', 'not started yet', 'not_started'].includes(typeof step.status === 'string' ? step.status.trim().toLowerCase() : step.status) &&
           String(step.approver || '').trim()
         );
 
         if (nextStepIdx >= 0) {
           flow.current_level = Number(flow.steps[nextStepIdx].level) || (nextStepIdx + 1);
-          flow.steps[nextStepIdx].status = 'Pending Approval';
+          flow.steps[nextStepIdx].status = 2;
         } else {
           flow.current_level = Number(flow.total_levels) + 1;
-          finalSrStatus = 'Approved';
+          finalSrStatus = 3;
         }
 
         // Safety fallback: if all steps in the flow are Approved, always set sr_status to Approved
         if (!finalSrStatus) {
-          const allStepsApproved = flow.steps.length > 0 && flow.steps.every(s => s.status && s.status.toLowerCase() === 'approved');
+          const allStepsApproved = flow.steps.length > 0 && flow.steps.every(s => s.status === 3 || s.status === '3' || (typeof s.status === 'string' && s.status.toLowerCase() === 'approved'));
           if (allStepsApproved) {
-            finalSrStatus = 'Approved';
+            finalSrStatus = 3;
             flow.current_level = Number(flow.total_levels) + 1;
           }
         }
@@ -1437,9 +1437,8 @@ router.post('/execute', async (req, res) => {
         let values = [record_id, JSON.stringify(flow)];
         let valIdx = 3;
 
-
         if (finalSrStatus) {
-          const finalSrStatusId = resolveStatusId('request', 'sr_status', finalSrStatus);
+          const finalSrStatusId = resolveStatusId('request', 'sr_status', finalSrStatus) || 3;
           updateClauses.push(`sr_status = $${valIdx++}`);
           values.push(finalSrStatusId);
 
@@ -1448,7 +1447,7 @@ router.post('/execute', async (req, res) => {
           if (requestType === '5' || requestType === 'RPM') {
             try {
               await client.query(
-                `UPDATE "payment" SET payment_status = 31 WHERE payment_request = $1`,
+                `UPDATE "payment" SET payment_status = 31 WHERE request = $1 OR payment_request = $1`,
                 [record.request_id]
               );
               console.log(`[Automation] Updated payment for request ${record.request_id} to Ready for payment`);
@@ -1458,7 +1457,7 @@ router.post('/execute', async (req, res) => {
           } else if (requestType === '12') {
             try {
               await client.query(
-                `UPDATE "invoice" SET invoice_status = 35 WHERE invoice_request = $1`,
+                `UPDATE "invoice" SET invoice_status = 35 WHERE request = $1 OR invoice_request = $1`,
                 [record.request_id]
               );
               console.log(`[Automation] Updated invoice for request ${record.request_id} to Ready to issue`);
@@ -1486,7 +1485,7 @@ router.post('/execute', async (req, res) => {
 
         const tzTimeStr = new Date().toISOString();
 
-        flow.steps[stepIdx].status = 'Rejected';
+        flow.steps[stepIdx].status = 4;
         flow.steps[stepIdx].action_by = user.employee_id;
         flow.steps[stepIdx].action_date = tzTimeStr;
         const logMsg = JSON.stringify({ timestamp: tzTimeStr, user: user.employee_id, action: `rejected Tier ${level}` }, null, 2);
@@ -1534,7 +1533,7 @@ router.post('/execute', async (req, res) => {
     } else if (action_id === 'ACT-REQUEST-08') {
       // Start
       const tzTimeStr = new Date().toISOString();
-      const logEntry = { timestamp: tzTimeStr, user: user.employee_id, action: 'started processing request' };
+      const logEntry = { timestamp: tzTimeStr, user: user.employee_id, action: 'started request' };
       await client.query(
         `UPDATE request SET process_status = 8, process_start_date = CURRENT_TIMESTAMP, log = COALESCE(log, '[]'::jsonb) || $2::jsonb WHERE request_id = $1`,
         [record_id, JSON.stringify([logEntry])]
@@ -1545,7 +1544,7 @@ router.post('/execute', async (req, res) => {
       if (record.request_type === '5' || record.request_type === 'RPM') {
         try {
           await client.query(
-            `UPDATE "payment" SET payment_status = 31 WHERE payment_request = $1`,
+            `UPDATE "payment" SET payment_status = 31 WHERE request = $1 OR payment_request = $1`,
             [record_id]
           );
           console.log(`[Automation] Started request ${record_id}: updated linked payment to Ready for payment`);

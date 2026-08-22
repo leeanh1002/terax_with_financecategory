@@ -1072,7 +1072,7 @@ const MODULES = {
       { key: 'english_name', label: 'ENGLISH NAME', type: 'text' },
       { key: 'description', label: 'DESCRIPTION', type: 'textarea' },
       { key: 'example', label: 'EXAMPLE', type: 'textarea' },
-      { key: 'status', label: 'STATUS', type: 'segmented', options: ['Active', 'Inactive'], defaultValue: 'Active' },
+      { key: 'status', label: 'STATUS', type: 'segmented', options: [{ value: 57, label: 'Active' }, { value: 58, label: 'Inactive' }], defaultValue: 57 },
       { key: 'department', label: 'DEPARTMENT', type: 'text' }
     ],
     detailFields: [

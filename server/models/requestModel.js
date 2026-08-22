@@ -14,7 +14,7 @@ class RequestModel {
         SELECT 1
         FROM jsonb_array_elements(approval_flow->'steps') AS step
         WHERE LOWER(step->>'approver') = LOWER($1)
-          AND step->>'status' = 'Pending Approval'
+          AND step->>'status' = '2'
       )
     `;
     const result = await pool.query(query, [userEmpId]);
@@ -147,7 +147,7 @@ class RequestModel {
         max_tiers = 3;
       }
 
-      const isSubmitted = Number(data.sr_status) === 2; // 2=Pending Approval
+      const isSubmitted = Number(data.sr_status) === 2 || String(data.sr_status || '').toLowerCase().includes('submit') || String(data.sr_status || '').toLowerCase() === 'pending approval';
 
       const approverMap = {
         1: t1Approval,
@@ -155,26 +155,62 @@ class RequestModel {
         3: t3Approval
       };
 
+      // Check if existing approval_flow exists to preserve progress
+      let existingFlow = data.approval_flow;
+      if (typeof existingFlow === 'string') {
+        try { existingFlow = JSON.parse(existingFlow); } catch (e) { existingFlow = null; }
+      }
+
       const steps = [];
       for (let i = 1; i <= max_tiers; i++) {
+        const existingStep = (existingFlow && Array.isArray(existingFlow.steps)) ? existingFlow.steps.find(s => s.level === i) : null;
+        let stepStatus = 7; // 7 = not_started
+
+        if (existingStep && [3, '3', 'Approved', 'approved'].includes(existingStep.status)) {
+          stepStatus = 3; // preserve approved
+        } else if (existingStep && [4, '4', 'Rejected', 'rejected'].includes(existingStep.status)) {
+          stepStatus = 4; // preserve rejected
+        } else if (i === 1 && isSubmitted) {
+          stepStatus = 2; // 2 = pending_approval
+        } else if (existingStep && [2, '2', 'Pending Approval', 'pending_approval', 'pending'].includes(existingStep.status)) {
+          stepStatus = 2;
+        }
+
         steps.push({
           level: i,
-          approver: approverMap[i] || null,
-          status: i === 1 && isSubmitted ? 'Pending Approval' : 'Not started yet',
-          action_by: null,
-          action_date: null
+          approver: approverMap[i] || (existingStep ? existingStep.approver : null),
+          status: stepStatus,
+          action_by: existingStep ? existingStep.action_by : null,
+          action_date: existingStep ? existingStep.action_date : null
         });
       }
 
       const tzTimeStr = new Date().toISOString();
-      const auditLogs = [{ timestamp: tzTimeStr, user: data.requester || 'system', action: 'created request' }];
-      if (isSubmitted) {
+      let auditLogs = (existingFlow && Array.isArray(existingFlow.audit_log)) ? existingFlow.audit_log : [];
+      if (auditLogs.length === 0) {
+        auditLogs.push({ timestamp: tzTimeStr, user: data.requester || 'system', action: 'created request' });
+      }
+      if (isSubmitted && !auditLogs.some(l => l.action && l.action.includes('submitted'))) {
         auditLogs.push({ timestamp: tzTimeStr, user: data.requester || 'system', action: 'submitted request' });
+      }
+
+      // Calculate current_level based on step statuses
+      let currentLevel = 1;
+      const nextPendingIdx = steps.findIndex(s => s.status === 2);
+      if (nextPendingIdx >= 0) {
+        currentLevel = steps[nextPendingIdx].level;
+      } else {
+        const nextNotStartedIdx = steps.findIndex(s => s.status === 7);
+        if (nextNotStartedIdx >= 0) {
+          currentLevel = steps[nextNotStartedIdx].level;
+        } else if (steps.every(s => s.status === 3)) {
+          currentLevel = max_tiers + 1;
+        }
       }
 
       data.approval_flow = JSON.stringify({
         total_levels: max_tiers,
-        current_level: 1,
+        current_level: currentLevel,
         steps: steps,
         audit_log: auditLogs
       });

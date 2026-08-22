@@ -8,7 +8,7 @@ const { checkPermission } = require('../helpers/permissionHelper');
 
 // GET all
 router.get('/', async (req, res) => {
-  const { page, limit, search, sort_by, sort_dir, ...filters } = req.query;
+  const { page, limit, search, sort_by, sort_dir, summary, ...filters } = req.query;
   const isSuperAdmin = req.user && req.user.role && req.user.role.toUpperCase() === 'SUPER ADMIN';
   try {
     let whereClauses = isSuperAdmin ? [] : ['mc.deleted_at IS NULL'];
@@ -16,7 +16,7 @@ router.get('/', async (req, res) => {
     let valIdx = 1;
 
     for (const [key, value] of Object.entries(filters)) {
-      if (['slice', 'summary'].includes(key)) continue;
+      if (['slice'].includes(key)) continue;
       whereClauses.push(`mc.${key} = $${valIdx}`);
       values.push(value);
       valIdx++;
@@ -36,14 +36,18 @@ router.get('/', async (req, res) => {
     }
 
     if (search) {
-      whereClauses.push(`mc::text ILIKE $${valIdx}`);
+      whereClauses.push(`(mc.company_shortname ILIKE $${valIdx} OR mc.company_fullname ILIKE $${valIdx} OR mc.tax_code ILIKE $${valIdx})`);
       values.push(`%${search}%`);
       valIdx++;
     }
 
     const whereStr = whereClauses.length > 0 ? `WHERE ${whereClauses.join(' AND ')}` : '';
 
-    const baseQuery = `
+    const isLite = req.query.summary === 'false' || req.query.lite === 'true';
+    const baseQuery = isLite ? `
+      SELECT mc.my_company_id, mc.company_shortname, mc.company_fullname, mc.logo, mc.status, mc.country, mc.province, mc.city, mc.base_currency, mc.currency_list
+      FROM MY_COMPANY mc
+    ` : `
       SELECT mc.*,
         (SELECT COUNT(*)::int FROM "department" d WHERE (d."company_id" = mc."my_company_id" OR d."company_id" = mc."company_shortname")) as "department",
         (SELECT COUNT(*)::int FROM "employee" e WHERE (e."company_id" = mc."my_company_id" OR e."company_id" = mc."company_shortname")) as "employee",

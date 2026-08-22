@@ -484,15 +484,6 @@ async function cleanEmptyStringsForTable(tableName, data) {
 }
 
 function resetUnapprovedTierStatusesForDraft(data, oldRecord) {
-  const oldTier1Status = String(oldRecord?.tier_1_status || '').trim().toLowerCase();
-  if (oldTier1Status.startsWith('approved')) return;
-
-  data.tier_1_status = 'Not started yet';
-  data.tier_1_update_date = null;
-  data.tier_2_status = 'Not started yet';
-  data.tier_2_update_date = null;
-  data.tier_3_status = 'Not started yet';
-  data.tier_3_update_date = null;
   data.process_status = 7; // not_started
 
   let flow = oldRecord?.approval_flow;
@@ -508,7 +499,7 @@ function resetUnapprovedTierStatusesForDraft(data, oldRecord) {
     flow.current_level = 1;
     flow.steps = flow.steps.map(step => ({
       ...step,
-      status: 'Not started yet',
+      status: 7, // not_started
       action_by: null,
       action_date: null
     }));
@@ -1327,7 +1318,7 @@ router.get('/:tableName', async (req, res) => {
       ) as "${tableName}"`;
     } else if (tableName === 'employee' || tableName === 'employee_active') {
       baseTableOrCTE = `(
-        SELECT e.employee_id, e.username, e.full_name, e.nick_name, e.email, e.gen, e.phone, e.position, e.employee_level, e.role, e.status, e.location_base, e.direct_manager, e.head_manager, e.department_id, e.company_id, e.app_user_enabled, e.avatar, e.deleted_at, mc.company_shortname as company_shortname, d.department_name as department_name,
+        SELECT e.employee_id, e.employee_code, e.username, e.full_name, e.nick_name, e.email, e.gen, e.phone, e.position, e.employee_level, e.role, e.status, e.location_base, e.direct_manager, e.head_manager, e.department_id, e.company_id, e.app_user_enabled, e.avatar, e.deleted_at, mc.company_shortname as company_shortname, d.department_name as department_name,
                sc.status_key AS status_key, sc.color_code AS status_color
         FROM "${tableName === 'employee' ? 'employee' : 'employee_active'}" e
         LEFT JOIN "my_company" mc ON e.company_id = mc.my_company_id
@@ -1347,7 +1338,7 @@ router.get('/:tableName', async (req, res) => {
       values.push(fromDateVal, toDateVal);
 
       baseTableOrCTE = `(
-        SELECT f.*,
+        SELECT f.*, sc.status_key AS status_key, sc.color_code AS status_color,
           COALESCE((SELECT SUM(fl.value) FROM finance_logs fl WHERE fl.finance_id = f.fcid AND fl.nature = 'Debit' AND fl.transaction_date < $${fdIdx}::date AND fl.deleted_at IS NULL), 0) AS opening_debit,
           COALESCE((SELECT SUM(fl.value) FROM finance_logs fl WHERE fl.finance_id = f.fcid AND fl.nature = 'Credit' AND fl.transaction_date < $${fdIdx}::date AND fl.deleted_at IS NULL), 0) AS opening_credit,
           COALESCE((SELECT SUM(fl.value) FROM finance_logs fl WHERE fl.finance_id = f.fcid AND fl.nature = 'Debit' AND fl.transaction_date >= $${fdIdx}::date AND fl.transaction_date <= $${tdIdx}::date AND fl.deleted_at IS NULL), 0) AS in_period_debit,
@@ -1361,6 +1352,41 @@ router.get('/:tableName', async (req, res) => {
             COALESCE((SELECT SUM(fl.value) FROM finance_logs fl WHERE fl.finance_id = f.fcid AND fl.nature = 'Credit' AND fl.transaction_date >= $${fdIdx}::date AND fl.transaction_date <= $${tdIdx}::date AND fl.deleted_at IS NULL), 0)
           ) AS closing_balance
         FROM "finance" f
+        LEFT JOIN status_catalog sc ON f.status = sc.id
+      ) as "${tableName}"`;
+    } else if (tableName === 'oppotunity') {
+      baseTableOrCTE = `(
+        SELECT op.*, sc.status_key AS status_key, sc.color_code AS status_color
+        FROM "oppotunity" op
+        LEFT JOIN status_catalog sc ON op.status = sc.id
+      ) as "${tableName}"`;
+    } else if (tableName === 'my_location') {
+      baseTableOrCTE = `(
+        SELECT l.*, sc.status_key AS status_key, sc.color_code AS status_color
+        FROM "my_location" l
+        LEFT JOIN status_catalog sc ON l.status = sc.id
+      ) as "${tableName}"`;
+    } else if (tableName === 'task_subtask') {
+      baseTableOrCTE = `(
+        SELECT ts.*, sc.status_key AS status_key, sc.color_code AS status_color
+        FROM "task_subtask" ts
+        LEFT JOIN status_catalog sc ON ts.status = sc.id
+      ) as "${tableName}"`;
+    } else if (tableName === 'ticket') {
+      baseTableOrCTE = `(
+        SELECT tk.*, sc_sr.status_key AS sr_status_key, sc_sr.color_code AS sr_status_color,
+               sc_proc.status_key AS process_status_key, sc_proc.color_code AS process_status_color
+        FROM "ticket" tk
+        LEFT JOIN status_catalog sc_sr ON tk.sr_status = sc_sr.id
+        LEFT JOIN status_catalog sc_proc ON tk.process_status = sc_proc.id
+      ) as "${tableName}"`;
+    } else if (tableName === 'cms_tenant_info') {
+      baseTableOrCTE = `(
+        SELECT ti.*, sc_bill.status_key AS billing_status_key, sc_bill.color_code AS billing_status_color,
+               sc_sub.status_key AS subscription_status_key, sc_sub.color_code AS subscription_status_color
+        FROM "cms_tenant_info" ti
+        LEFT JOIN status_catalog sc_bill ON ti.billing_status = sc_bill.id
+        LEFT JOIN status_catalog sc_sub ON ti.subscription_status = sc_sub.id
       ) as "${tableName}"`;
     }
 
@@ -1961,14 +1987,8 @@ router.post('/:tableName', async (req, res) => {
 
       const isSubmittedStatus = Number(data.sr_status) === 2;
       if (isSubmittedStatus) {
-        const submitDate = new Date();
-        data.sr_submitted_date = submitDate;
-        data.tier_1_status = 'Pending Approval';
-      } else {
-
+        data.sr_submitted_date = new Date();
       }
-      if (!data.tier_2_status) data.tier_2_status = 'Not started yet';
-      if (!data.tier_3_status) data.tier_3_status = 'Not started yet';
       if (!data.process_status) data.process_status = 7; // 7=Not started yet
 
       // Setup audit log column
@@ -2691,42 +2711,37 @@ router.put('/:tableName/:id', async (req, res) => {
 
     if (newStatusId === 2) {
       data.sr_status = 2;
-      data.tier_1_status = 'Pending Approval';
     }
     if (newStatusId === 1) {
       data.sr_status = 1;
       resetUnapprovedTierStatusesForDraft(data, oldRecord);
     }
     if ([1, 4].includes(oldStatusId) && newStatusId === 2) {
-      const submitDate = new Date();
-      data.tier_1_status = 'Pending Approval';
-      data.tier_2_status = 'Not started yet';
-      data.tier_3_status = 'Not started yet';
-      data.sr_submitted_date = submitDate;
+      data.sr_submitted_date = new Date();
 
-        const tzTimeStr = new Date().toISOString();
-        const submitLog = { timestamp: tzTimeStr, user: userEmployeeId, action: 'submitted request' };
+      const tzTimeStr = new Date().toISOString();
+      const submitLog = { timestamp: tzTimeStr, user: userEmployeeId, action: 'submitted request' };
 
-        let currentLogs = [];
-        try {
-          currentLogs = typeof oldRecord.log === 'string' ? JSON.parse(oldRecord.log) : (oldRecord.log || []);
-        } catch (e) {
-          currentLogs = [];
-        }
-        currentLogs.push(submitLog);
-        data.log = JSON.stringify(currentLogs);
-      } else {
-        const tzTimeStr = new Date().toISOString();
-        const editLog = { timestamp: tzTimeStr, user: userEmployeeId, action: 'updated request' };
-        let currentLogs = [];
-        try {
-          currentLogs = typeof oldRecord.log === 'string' ? JSON.parse(oldRecord.log) : (oldRecord.log || []);
-        } catch (e) {
-          currentLogs = [];
-        }
-        currentLogs.push(editLog);
-        data.log = JSON.stringify(currentLogs);
+      let currentLogs = [];
+      try {
+        currentLogs = typeof oldRecord.log === 'string' ? JSON.parse(oldRecord.log) : (oldRecord.log || []);
+      } catch (e) {
+        currentLogs = [];
       }
+      currentLogs.push(submitLog);
+      data.log = JSON.stringify(currentLogs);
+    } else {
+      const tzTimeStr = new Date().toISOString();
+      const editLog = { timestamp: tzTimeStr, user: userEmployeeId, action: 'updated request' };
+      let currentLogs = [];
+      try {
+        currentLogs = typeof oldRecord.log === 'string' ? JSON.parse(oldRecord.log) : (oldRecord.log || []);
+      } catch (e) {
+        currentLogs = [];
+      }
+      currentLogs.push(editLog);
+      data.log = JSON.stringify(currentLogs);
+    }
       const fullData = { ...oldRecord, ...data };
       await RequestModel.resolveApprovals(fullData, pool);
       const resolvedFields = [

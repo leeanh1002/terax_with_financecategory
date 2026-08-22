@@ -475,6 +475,25 @@ pool.query(`
             IF NEW.sr_submitted_date IS NULL THEN
               NEW.sr_submitted_date := CURRENT_TIMESTAMP;
             END IF;
+
+            IF NEW.approval_flow IS NOT NULL AND jsonb_typeof(NEW.approval_flow) = ''object'' AND NEW.approval_flow ? ''steps'' THEN
+              NEW.approval_flow := jsonb_set(
+                NEW.approval_flow,
+                ''{steps}'',
+                (
+                  SELECT jsonb_agg(
+                    CASE
+                      WHEN ord = 1 AND (step->>''status'' = ''7'' OR step->>''status'' = ''1'' OR LOWER(step->>''status'') IN (''not started yet'', ''not started'', ''draft''))
+                      THEN jsonb_set(step, ''{status}'', ''2''::jsonb, true)
+                      ELSE step
+                    END
+                    ORDER BY ord
+                  )
+                  FROM jsonb_array_elements(NEW.approval_flow->''steps'') WITH ORDINALITY AS s(step, ord)
+                ),
+                true
+              );
+            END IF;
           ELSIF NEW.sr_status = 1 THEN
             NEW.process_status := 7;
 
@@ -486,7 +505,7 @@ pool.query(`
                   SELECT jsonb_agg(
                     jsonb_set(
                       jsonb_set(
-                        jsonb_set(step, ''{status}'', to_jsonb(''Not started yet''::text), true),
+                        jsonb_set(step, ''{status}'', ''7''::jsonb, true),
                         ''{action_by}'', ''null''::jsonb, true
                       ),
                       ''{action_date}'', ''null''::jsonb, true
@@ -516,7 +535,7 @@ pool.query(`
                   SELECT jsonb_agg(
                     jsonb_set(
                       jsonb_set(
-                        jsonb_set(step, ''{status}'', to_jsonb(''Not started yet''::text), true),
+                        jsonb_set(step, ''{status}'', ''7''::jsonb, true),
                         ''{action_by}'', ''null''::jsonb, true
                       ),
                       ''{action_date}'', ''null''::jsonb, true
@@ -552,6 +571,14 @@ pool.query(`
   BEGIN
     IF EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'ticket' AND column_name = 'sr_owner') THEN
       ALTER TABLE "ticket" RENAME COLUMN sr_owner TO sr_coordinator;
+    END IF;
+  END $$;
+
+  -- Ensure employee_code column exists in employee table
+  DO $$
+  BEGIN
+    IF EXISTS (SELECT FROM information_schema.tables WHERE table_schema = current_schema() AND table_name = 'employee') THEN
+      ALTER TABLE "employee" ADD COLUMN IF NOT EXISTS "employee_code" VARCHAR(100);
     END IF;
   END $$;
 

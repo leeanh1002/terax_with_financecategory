@@ -113,7 +113,55 @@ async function loadHomeDashboard() {
     // Load data
     await Promise.all([
         dashLoadNotifications(),
+        dashLoadStatCards(),
     ]);
+}
+
+// ---- Load Stat Cards Counts for Home Dashboard ----
+async function dashLoadStatCards() {
+    try {
+        const [reqRes, appRes, taskRes] = await Promise.all([
+            apiGet('/my-views/my-request').catch(() => ({ data: [] })),
+            apiGet('/my-views/my-approval').catch(() => ({ data: [] })),
+            apiGet('/my-views/my-task').catch(() => ({ data: [] }))
+        ]);
+
+        const reqData = (reqRes && Array.isArray(reqRes.data)) ? reqRes.data : [];
+        const appData = (appRes && Array.isArray(appRes.data)) ? appRes.data : [];
+        const taskData = (taskRes && Array.isArray(taskRes.data)) ? taskRes.data : [];
+
+        // My requests count
+        const myReqCount = reqData.length;
+        // My approvals count (Pending Approval)
+        const myAppCount = appData.filter(r => {
+            const s = typeof getApprovalStatusForUser === 'function' ? getApprovalStatusForUser(r) : 'Pending Approval';
+            return s === 'Pending Approval' || s === 'Pending';
+        }).length;
+        // My tasks count (active / not completed)
+        const myTaskCount = taskData.filter(r => {
+            const pNum = Number(r.process_status);
+            const pKey = String(r.process_status_key || '').toLowerCase();
+            return pNum !== 9 && pKey !== 'completed';
+        }).length;
+
+        const elReq = document.getElementById('stat-val-my_request');
+        if (elReq) {
+            elReq.textContent = formatNumber(myReqCount);
+            elReq.className = 'stat-card-value' + (myReqCount === 0 ? ' placeholder' : '');
+        }
+        const elApp = document.getElementById('stat-val-my_approval');
+        if (elApp) {
+            elApp.textContent = formatNumber(myAppCount);
+            elApp.className = 'stat-card-value' + (myAppCount === 0 ? ' placeholder' : '');
+        }
+        const elTask = document.getElementById('stat-val-my_task');
+        if (elTask) {
+            elTask.textContent = formatNumber(myTaskCount);
+            elTask.className = 'stat-card-value' + (myTaskCount === 0 ? ' placeholder' : '');
+        }
+    } catch (e) {
+        console.error('[Dashboard] Failed to load stat cards data:', e);
+    }
 }
 
 // ---- Stat Cards (placeholder for now) ----
