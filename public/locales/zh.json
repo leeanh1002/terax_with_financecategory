@@ -277,6 +277,7 @@
   "col.comment_date": "评论日期",
   "col.exchange_rate": "汇率",
   "col.value_before_vat": "金额（不含税）",
+  "col.vat": "VAT",
   "col.vat_value": "VAT金额",
   "col.process_start_date": "处理开始日期",
   "col.process_end_date": "处理结束日期",

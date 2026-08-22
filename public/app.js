@@ -12827,6 +12827,24 @@ async function openAddModal(moduleKey, initialData = null) {
 
 
 
+  // Auto-inject default company for all modules that have a my_company field if not already provided
+  if (authUser && authUser.company_id && mod && mod.fields) {
+    const compField = mod.fields.find(f => f.optionsFrom === 'my_company' || f.key === 'my_company' || f.key === 'company_id' || f.key === 'id__my_company' || f.key === 'company_entity');
+    if (compField && !initialData[compField.key]) {
+      if (compField.optionValue === 'company_shortname') {
+        const companies = selectCache['my_company'] || [];
+        const matched = companies.find(c => String(c.my_company_id) === String(authUser.company_id));
+        if (matched && matched.company_shortname) {
+          initialData[compField.key] = matched.company_shortname;
+        } else {
+          initialData[compField.key] = authUser.company_id;
+        }
+      } else {
+        initialData[compField.key] = authUser.company_id;
+      }
+    }
+  }
+
   // Auto-inject company_id defaults for request module
   if (['request', 'my_request', 'my_approval', 'my_task', 'my_team'].includes(moduleKey)) {
     // Always pre-warm my_company cache so the dropdown renders correctly
@@ -13356,6 +13374,10 @@ async function renderFieldHTML(moduleKey, fieldOrig, record) {
 
     if (optionsFrom) {
       opts = await getSelectOptions(optionsFrom);
+      if (optionsFrom === 'my_company') {
+        const optValKey = field.optionValue || 'my_company_id';
+        opts = opts.filter(o => Number(o.status) === 67 || String(o.status || '').toLowerCase() === 'active' || (!o.status && Number(o.status) !== 68 && String(o.status || '').toLowerCase() !== 'inactive'));
+      }
     }
 
     let currentSelection = [];
@@ -13558,7 +13580,7 @@ async function renderFieldHTML(moduleKey, fieldOrig, record) {
       let displayOpts = opts;
       if (sourceKey === 'my_company') {
         const pk = field.optionValue || 'my_company_id';
-        displayOpts = opts.filter(o => o.status === 'Active' || String(o[pk]) === String(val));
+        displayOpts = opts.filter(o => Number(o.status) === 67 || String(o.status || '').toLowerCase() === 'active' || (!o.status && Number(o.status) !== 68 && String(o.status || '').toLowerCase() !== 'inactive') || String(o[pk]) === String(val));
       } else if (sourceKey === 'employee' || sourceKey === 'employee_active') {
         const pk = field.optionValue || 'employee_id';
         displayOpts = opts.filter(o => Number(o.status) === 17 || String(o.status || '').toLowerCase() === 'active' || String(o[pk]) === String(val));
@@ -19486,7 +19508,7 @@ window.handleRequestCompanyChange = async function () {
     const policies = await getSelectOptions('policy');
     const companies = await getSelectOptions('my_company');
 
-    const compObj = companies.find(c => c.company_shortname === selectedCompany);
+    const compObj = companies.find(c => String(c.my_company_id) === String(selectedCompany) || c.company_shortname === selectedCompany);
     const companyId = compObj ? String(compObj.my_company_id) : null;
 
     const filteredPolicies = policies;
@@ -19519,12 +19541,12 @@ window.handlePaymentCompanyChange = async function () {
   const currencyEl = document.getElementById('f-currency');
   if (!companyEl || !currencyEl) return;
 
-  const companyShortname = companyEl.value;
-  if (!companyShortname) return;
+  const companyValue = companyEl.value;
+  if (!companyValue) return;
 
   try {
     const companies = await getSelectOptions('my_company');
-    const comp = companies.find(c => c.company_shortname === companyShortname);
+    const comp = companies.find(c => String(c.my_company_id) === String(companyValue) || c.company_shortname === companyValue);
     if (comp && comp.base_currency) {
       currencyEl.value = comp.base_currency;
 

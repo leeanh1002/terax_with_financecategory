@@ -298,7 +298,7 @@
   "col.value_before_vat": "Value (Ex. VAT)",
   "col.value_in_base_currency": "Value in Base Currency",
   "col.value_in_vnd": "Value (Ex. VAT) in Base Currency",
-  "col.vat": "VAT (%)",
+  "col.vat": "VAT",
   "col.vat_value": "VAT Value",
   "col.vat_value_in_vnd": "VAT Value in Base Currency",
   "col.view_name": "View Name",

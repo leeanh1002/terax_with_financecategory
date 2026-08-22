@@ -298,7 +298,7 @@
   "col.value_before_vat": "Giá trị (chưa VAT)",
   "col.value_in_base_currency": "Giá trị quy đổi",
   "col.value_in_vnd": "Giá trị (chưa VAT) quy đổi",
-  "col.vat": "Thuế VAT (%)",
+  "col.vat": "Thuế VAT",
   "col.vat_value": "Giá trị VAT",
   "col.vat_value_in_vnd": "Giá trị VAT quy đổi",
   "col.view_name": "Tên View",

@@ -635,7 +635,7 @@ const MODULES = {
     ],
     fields: [
       { key: 'request', label: 'REQUEST', type: 'select', optionsFrom: 'request', optionValue: 'request_id', optionLabel: 'description', required: true },
-      { key: 'my_company', label: 'MY COMPANY', type: 'select', optionsFrom: 'my_company', optionValue: 'my_company_id', optionLabel: 'company_shortname' },
+      { key: 'my_company', label: 'MY COMPANY', labelKey: 'col.my_company', type: 'select', optionsFrom: 'my_company', optionValue: 'my_company_id', optionLabel: 'company_shortname' },
       { key: 'department_id', label: 'DEPARTMENT', type: 'select', optionsFrom: 'department', optionValue: 'department_id', optionLabel: 'department_label' },
       { key: 'contract_name_or_description', label: 'CONTRACT NAME OR DESCRIPTION', type: 'textarea', full: true, required: true },
       { key: 'type', label: 'CONTRACT TYPE', type: 'select', options: [{ value: 69, label: 'Selling' }, { value: 70, label: 'Buying' }, { value: 71, label: 'Internal' }], required: true, onchange: 'handleContractTypeChange(this)' },
@@ -653,7 +653,7 @@ const MODULES = {
     detailFields: [
       { section: 'contract information' },
       { key: 'contract_id', label: 'CONTRACT ID' },
-      { key: 'my_company', label: 'MY COMPANY', optionsFrom: 'my_company', optionValue: 'my_company_id', optionLabel: 'company_shortname' },
+      { key: 'my_company', label: 'MY COMPANY', labelKey: 'col.my_company', optionsFrom: 'my_company', optionValue: 'my_company_id', optionLabel: 'company_shortname' },
       { key: 'department_id', label: 'DEPARTMENT', optionsFrom: 'department', optionValue: 'department_id', optionLabel: 'department_label' },
       { key: 'type', label: 'CONTRACT TYPE' },
       { key: 'operation_program_id', label: 'ACCOUNTING RULE', optionsFrom: 'operation_program' },
@@ -923,7 +923,7 @@ const MODULES = {
       { key: 'invoice_status', label: 'Invoice Status', labelKey: 'col.invoice_status', type: 'segmented', options: [{ value: 34, label: 'Draft' }, { value: 36, label: 'Issued' }, { value: 37, label: 'Paid' }, { value: 38, label: 'Void' }], defaultValue: 34 },
       { key: 'payment_method', label: 'Payment Method', type: 'text' },
       { key: 'invoice_date', label: 'Invoice Date', type: 'date', required: true },
-      { key: 'my_company', label: 'My Company', type: 'select', optionsFrom: 'my_company', optionValue: 'my_company_id' },
+      { key: 'my_company', label: 'MY COMPANY', labelKey: 'col.my_company', type: 'select', optionsFrom: 'my_company', optionValue: 'my_company_id', optionLabel: 'company_shortname' },
       { key: 'counter_party', label: 'Company', type: 'select', optionsFrom: 'company', optionValue: 'company_id' },
       { key: 'request_date', label: 'Request Date', type: 'date' },
       { key: 'invoice_request', label: 'Invoice Request', type: 'select', optionsFrom: 'request', optionValue: 'request_id', optionLabel: 'description', hidden: true },
@@ -946,7 +946,7 @@ const MODULES = {
       { key: 'payment_method', label: 'PAYMENT METHOD' },
       { key: 'invoice_type', label: 'INVOICE TYPE' },
       { key: 'invoice_date', label: 'INVOICE DATE' },
-      { key: 'my_company', label: 'MY COMPANY', optionsFrom: 'my_company', optionValue: 'my_company_id', full: true },
+      { key: 'my_company', label: 'MY COMPANY', labelKey: 'col.my_company', optionsFrom: 'my_company', optionValue: 'my_company_id', optionLabel: 'company_shortname', full: true },
       { key: 'counter_party', label: 'COMPANY', optionsFrom: 'company', optionValue: 'company_id', full: true },
       { section: 'financial information' },
       { key: 'currency', label: 'CURRENCY' },
@@ -1266,7 +1266,7 @@ const MODULES = {
     ],
     fields: [
       { section: 'service information' },
-      { key: 'my_company', label: 'MY COMPANY', labelKey: 'col.my_company', type: 'select', optionsFrom: 'my_company', optionValue: 'my_company_id', optionLabel: 'company_shortname', createReadonly: true, editReadonly: true },
+      { key: 'my_company', label: 'MY COMPANY', labelKey: 'col.my_company', type: 'select', optionsFrom: 'my_company', optionValue: 'my_company_id', optionLabel: 'company_shortname' },
       { key: 'service_name', label: 'SERVICE NAME', type: 'text', required: true },
       { key: 'service_type', label: 'SERVICE TYPE', type: 'select_with_add', onchange: 'handleServiceTypeChange()', required: true },
       { key: 'status', label: 'SERVICE STATUS', type: 'select', options: [{ value: 26, label: 'not_started_yet' }, { value: 27, label: 'on_going' }, { value: 28, label: 'going_to_expired' }, { value: 29, label: 'expired' }], defaultValue: 26 },
@@ -1313,7 +1313,7 @@ const MODULES = {
       { key: 'current_owner', label: 'Current Owner', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name' },
       { key: 'location', label: 'Location' },
       { key: 'request', label: 'Request', optionsFrom: 'request', optionValue: 'request_id', optionLabel: 'description' },
-      { key: 'id__my_company', label: 'My Company', optionsFrom: 'my_company', optionValue: 'my_company_id' }
+      { key: 'id__my_company', label: 'My Company', labelKey: 'col.my_company', optionsFrom: 'my_company', optionValue: 'my_company_id', optionLabel: 'company_shortname' }
     ],
     fields: [
       { section: 'asset information' },
@@ -1326,7 +1326,7 @@ const MODULES = {
       { section: 'ownership & location' },
       { key: 'current_owner', label: 'CURRENT OWNER', type: 'select', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name', required: true },
       { key: 'location', label: 'LOCATION', type: 'select', optionsFrom: 'my_location', optionValue: 'my_location_id', required: true },
-      { key: 'id__my_company', label: 'MY COMPANY', type: 'select', optionsFrom: 'my_company', optionValue: 'my_company_id' },
+      { key: 'id__my_company', label: 'MY COMPANY', labelKey: 'col.my_company', type: 'select', optionsFrom: 'my_company', optionValue: 'my_company_id', optionLabel: 'company_shortname' },
       { section: 'financial' },
       { key: 'purchase_date', label: 'PURCHASE DATE', type: 'date' },
       { key: 'purchase_cost', label: 'PURCHASE COST', type: 'text', oninput: 'handleAssetValueChange()', required: true },
@@ -1345,7 +1345,7 @@ const MODULES = {
       { section: 'ownership & location' },
       { key: 'current_owner', label: 'CURRENT OWNER' },
       { key: 'location', label: 'LOCATION' },
-      { key: 'id__my_company', label: 'MY COMPANY', optionsFrom: 'my_company', optionValue: 'my_company_id', full: true },
+      { key: 'id__my_company', label: 'MY COMPANY', labelKey: 'col.my_company', optionsFrom: 'my_company', optionValue: 'my_company_id', optionLabel: 'company_shortname', full: true },
       { section: 'financial' },
       { key: 'purchase_date', label: 'PURCHASE DATE' },
       { key: 'purchase_cost', label: 'PURCHASE COST' },

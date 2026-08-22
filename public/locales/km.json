@@ -256,6 +256,7 @@
   "col.cost_type": "ប្រភេទតម្លៃ",
   "col.exchange_rate": "អត្រាប្តូរប្រាក់",
   "col.value_before_vat": "តម្លៃ (មុន VAT)",
+  "col.vat": "VAT",
   "col.vat_value": "តម្លៃ VAT",
   "col.process_start_date": "ថ្ងៃចាប់ផ្តើមដំណើរការ",
   "col.process_end_date": "ថ្ងៃបញ្ចប់ដំណើរការ",

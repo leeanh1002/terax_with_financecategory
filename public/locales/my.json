@@ -256,6 +256,7 @@
   "col.cost_type": "ကုန်ကျစရိတ်အမျိုးအစား",
   "col.exchange_rate": "ငွေလဲနှုန်း",
   "col.value_before_vat": "တန်ဖိုး (VAT မပါ)",
+  "col.vat": "VAT",
   "col.vat_value": "VAT တန်ဖိုး",
   "col.process_start_date": "လုပ်ငန်းစတင်ရက်",
   "col.process_end_date": "လုပ်ငန်းပြီးဆုံးရက်",
