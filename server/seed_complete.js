@@ -223,12 +223,12 @@ const CREATOR = 'EMP-1001'; // Neo Duong
       if (proc) {
         const lvlApprovers = [proc.t1, proc.t2, proc.t3].filter(Boolean).slice(0, parseInt(proc.lvl));
         lvlApprovers.forEach((approver, li) => {
-          const st = srStatus === 3 || srStatus === 5 ? 'Approved'
-                   : srStatus === 4 ? 'Rejected'
-                   : srStatus === 6 ? 'Rejected'
-                   : srStatus === 1 ? 'Not started yet'
-                   : li === 0 ? pick(['Approved','Pending','Not started yet'])
-                   : 'Not started yet';
+          const st = srStatus === 3 || srStatus === 5 ? 3
+                   : srStatus === 4 ? 4
+                   : srStatus === 6 ? 4
+                   : srStatus === 1 ? 7
+                   : li === 0 ? pick([3, 2, 7])
+                   : 7;
           flowSteps.push({ level: li+1, approver, status: st, updated_at: randDate(30) });
         });
       }
@@ -243,7 +243,7 @@ const CREATOR = 'EMP-1001'; // Neo Duong
       `, [rid, policyId, requester, [owner],
           'Request for '+title+'. Submitted for departmental processing.',
           srStatus, pStatus, proc ? proc.lvl : '1',
-          JSON.stringify({steps: flowSteps}),
+          JSON.stringify({ steps: flowSteps, total_levels: flowSteps.length, current_level: 1 }),
           proc ? proc.t1 : null,
           proc ? proc.els : [],
           CREATOR, randDate(90)]);

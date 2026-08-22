@@ -352,13 +352,10 @@ async function resolveTicketApprovals(data, client) {
       });
     }
 
-    const auditLogs = [{ timestamp: tzTimeStr, user: data.requester || 'system', action: 'created ticket' }];
-
     data.processing_flow = JSON.stringify({
       total_levels: max_tiers,
       current_level: max_tiers > 0 ? 1 : 0,
-      steps: steps,
-      audit_log: auditLogs
+      steps: steps
     });
 
   } catch (err) {

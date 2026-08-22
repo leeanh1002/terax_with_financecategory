@@ -1242,9 +1242,7 @@ router.post('/execute', async (req, res) => {
           step.action_date = null;
         });
         const tzTimeStr = new Date().toISOString();
-        if (!flow.audit_log) flow.audit_log = [];
         logEntry = { timestamp: tzTimeStr, user: user.employee_id, action: 'submitted request' };
-        flow.audit_log.push(logEntry);
       } else {
         logEntry = { timestamp: new Date().toISOString(), user: user.employee_id, action: 'submitted request' };
       }
@@ -1274,9 +1272,7 @@ router.post('/execute', async (req, res) => {
           step.action_date = null;
         });
         const tzTimeStr = new Date().toISOString();
-        if (!flow.audit_log) flow.audit_log = [];
         logEntry = { timestamp: tzTimeStr, user: user.employee_id, action: 'withdrew request' };
-        flow.audit_log.push(logEntry);
       } else {
         logEntry = { timestamp: new Date().toISOString(), user: user.employee_id, action: 'withdrew request' };
       }
@@ -1386,10 +1382,7 @@ router.post('/execute', async (req, res) => {
 
             flow.steps[stepIdx].status = 3;
             flow.steps[stepIdx].action_by = user.employee_id;
-            flow.steps[stepIdx].action_date = tzTimeStr;
             const logMsg = JSON.stringify({ timestamp: tzTimeStr, user: user.employee_id, action: `approved Tier ${level}` }, null, 2);
-            flow.audit_log.push(JSON.parse(logMsg));
-
             logUpdates.push(logMsg);
 
             // If the user approved this level via override (i.e., not the designated approver),
@@ -1489,7 +1482,6 @@ router.post('/execute', async (req, res) => {
         flow.steps[stepIdx].action_by = user.employee_id;
         flow.steps[stepIdx].action_date = tzTimeStr;
         const logMsg = JSON.stringify({ timestamp: tzTimeStr, user: user.employee_id, action: `rejected Tier ${level}` }, null, 2);
-        flow.audit_log.push(JSON.parse(logMsg));
 
         let updateClauses = [
           `approval_flow = $2`, `sr_status = 4`,
@@ -1980,9 +1972,7 @@ router.post('/execute', async (req, res) => {
           step.status = 'Not started yet';
           step.history = [];
         });
-        if (!flow.audit_log) flow.audit_log = [];
         logEntry = { timestamp: tzTimeStr, user: user.employee_id, action: 'withdrew request' };
-        flow.audit_log.push(logEntry);
       } else {
         logEntry = { timestamp: new Date().toISOString(), user: user.employee_id, action: 'withdrew request' };
       }

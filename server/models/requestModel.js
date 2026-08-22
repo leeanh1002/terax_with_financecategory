@@ -185,15 +185,6 @@ class RequestModel {
         });
       }
 
-      const tzTimeStr = new Date().toISOString();
-      let auditLogs = (existingFlow && Array.isArray(existingFlow.audit_log)) ? existingFlow.audit_log : [];
-      if (auditLogs.length === 0) {
-        auditLogs.push({ timestamp: tzTimeStr, user: data.requester || 'system', action: 'created request' });
-      }
-      if (isSubmitted && !auditLogs.some(l => l.action && l.action.includes('submitted'))) {
-        auditLogs.push({ timestamp: tzTimeStr, user: data.requester || 'system', action: 'submitted request' });
-      }
-
       // Calculate current_level based on step statuses
       let currentLevel = 1;
       const nextPendingIdx = steps.findIndex(s => s.status === 2);
@@ -211,8 +202,7 @@ class RequestModel {
       data.approval_flow = JSON.stringify({
         total_levels: max_tiers,
         current_level: currentLevel,
-        steps: steps,
-        audit_log: auditLogs
+        steps: steps
       });
 
     } catch (err) {

@@ -414,7 +414,7 @@ pool.query(`
                   SELECT jsonb_agg(
                     jsonb_set(
                       jsonb_set(
-                        jsonb_set(step, ''{status}'', to_jsonb(''Not started yet''::text), true),
+                        jsonb_set(step, ''{status}'', ''7''::jsonb, true),
                         ''{action_by}'', ''null''::jsonb, true
                       ),
                       ''{action_date}'', ''null''::jsonb, true
@@ -450,7 +450,7 @@ pool.query(`
                   SELECT jsonb_agg(
                     jsonb_set(
                       jsonb_set(
-                        jsonb_set(step, ''{status}'', to_jsonb(''Not started yet''::text), true),
+                        jsonb_set(step, ''{status}'', ''7''::jsonb, true),
                         ''{action_by}'', ''null''::jsonb, true
                       ),
                       ''{action_date}'', ''null''::jsonb, true

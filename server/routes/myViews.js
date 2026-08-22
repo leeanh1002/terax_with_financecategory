@@ -276,7 +276,10 @@ router.get('/:viewType', async (req, res) => {
               SELECT 1
               FROM jsonb_array_elements(r.approval_flow->'steps') AS step
               WHERE (LOWER(step->>'approver') = $1 OR LOWER(step->>'approver') = $2)
-              AND step->>'status' IN ('2', '3', '4', '7')
+              AND (
+                step->>'status' IN ('2', '3', '4', '7')
+                OR LOWER(step->>'status') IN ('pending', 'pending approval', 'approved', 'rejected', 'not started yet', 'not started')
+              )
             )
           )
         ORDER BY r.sr_created_date DESC NULLS LAST
@@ -313,6 +316,7 @@ router.get('/:viewType', async (req, res) => {
             SELECT 1 
             FROM jsonb_array_elements(r.approval_flow->'steps') AS step 
             WHERE step->>'status' NOT IN ('3', '7')
+              AND LOWER(step->>'status') NOT IN ('approved', 'not started yet', 'not started')
           )
           AND r.sr_status NOT IN (1, 4, 6)
           ${isSuperAdmin ? '' : 'AND r.deleted_at IS NULL'}
