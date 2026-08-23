@@ -75,7 +75,7 @@ router.post('/login', async (req, res) => {
       const result = await pool.query(
         `SELECT employee_id, username, full_name, email, role, employee_level, position, department_id, company_id, password, app_user_enabled
          FROM EMPLOYEE 
-         WHERE (email = $1 OR username = $1) AND (status = 17 OR status IS NULL)`,
+         WHERE (LOWER(email) = LOWER($1) OR LOWER(username) = LOWER($1)) AND (status = 17 OR status IS NULL)`,
         [email]
       );
 
@@ -126,7 +126,7 @@ router.post('/login', async (req, res) => {
   }
 
   // Case B: Username / Email + Password Login
-  const targetId = login_id || req.body.email || req.body.username;
+  const targetId = (login_id || req.body.email || req.body.username || '').trim();
   if (!targetId) {
     return res.status(400).json({ error: 'Vui lòng nhập Username hoặc Email đăng nhập.' });
   }
@@ -135,7 +135,7 @@ router.post('/login', async (req, res) => {
     const result = await pool.query(
       `SELECT employee_id, username, full_name, email, role, employee_level, position, department_id, company_id, password, app_user_enabled
        FROM EMPLOYEE 
-       WHERE (email = $1 OR username = $1 OR employee_id = $1) AND (status = 17 OR status IS NULL)`,
+       WHERE (LOWER(email) = LOWER($1) OR LOWER(username) = LOWER($1) OR LOWER(employee_id) = LOWER($1)) AND (status = 17 OR status IS NULL)`,
       [targetId]
     );
 
@@ -332,7 +332,7 @@ router.get('/magic-login', async (req, res) => {
 
     const result = await pool.query(
       `SELECT employee_id, username, full_name, email, role, employee_level, position, department_id, company_id
-       FROM EMPLOYEE WHERE (email = $1 OR username = $1 OR employee_id = $1)`,
+       FROM EMPLOYEE WHERE (LOWER(email) = LOWER($1) OR LOWER(username) = LOWER($1) OR LOWER(employee_id) = LOWER($1))`,
       [targetEmail]
     );
 
@@ -374,7 +374,7 @@ router.get('/google/sso-callback', async (req, res) => {
     const result = await pool.query(
       `SELECT employee_id, username, full_name, email, role, employee_level, position, department_id, company_id
        FROM EMPLOYEE 
-       WHERE (email = $1 OR username = $1) AND (status = 17 OR status IS NULL)`,
+       WHERE (LOWER(email) = LOWER($1) OR LOWER(username) = LOWER($1)) AND (status = 17 OR status IS NULL)`,
       [targetEmail]
     );
 

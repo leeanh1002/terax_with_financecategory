@@ -878,6 +878,157 @@ function formatDateMON(val) {
   return `${day}-${monthStr}-${year}`;
 }
 
+function calculateRequestSLA(r, customPolicySLA = null) {
+  if (!r) {
+    const naText = typeof t === 'function' ? t('badge.sla_na', 'Không áp dụng SLA') : 'Không áp dụng SLA';
+    return { durationFormatted: '—', badgeLabel: naText, badgeClass: 'badge-blue', badgeStyle: 'background: #F3F4F6; color: #6B7280; border: 1px solid #E5E7EB;' };
+  }
+
+  let slaVal = customPolicySLA;
+  if (slaVal === null || slaVal === undefined || slaVal === '') {
+    slaVal = r.policy_sla;
+  }
+  if (slaVal === null || slaVal === undefined || slaVal === '') {
+    try {
+      if (typeof selectCache !== 'undefined' && selectCache['policy'] && r.request_type) {
+        const p = selectCache['policy'].find(x => String(x.policy_id) === String(r.request_type));
+        if (p && p.sla !== undefined && p.sla !== null && p.sla !== '') {
+          slaVal = p.sla;
+        }
+      }
+    } catch (e) { }
+  }
+
+  const numSLA = (slaVal !== null && slaVal !== undefined && slaVal !== '') ? Number(slaVal) : null;
+  const hasSLA = (numSLA !== null && !isNaN(numSLA) && numSLA > 0);
+
+  const startDateStr = r.process_start_date;
+  const endDateStr = r.process_end_date;
+
+  const unitDay = typeof t === 'function' ? t('unit.days', 'd') : 'd';
+  const unitHour = typeof t === 'function' ? t('unit.hours', 'h') : 'h';
+  const runningStr = typeof t === 'function' ? t('badge.sla_running', 'đang chạy') : 'đang chạy';
+  const naText = typeof t === 'function' ? t('badge.sla_na', 'Không áp dụng SLA') : 'Không áp dụng SLA';
+  const pendingText = typeof t === 'function' ? t('badge.sla_pending', 'Chưa bắt đầu') : 'Chưa bắt đầu';
+  const qualifiedText = typeof t === 'function' ? t('badge.sla_qualified', 'Đạt SLA') : 'Đạt SLA';
+  const breachedText = typeof t === 'function' ? t('badge.sla_breached', 'Trễ SLA') : 'Trễ SLA';
+  const inProgressText = typeof t === 'function' ? t('badge.sla_in_progress', 'Trong hạn') : 'Trong hạn';
+  const overdueText = typeof t === 'function' ? t('badge.sla_overdue', 'Quá hạn') : 'Quá hạn';
+
+  if (!startDateStr) {
+    return {
+      hasSLA,
+      slaDays: numSLA,
+      durationDays: null,
+      durationHours: null,
+      durationFormatted: '—',
+      status: 'pending',
+      badgeLabel: pendingText,
+      badgeClass: 'badge-blue',
+      badgeStyle: 'background: #F1F5F9; color: #64748B; border: 1px solid #CBD5E1;'
+    };
+  }
+
+  const startDate = new Date(startDateStr);
+  if (isNaN(startDate.getTime())) {
+    return {
+      hasSLA,
+      slaDays: numSLA,
+      durationDays: null,
+      durationHours: null,
+      durationFormatted: '—',
+      status: 'pending',
+      badgeLabel: pendingText,
+      badgeClass: 'badge-blue',
+      badgeStyle: 'background: #F1F5F9; color: #64748B; border: 1px solid #CBD5E1;'
+    };
+  }
+
+  const isCompleted = !!endDateStr;
+  const endDate = isCompleted ? new Date(endDateStr) : new Date();
+
+  const diffMs = Math.max(0, endDate.getTime() - startDate.getTime());
+  const durationHours = diffMs / (1000 * 60 * 60);
+  const durationDays = durationHours / 24;
+
+  let durationFormatted = '';
+  if (durationDays >= 1) {
+    durationFormatted = `${durationDays.toFixed(2)} ${unitDay} (${durationHours.toFixed(1)} ${unitHour})`;
+  } else {
+    durationFormatted = `${durationHours.toFixed(2)} ${unitHour} (${durationDays.toFixed(2)} ${unitDay})`;
+  }
+
+  if (!hasSLA) {
+    return {
+      hasSLA: false,
+      slaDays: null,
+      durationDays: Number(durationDays.toFixed(2)),
+      durationHours: Number(durationHours.toFixed(2)),
+      durationFormatted: isCompleted ? durationFormatted : `${durationFormatted} (${runningStr})`,
+      status: 'no_sla',
+      badgeLabel: naText,
+      badgeClass: 'badge-blue',
+      badgeStyle: 'background: #F3F4F6; color: #6B7280; border: 1px solid #E5E7EB;'
+    };
+  }
+
+  if (isCompleted) {
+    if (durationDays <= numSLA) {
+      return {
+        hasSLA: true,
+        slaDays: numSLA,
+        durationDays: Number(durationDays.toFixed(2)),
+        durationHours: Number(durationHours.toFixed(2)),
+        durationFormatted,
+        status: 'qualified',
+        badgeLabel: qualifiedText,
+        badgeClass: 'badge-active',
+        badgeStyle: 'background: #ECFDF5; color: #059669; border: 1px solid #A7F3D0;'
+      };
+    } else {
+      return {
+        hasSLA: true,
+        slaDays: numSLA,
+        durationDays: Number(durationDays.toFixed(2)),
+        durationHours: Number(durationHours.toFixed(2)),
+        durationFormatted,
+        status: 'breached',
+        badgeLabel: breachedText,
+        badgeClass: 'badge-inactive',
+        badgeStyle: 'background: #FEF2F2; color: #DC2626; border: 1px solid #FECACA;'
+      };
+    }
+  } else {
+    // In progress (now - start_date)
+    if (durationDays > numSLA) {
+      return {
+        hasSLA: true,
+        slaDays: numSLA,
+        durationDays: Number(durationDays.toFixed(2)),
+        durationHours: Number(durationHours.toFixed(2)),
+        durationFormatted: `${durationFormatted} (${runningStr})`,
+        status: 'overdue',
+        badgeLabel: overdueText,
+        badgeClass: 'badge-inactive',
+        badgeStyle: 'background: #FFF1F2; color: #E11D48; border: 1px solid #FDA4AF;'
+      };
+    } else {
+      return {
+        hasSLA: true,
+        slaDays: numSLA,
+        durationDays: Number(durationDays.toFixed(2)),
+        durationHours: Number(durationHours.toFixed(2)),
+        durationFormatted: `${durationFormatted} (${runningStr})`,
+        status: 'in_progress',
+        badgeLabel: inProgressText,
+        badgeClass: 'badge-yellow',
+        badgeStyle: 'background: #FFFBEB; color: #D97706; border: 1px solid #FDE68A;'
+      };
+    }
+  }
+}
+window.calculateRequestSLA = calculateRequestSLA;
+
 /**
  * Logic to determine if the current user can edit a specific record
  * This checks record-level BUSINESS RULES only (e.g. request status).
@@ -6322,6 +6473,31 @@ function buildSingleRowHTML(moduleKey, row, parentGroupId = '', visibleCols = nu
       return `<td class="col-${col.key}" data-label="${escapeHTML(col.label)}" style="font-size:10px; line-height:1.5; max-width:250px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; vertical-align:middle;" title="${escapeHTML(formattedLog)}">${formattedLog}</td>`;
     }
 
+    if (col.key === 'process_duration') {
+      const slaInfo = calculateRequestSLA(row);
+      let tdStyle = getStickyTableColumnStyle(moduleKey, col.key, false, mod);
+      return `<td class="col-${col.key}" data-label="${escapeHTML(col.label)}" style="${tdStyle} font-weight: 500; font-size: 12px; white-space: nowrap;">${escapeHTML(slaInfo.durationFormatted)}</td>`;
+    }
+
+    if (col.key === 'sla_status') {
+      const slaInfo = calculateRequestSLA(row);
+      let tdStyle = getStickyTableColumnStyle(moduleKey, col.key, false, mod);
+      return `<td class="col-${col.key}" data-label="${escapeHTML(col.label)}" style="${tdStyle}"><span class="badge ${slaInfo.badgeClass}" style="${slaInfo.badgeStyle || ''} padding: 4px 8px; font-weight: 600; font-size: 11px; display: inline-flex; align-items: center;">${escapeHTML(slaInfo.badgeLabel)}</span></td>`;
+    }
+
+    if (col.key === 'sla' || col.key === 'policy_sla') {
+      let tdStyle = getStickyTableColumnStyle(moduleKey, col.key, false, mod);
+      if (val !== undefined && val !== null && val !== '') {
+        const numVal = Number(val);
+        const unitDay = typeof t === 'function' ? t('unit.days', 'd') : 'd';
+        const disp = !isNaN(numVal) ? `${numVal.toFixed(2)} ${unitDay}` : String(val);
+        return `<td class="col-${col.key}" data-label="${escapeHTML(col.label)}" style="${tdStyle} font-weight: 600; font-size: 12px; white-space: nowrap;">${escapeHTML(disp)}</td>`;
+      } else {
+        const naText = typeof t === 'function' ? t('badge.sla_na', 'Không áp dụng SLA') : 'Không áp dụng SLA';
+        return `<td class="col-${col.key}" data-label="${escapeHTML(col.label)}" style="${tdStyle} color: #94A3B8; font-size: 12px; white-space: nowrap;">${escapeHTML(naText)}</td>`;
+      }
+    }
+
     if (['due_date', 'payment_date', 'start_date', 'end_date', 'purchase_date', 'contract_signed_date', 'transaction_date', 'invoice_date', 'close_date', 'create_date'].includes(col.key)) {
       val = formatDateMON(val);
     } else if (k.endsWith('_date') || l.includes('date') || (typeof val === 'string' && val.match(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/))) {
@@ -10081,6 +10257,20 @@ function buildDetailViewHTML(moduleKey, record) {
       }
       if (row.key === 'request_id') {
         val = window.getFormattedRequestCode(record);
+      } else if (row.key === 'process_duration') {
+        const slaInfo = calculateRequestSLA(record);
+        val = slaInfo.durationFormatted;
+      } else if (row.key === 'sla_status') {
+        const slaInfo = calculateRequestSLA(record);
+        val = `<span class="badge ${slaInfo.badgeClass}" style="${slaInfo.badgeStyle || ''} padding: 4px 10px; font-weight: 600; font-size: 12px; display: inline-flex; align-items: center;">${escapeHTML(slaInfo.badgeLabel)}</span>`;
+      } else if (row.key === 'policy_sla' || (row.key === 'sla' && moduleKey === 'policy')) {
+        let slaRaw = record.policy_sla !== undefined ? record.policy_sla : record.sla;
+        if (slaRaw !== undefined && slaRaw !== null && slaRaw !== '') {
+          const numSla = Number(slaRaw);
+          val = !isNaN(numSla) ? `${numSla.toFixed(2)} ${typeof t === 'function' ? t('unit.days', 'd') : 'd'}` : String(slaRaw);
+        } else {
+          val = typeof t === 'function' ? t('badge.sla_na', 'Không áp dụng SLA') : 'Không áp dụng SLA';
+        }
       } else if (row.key === 'non_standard') {
         val = (record.approval_level && record.approval_level.toLowerCase() === 'non-standard') ? 'True' : 'False';
       } else if (moduleKey === 'payment' && row.key === 'value_in_vnd') {
@@ -14029,6 +14219,18 @@ async function renderFieldHTML(moduleKey, fieldOrig, record) {
       const offset = d.getTimezoneOffset();
       const local = new Date(d.getTime() - (offset * 60 * 1000));
       extraAttrs += ` min="${local.toISOString().split('T')[0]}"`;
+    }
+    if (field.type === 'number') {
+      if (field.step) {
+        extraAttrs += ` step="${field.step}"`;
+      } else {
+        extraAttrs += ` step="0.01"`;
+      }
+      if (field.min !== undefined) extraAttrs += ` min="${field.min}"`;
+      if (field.max !== undefined) extraAttrs += ` max="${field.max}"`;
+    }
+    if (field.placeholder) {
+      extraAttrs += ` placeholder="${escapeHTML(field.placeholder)}"`;
     }
     html += `<input class="form-input" type="${field.type || 'text'}" id="f-${field.key}" name="${field.key}" value="${val}" ${onChangeStr} ${onInputStr} ${disabledAttr}${extraAttrs} />`;
   }

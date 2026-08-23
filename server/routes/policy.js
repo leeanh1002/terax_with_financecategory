@@ -109,22 +109,23 @@ router.post('/', async (req, res) => {
   const {
     policy_type, policy_name, description, procedure_file, procedure_link,
     tier1_approval, tier2_approval, tier3_approval, approval_level,
-    policy_lead, sr_owner, elements, company_id, department_id
+    policy_lead, sr_owner, elements, company_id, department_id, sla
   } = req.body;
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
     const id = await generateSequentialId('policy_and_program', client);
+    const slaVal = (sla !== undefined && sla !== null && sla !== '') ? Number(sla) : null;
     const result = await client.query(
       `INSERT INTO POLICY_AND_PROGRAM (
         policy_id, policy_type, policy_name, description, procedure_file, procedure_link,
         tier1_approval, tier2_approval, tier3_approval, approval_level, policy_lead, sr_owner, elements,
-        company_id, department_id
-      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING *`,
+        company_id, department_id, sla
+      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) RETURNING *`,
       [id, policy_type, policy_name, description, procedure_file, procedure_link,
        tier1_approval || null, tier2_approval || null, tier3_approval || null,
        approval_level, policy_lead, sr_owner || null, elements,
-       company_id || null, department_id || null]
+       company_id || null, department_id || null, slaVal]
     );
     await client.query('COMMIT');
     broadcastSSE('db_change', { action: 'insert', table: 'policy_and_program', record: result.rows[0] });
@@ -141,15 +142,17 @@ router.put('/:id', async (req, res) => {
   const {
     policy_type, policy_name, description, procedure_file, procedure_link,
     tier1_approval, tier2_approval, tier3_approval, approval_level,
-    policy_lead, sr_owner, elements, company_id, department_id
+    policy_lead, sr_owner, elements, company_id, department_id, sla
   } = req.body;
   const isSuperAdmin = req.user && req.user.role && req.user.role.toUpperCase() === 'SUPER ADMIN';
   try {
+    const slaVal = (sla !== undefined && sla !== null && sla !== '') ? Number(sla) : null;
     let query = `UPDATE POLICY_AND_PROGRAM SET
         policy_type=$1, policy_name=$2, description=$3, procedure_file=$4, procedure_link=$5,
         tier1_approval=$6, tier2_approval=$7, tier3_approval=$8, approval_level=$9,
-        policy_lead=$10, sr_owner=$11, elements=$12, company_id=$13, department_id=$14
-       WHERE policy_id=$15`;
+        policy_lead=$10, sr_owner=$11, elements=$12, company_id=$13, department_id=$14,
+        sla=$15
+       WHERE policy_id=$16`;
     if (!isSuperAdmin) {
       query += ` AND deleted_at IS NULL`;
     }
@@ -159,7 +162,7 @@ router.put('/:id', async (req, res) => {
       [policy_type, policy_name, description, procedure_file, procedure_link,
        tier1_approval || null, tier2_approval || null, tier3_approval || null,
        approval_level, policy_lead, sr_owner || null, elements,
-       company_id || null, department_id || null, req.params.id]
+       company_id || null, department_id || null, slaVal, req.params.id]
     );
     if (result.rows.length === 0) return res.status(404).json({ error: 'Not found' });
     broadcastSSE('db_change', { action: 'update', table: 'policy_and_program', record: result.rows[0] });

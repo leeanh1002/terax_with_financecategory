@@ -185,6 +185,17 @@ pool.query(`
       EXECUTE 'ALTER TABLE "policy_and_program" ADD COLUMN department_id TEXT';
     END IF;
 
+    -- Add sla to policy_and_program table
+    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'policy_and_program' AND column_name = 'sla') THEN
+      EXECUTE 'ALTER TABLE "policy_and_program" ADD COLUMN sla numeric(10,2)';
+    ELSE
+      BEGIN
+        EXECUTE 'ALTER TABLE "policy_and_program" ALTER COLUMN sla TYPE numeric(10,2) USING sla::numeric(10,2)';
+      EXCEPTION WHEN OTHERS THEN
+        NULL;
+      END;
+    END IF;
+
     -- Add department_code to department table
     IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'department' AND column_name = 'department_code') THEN
       IF EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'department' AND column_name = 'deparment_code') THEN

@@ -247,7 +247,7 @@ router.get('/:viewType', async (req, res) => {
     if (viewType === 'my-request') {
       // My request: user is Requester or Sr creator (support employee_id and email)
       query = `
-        SELECT r.*, mc.company_shortname as company_id, p.policy_name 
+        SELECT r.*, mc.company_shortname as company_id, p.policy_name, p.sla as policy_sla 
         FROM request r
         LEFT JOIN employee e ON r.requester = e.employee_id
         LEFT JOIN my_company mc ON e.company_id = mc.my_company_id
@@ -264,7 +264,7 @@ router.get('/:viewType', async (req, res) => {
     } else if (viewType === 'my-approval') {
       // My approvals: user is approver (ID or Email), excludes Draft (1), views pending and approved/rejected history
       query = `
-        SELECT r.*, mc.company_shortname as company_id, p.policy_name 
+        SELECT r.*, mc.company_shortname as company_id, p.policy_name, p.sla as policy_sla 
         FROM request r
         LEFT JOIN employee e ON r.requester = e.employee_id
         LEFT JOIN my_company mc ON e.company_id = mc.my_company_id
@@ -289,7 +289,7 @@ router.get('/:viewType', async (req, res) => {
     } else if (viewType === 'my-task') {
       // My Process Owner: user is in sr_owner (ID or Email) and request is Approved (3) or Closed (5)
       query = `
-        SELECT r.*, mc.company_shortname as company_id, p.policy_name 
+        SELECT r.*, mc.company_shortname as company_id, p.policy_name, p.sla as policy_sla 
         FROM request r
         LEFT JOIN employee e ON r.requester = e.employee_id
         LEFT JOIN my_company mc ON e.company_id = mc.my_company_id
@@ -306,7 +306,7 @@ router.get('/:viewType', async (req, res) => {
     } else if (viewType === 'my-team') {
       // My Process / My Team: user is policy lead (ID or Email), prior steps Approved, excludes Draft (1), Rejected (4), Cancelled (6)
       query = `
-        SELECT r.*, mc.company_shortname as company_id, p.policy_name 
+        SELECT r.*, mc.company_shortname as company_id, p.policy_name, p.sla as policy_sla 
         FROM request r
         LEFT JOIN employee e ON r.requester = e.employee_id
         LEFT JOIN my_company mc ON e.company_id = mc.my_company_id

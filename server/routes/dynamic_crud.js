@@ -1286,7 +1286,7 @@ router.get('/:tableName', async (req, res) => {
       ) AS "${tableName}"`;
     } else if (tableName === 'request') {
       baseTableOrCTE = `(
-        SELECT r.*, mc.company_shortname as company_id, p.policy_name, p.approval_level as policy_approval_level, p.elements as policy_elements,
+        SELECT r.*, mc.company_shortname as company_id, p.policy_name, p.approval_level as policy_approval_level, p.elements as policy_elements, p.sla as policy_sla,
           sc_sr.status_key AS sr_status_key, sc_sr.color_code AS sr_status_color,
           sc_proc.status_key AS process_status_key, sc_proc.color_code AS process_status_color,
           (CASE WHEN LOWER(COALESCE(e.status::text, '')) IN ('inactive', '18') THEN COALESCE(e.email, e.username, e.full_name) ELSE CASE WHEN e.email IS NOT NULL AND e.email <> '' THEN e.full_name || ' (' || e.email || ')' ELSE e.full_name END END) as requester_name, 
