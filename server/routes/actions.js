@@ -1541,6 +1541,7 @@ router.post('/execute', async (req, res) => {
 
             flow.steps[stepIdx].status = 3;
             flow.steps[stepIdx].action_by = user.employee_id;
+            flow.steps[stepIdx].action_date = tzTimeStr;
             const logMsg = JSON.stringify({ timestamp: tzTimeStr, user: user.employee_id, action: `approved Tier ${level}` }, null, 2);
             logUpdates.push(logMsg);
 
