@@ -16392,11 +16392,11 @@ window.isActionAllowed = function (viewName, actionId) {
 };
 
 window.isActionAllowedWithContext = function (childKey, actionId, parentKey) {
-  if (!window.userActionPermissions) return false;
+  if (!window.userActionPermissions) return true;
 
   const actionRules = window.userActionPermissions[actionId.toLowerCase()];
   if (!actionRules) {
-    return false;
+    return true;
   }
 
   // Check context-specific rule first (e.g. 'expense@request')
@@ -16421,7 +16421,7 @@ window.isActionAllowedWithContext = function (childKey, actionId, parentKey) {
     return actionRules['*'];
   }
 
-  return false;
+  return true;
 };
 
 window.isChildTableActionAllowed = function (childKey, actionId, parentKey = currentModule) {
