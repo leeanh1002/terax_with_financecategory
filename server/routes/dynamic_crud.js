@@ -1454,12 +1454,14 @@ router.get('/:tableName', async (req, res) => {
         service: ['company_id', 'requester', 'value', 'currency', 'value_in_base_currency'],
         mtr: ['company_id', 'currency', 'account_number', 'account_status', 'value_in_base_currency', 'payment_id'],
         payment: ['company_id', 'company', 'requester', 'value_in_vnd'],
-
+        contract: ['contract_label', 'company_shortname', 'total_value', 'value_before_vat_in_base_currency', 'vat_value_in_base_currency', 'company_id'],
+        invoice: ['company_shortname', 'company_id'],
+        finance_logs: ['reference_label'],
         request: ['company_id', 'policy_name', 'policy_approval_level', 'policy_elements', 'requester_name', 'sr_creater_name', 'policy_lead_name', 'sr_owner_name'],
         my_company: ['department', 'employee', 'account', 'policy', 'my_location', 'operation_program'],
-        employee: ['company_shortname', 'department_name'],
-        employee_active: ['company_shortname', 'department_name'],
-        department: ['company_shortname'],
+        employee: ['company_shortname', 'department_name', 'display_label'],
+        employee_active: ['company_shortname', 'department_name', 'display_label'],
+        department: ['company_shortname', 'type', 'department_label'],
         finance: ['opening_debit', 'opening_credit', 'in_period_debit', 'in_period_credit', 'closing_debit', 'closing_credit', 'closing_balance']
       };
       const customCols = customColsMap[tableName] || [];

@@ -187,6 +187,7 @@
   "col.position": "ရာထူး",
   "col.employee_level": "အဆင့်",
   "col.department_name": "ဌာန",
+  "col.department_type": "ဌာနအမျိုးအစား",
   "col.company_shortname": "ကုမ္ပဏီ",
   "col.company_fullname": "အမည်အပြည့်",
   "col.location_base": "တည်နေရာ",

@@ -1732,10 +1732,12 @@ CREATE VIEW public.v_department AS
  SELECT d.department_id,
     d.department_name,
     d.department_code,
+    d.type,
     d.manager_email,
     d.company_id,
     d.log,
     d.deleted_at,
+    c.company_shortname,
     concat(d.department_name, ' | ', c.company_shortname) AS department_label
    FROM (public.department d
      LEFT JOIN public.my_company c ON (((c.my_company_id)::text = (d.company_id)::text)));
