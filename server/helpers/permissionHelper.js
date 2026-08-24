@@ -134,6 +134,14 @@ async function checkPermission(ruleType, ruleName, user, viewName = null) {
       // 1. Email exception (highest priority)
       if (match(rule.exceptions, user.email)) return true;
 
+      // Dynamic placeholders like [sr_creater] / [requester] for add actions apply to any authenticated creator
+      if (rule.roles) {
+        const roleList = (Array.isArray(rule.roles) ? rule.roles : rule.roles.split(',')).map(s => s.trim().toLowerCase());
+        if (roleList.some(r => r === '[requester]' || r === '[sr_creater]' || r === 'requester' || r === 'sr_creater')) {
+          return true;
+        }
+      }
+
       // 2. Role match
       if (match(rule.roles, user.role)) return true;
 

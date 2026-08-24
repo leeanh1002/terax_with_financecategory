@@ -1069,18 +1069,28 @@ function shouldShowRequestChildTables(moduleKey, record) {
   const isActualRequest = requestViews.includes(String(moduleKey || '').toLowerCase());
   if (!isActualRequest) return true;
 
+  const view = String(moduleKey || '').toLowerCase();
+  if (view === 'my_task' || view === 'my_team') {
+    return true;
+  }
+
+  const srStatusNum = Number(record?.sr_status);
   const processStatus = String(record?.process_status || '').trim().toLowerCase();
   const processStatusKey = String(record?.process_status_key || '').trim().toLowerCase();
   const processStatusNum = Number(record?.process_status);
-  return ['processing', 'completed'].includes(processStatus) ||
-    ['processing', 'completed'].includes(processStatusKey) ||
-    [8, 9].includes(processStatusNum);
+
+  return [3, 5].includes(srStatusNum) ||
+    ['approved', 'closed'].includes(String(record?.sr_status || '').toLowerCase()) ||
+    ['not started', 'not started yet', 'processing', 'completed'].includes(processStatus) ||
+    ['not started', 'not started yet', 'processing', 'completed'].includes(processStatusKey) ||
+    [7, 8, 9].includes(processStatusNum);
 }
 
 function getAllowedDetailChildModules(moduleKey, record, childModules) {
   if (shouldShowRequestChildTables(moduleKey, record)) return childModules;
 
   return childModules.filter(childKey =>
+    childKey === 'target_table' ||
     childKey === 'comment' ||
     childKey === 'ticket_comment' ||
     childKey === 'logs'
@@ -1228,6 +1238,9 @@ function canUserEditRecord(moduleKey, record) {
       if (parentRequest) {
         const processStatus = Number(parentRequest.process_status);
         const userEmpId = (authUser.employee_id || '').toLowerCase();
+        const userEmail = (authUser.email || '').toLowerCase();
+        const userUsername = (authUser.username || '').toLowerCase();
+        const userIds = [userEmpId, userEmail, userUsername].filter(Boolean);
 
         const requester = (parentRequest.requester || '').toLowerCase();
         const creator = (parentRequest.sr_creater || '').toLowerCase();
@@ -1236,8 +1249,13 @@ function canUserEditRecord(moduleKey, record) {
           : (parentRequest.sr_owner ? [parentRequest.sr_owner.toLowerCase()] : []);
         const policyLead = (parentRequest.policy_lead || '').toLowerCase();
 
-        // Processing / Completed: SR Owner or Policy Lead can edit child records
-        const isProcessHandler = (processStatus === 8 || processStatus === 9 || ['processing', 'completed'].includes(String(parentRequest.process_status || '').toLowerCase())) && (srOwnerArr.includes(userEmpId) || userEmpId === policyLead);
+        // Not started yet (7), Processing (8), or Completed (9): SR Owner or Policy Lead can edit child records
+        const isProcessHandler = (
+          [7, 8, 9].includes(processStatus) ||
+          ['not started yet', 'not started', 'processing', 'completed'].includes(String(parentRequest.process_status || '').toLowerCase())
+        ) && (
+          srOwnerArr.some(o => userIds.includes(o)) || userIds.includes(policyLead)
+        );
 
         if (!isProcessHandler) {
           return false;
@@ -1368,6 +1386,9 @@ function canUserDeleteRecord(moduleKey, record) {
       if (parentRequest) {
         const processStatus = Number(parentRequest.process_status);
         const userEmpId = (authUser.employee_id || '').toLowerCase();
+        const userEmail = (authUser.email || '').toLowerCase();
+        const userUsername = (authUser.username || '').toLowerCase();
+        const userIds = [userEmpId, userEmail, userUsername].filter(Boolean);
 
         const requester = (parentRequest.requester || '').toLowerCase();
         const creator = (parentRequest.sr_creater || '').toLowerCase();
@@ -1376,8 +1397,13 @@ function canUserDeleteRecord(moduleKey, record) {
           : (parentRequest.sr_owner ? [parentRequest.sr_owner.toLowerCase()] : []);
         const policyLead = (parentRequest.policy_lead || '').toLowerCase();
 
-        // Processing / Completed: SR Owner or Policy Lead can delete child records
-        const isProcessHandler = (processStatus === 8 || processStatus === 9 || ['processing', 'completed'].includes(String(parentRequest.process_status || '').toLowerCase())) && (srOwnerArr.includes(userEmpId) || userEmpId === policyLead);
+        // Not started yet (7), Processing (8), or Completed (9): SR Owner or Policy Lead can delete child records
+        const isProcessHandler = (
+          [7, 8, 9].includes(processStatus) ||
+          ['not started yet', 'not started', 'processing', 'completed'].includes(String(parentRequest.process_status || '').toLowerCase())
+        ) && (
+          srOwnerArr.some(o => userIds.includes(o)) || userIds.includes(policyLead)
+        );
 
         if (!isProcessHandler) {
           return false;
@@ -16470,20 +16496,7 @@ window.isChildTableActionAllowed = function (childKey, actionId, parentKey = cur
     return false;
   }
 
-  if (
-    actionId === 'add' &&
-    ['my_task', 'my_team'].includes(hashModule) &&
-    currentRecord &&
-    (
-      String(currentRecord.process_status || '').trim().toLowerCase() === 'completed' ||
-      String(currentRecord.process_status_key || '').trim().toLowerCase() === 'completed' ||
-      Number(currentRecord.process_status) === 9
-    )
-  ) {
-    return false;
-  }
-
-  if (authUser.role && authUser.role.toUpperCase() === 'SUPER ADMIN') {
+  if (authUser && authUser.role && authUser.role.toUpperCase() === 'SUPER ADMIN') {
     return isActionAllowedWithContext(childKey, actionId, normalizedParentKey);
   }
 
@@ -16493,8 +16506,8 @@ window.isChildTableActionAllowed = function (childKey, actionId, parentKey = cur
   }
 
   // Restrict elements tables 'add' action:
-  // - my_task: only the sr_owner of the request
-  // - my_team: only the policy_lead of the request
+  // - my_task: only the sr_owner or policy_lead of the request
+  // - my_team: only the policy_lead or sr_owner of the request
   // - my_request and all other views: hidden
   if (actionId === 'add') {
     const hashModule = window.location.hash.replace('#', '').split('/')[0];
@@ -16502,22 +16515,28 @@ window.isChildTableActionAllowed = function (childKey, actionId, parentKey = cur
     if (!allowedAddViews.includes(hashModule)) {
       return false;
     }
-    // For my_task: only sr_owner can add
-    if (hashModule === 'my_task' && currentRecord) {
-      const userEmpId = (authUser.employee_id || '').toLowerCase();
+    const userEmpId = (authUser?.employee_id || '').toLowerCase();
+    const userEmail = (authUser?.email || '').toLowerCase();
+    const userUsername = (authUser?.username || '').toLowerCase();
+    const userIds = [userEmpId, userEmail, userUsername].filter(Boolean);
 
+    // For my_task: sr_owner or policy_lead can add
+    if (hashModule === 'my_task' && currentRecord) {
       const srOwnerArr = Array.isArray(currentRecord.sr_owner)
         ? currentRecord.sr_owner.map(s => s.toLowerCase())
         : (currentRecord.sr_owner ? [currentRecord.sr_owner.toLowerCase()] : []);
-      if (!srOwnerArr.includes(userEmpId) && (authUser.role || '').toUpperCase() !== 'SUPER ADMIN') {
+      const policyLead = (currentRecord.policy_lead || '').toLowerCase();
+      if (!srOwnerArr.some(o => userIds.includes(o)) && !userIds.includes(policyLead) && (authUser?.role || '').toUpperCase() !== 'SUPER ADMIN') {
         return false;
       }
     }
-    // For my_team: only policy_lead can add
+    // For my_team: policy_lead or sr_owner can add
     if (hashModule === 'my_team' && currentRecord) {
-      const userEmpId = (authUser.employee_id || '').toLowerCase();
+      const srOwnerArr = Array.isArray(currentRecord.sr_owner)
+        ? currentRecord.sr_owner.map(s => s.toLowerCase())
+        : (currentRecord.sr_owner ? [currentRecord.sr_owner.toLowerCase()] : []);
       const policyLead = (currentRecord.policy_lead || '').toLowerCase();
-      if (userEmpId !== policyLead && (authUser.role || '').toUpperCase() !== 'SUPER ADMIN') {
+      if (!userIds.includes(policyLead) && !srOwnerArr.some(o => userIds.includes(o)) && (authUser?.role || '').toUpperCase() !== 'SUPER ADMIN') {
         return false;
       }
     }
@@ -16526,29 +16545,35 @@ window.isChildTableActionAllowed = function (childKey, actionId, parentKey = cur
   const isRequestParent = ['request', 'my_request', 'my_approval', 'my_task', 'my_team'].includes(normalizedParentKey);
   if (isRequestParent && currentRecord && currentView === 'detail') {
     const processStatus = Number(currentRecord.process_status);
+    const isNotStarted = processStatus === 7 || ['not started yet', 'not started'].includes(String(currentRecord.process_status || '').toLowerCase());
     const isProcessing = processStatus === 8 || String(currentRecord.process_status || '').toLowerCase() === 'processing';
     const isCompleted = processStatus === 9 || String(currentRecord.process_status || '').toLowerCase() === 'completed';
 
-    const userEmpId = (authUser.employee_id || '').toLowerCase();
+    const userEmpId = (authUser?.employee_id || '').toLowerCase();
+    const userEmail = (authUser?.email || '').toLowerCase();
+    const userUsername = (authUser?.username || '').toLowerCase();
+    const userIds = [userEmpId, userEmail, userUsername].filter(Boolean);
 
     const requester = (currentRecord.requester || '').toLowerCase();
     const creator = (currentRecord.sr_creater || '').toLowerCase();
-    // sr_owner is now TEXT[] — normalize for comparison
     const srOwnerArr = Array.isArray(currentRecord.sr_owner)
       ? currentRecord.sr_owner.map(s => s.toLowerCase())
       : (currentRecord.sr_owner ? [currentRecord.sr_owner.toLowerCase()] : []);
     const policyLead = (currentRecord.policy_lead || '').toLowerCase();
 
-    // Processing / Completed: SR Owner or Policy Lead can add/duplicate child records
-    // Exception: assigned_task Add is only allowed in 'processing' status (not completed)
+    const isUserOwnerOrLead = srOwnerArr.some(o => userIds.includes(o)) || userIds.includes(policyLead);
+
+    // In Not Started (7), Processing (8), or Completed (9): SR Owner or Policy Lead can add/duplicate child records
+    // Exception: assigned_task Add is allowed in 'not started' and 'processing' status
     const isProcessHandler = childKey === 'assigned_task'
-      ? (isProcessing && (srOwnerArr.includes(userEmpId) || userEmpId === policyLead))
-      : ((isProcessing || isCompleted) && (srOwnerArr.includes(userEmpId) || userEmpId === policyLead));
+      ? ((isNotStarted || isProcessing) && isUserOwnerOrLead)
+      : ((isNotStarted || isProcessing || isCompleted) && isUserOwnerOrLead);
 
     // Draft / Pending Approval: allowed to configure target_table
+    const srStatus = Number(currentRecord.sr_status);
     const isTargetTableConfigurePhase = childKey === 'target_table' &&
-      (['draft', 'not started yet', 'pending approval', 'pending'].includes(processStatus)) &&
-      (userEmpId === requester || userEmpId === creator || srOwnerArr.includes(userEmpId) || userEmpId === policyLead);
+      ([1, 2, 4].includes(srStatus) || ['draft', 'pending approval', 'rejected', 'pending'].includes(String(currentRecord.sr_status || '').toLowerCase())) &&
+      (userIds.includes(requester) || userIds.includes(creator) || isUserOwnerOrLead);
 
     if (isProcessHandler || isTargetTableConfigurePhase) {
       return isActionAllowedWithContext(childKey, actionId, normalizedParentKey);

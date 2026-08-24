@@ -1952,7 +1952,9 @@ router.post('/:tableName', async (req, res) => {
   // Validate incoming data using Zod schema (if defined for the table)
   const validationErrors = validateTableData(tableName, data, false);
   if (validationErrors) {
-    return res.status(400).json({ error: 'Dữ liệu không hợp lệ', details: validationErrors });
+    const errorDetails = Object.entries(validationErrors).map(([field, msg]) => `${field}: ${msg}`).join(', ');
+    console.warn(`[validation] tableName=${tableName} validationErrors:`, validationErrors, `data:`, data);
+    return res.status(400).json({ error: `Dữ liệu không hợp lệ: ${errorDetails}`, details: validationErrors });
   }
   const pk = getPrimaryKey(tableName);
   let dbCols = await getTableColumns(tableName);
@@ -2387,7 +2389,9 @@ router.put('/:tableName/:id', async (req, res) => {
   // Validate incoming data using Zod schema (if defined for the table)
   const validationErrors = validateTableData(tableName, data, true);
   if (validationErrors) {
-    return res.status(400).json({ error: 'Dữ liệu không hợp lệ', details: validationErrors });
+    const errorDetails = Object.entries(validationErrors).map(([field, msg]) => `${field}: ${msg}`).join(', ');
+    console.warn(`[validation] tableName=${tableName} (update) validationErrors:`, validationErrors, `data:`, data);
+    return res.status(400).json({ error: `Dữ liệu không hợp lệ: ${errorDetails}`, details: validationErrors });
   }
 
   let dbCols = await getTableColumns(tableName);
