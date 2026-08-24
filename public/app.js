@@ -1834,7 +1834,7 @@ async function getSelectOptions(moduleKey) {
   if (!mod) return [];
 
   let endpointUrl = mod.endpoint;
-  if (['employee', 'my_company', 'department', 'policy', 'operation_program', 'account', 'cms_currency'].includes(moduleKey)) {
+  if (['company', 'employee', 'my_company', 'department', 'policy', 'operation_program', 'account', 'cms_currency'].includes(moduleKey)) {
     endpointUrl += (endpointUrl.includes('?') ? '&' : '?') + 'limit=10000';
   }
   if (moduleKey === 'my_company') {
@@ -2247,7 +2247,13 @@ function resolveLookupValue(moduleKey, fieldKey, val) {
   if (fieldKey === 'country') return val;
   if (fieldKey === 'finance_splits') return val;
 
-  if (fieldKey === 'counter_party') {
+  if (fieldKey === 'counter_party' || fieldKey === 'pay_to' || fieldKey === 'pay_from') {
+    if (typeof val === 'string' && (val.startsWith('Employee | ') || val.startsWith('Company | '))) {
+      return val;
+    }
+    if (typeof val === 'string' && (val.trim() === 'Counter party (Company or Individual)' || val.trim() === '—')) {
+      return '';
+    }
     let parsed = null;
     try {
       let cleanVal = val;
@@ -2415,7 +2421,7 @@ function resolveLookupValue(moduleKey, fieldKey, val) {
   }
 
   // --- OVERRIDE FOR COMPANY/SUPPLIER & COUNTER PARTY ---
-  const isCompanyField = ['company_id', 'my_company', 'company_entity', 'company_shortname', 'vendor', 'customer', 'partner', 'company', 'counter_party'].includes(fieldKey) || (topOptionsFrom === 'my_company' || topOptionsFrom === 'company');
+  const isCompanyField = ['company_id', 'my_company', 'company_entity', 'company_shortname', 'vendor', 'customer', 'partner', 'company'].includes(fieldKey) || (topOptionsFrom === 'my_company' || topOptionsFrom === 'company');
   if (isCompanyField) {
     let lookupVal = val;
     let typeVal = 'company';
@@ -2608,7 +2614,7 @@ function resolveLookupValue(moduleKey, fieldKey, val) {
       fallbackLabelKey = 'full_name';
     }
     // 2. Company / Customer Lookups
-    else if (['company_id', 'vendor', 'customer', 'partner', 'my_company', 'company', 'company_entity', 'counter_party', 'company_shortname'].includes(fieldKey)) {
+    else if (['company_id', 'vendor', 'customer', 'partner', 'my_company', 'company', 'company_entity', 'company_shortname'].includes(fieldKey)) {
       if (selectCache['my_company']) {
         if (!selectCache['my_company_index_id'] || selectCache['my_company_index_id']._lastLength !== selectCache['my_company'].length) {
           const idMap = new Map();
@@ -6480,23 +6486,33 @@ window.resolveVirtualColumn = function (moduleKey, colKey, row) {
     }
   }
   if (moduleKey === 'payment') {
-    if (colKey === 'counter_party' || colKey === 'pay_to') {
-      if (row.counter_party) {
-        return resolveLookupValue('payment', 'counter_party', row.counter_party);
+    if (colKey === 'counter_party' || colKey === 'pay_to' || colKey === 'pay_from') {
+      const rawCp = row.counter_party;
+      let resolvedCp = '';
+      if (rawCp && rawCp !== 'Counter party (Company or Individual)' && rawCp !== 'Employee' && rawCp !== 'Company' && rawCp !== '—') {
+        resolvedCp = resolveLookupValue('payment', 'counter_party', rawCp);
+      }
+      if (resolvedCp && resolvedCp !== rawCp && resolvedCp !== 'Counter party (Company or Individual)' && resolvedCp !== '—') {
+        return resolvedCp;
       }
       const empVal = row.employee;
       const compVal = row.company;
       if (empVal && empVal !== '—') {
         const empOpts = window.selectCache && window.selectCache['employee'] ? window.selectCache['employee'] : [];
-        const emp = empOpts.find(e => String(e.employee_id) === String(empVal) || String(e.email) === String(empVal));
-        if (emp) return `Employee | ${emp.full_name || empVal}`;
+        const emp = empOpts.find(e => String(e.employee_id) === String(empVal) || String(e.email) === String(empVal) || String(e.username) === String(empVal));
+        if (emp) return `Employee | ${emp.full_name || emp.email || empVal}`;
         return `Employee | ${empVal}`;
       }
       if (compVal && compVal !== '—') {
         const compOpts = window.selectCache && window.selectCache['company'] ? window.selectCache['company'] : [];
-        const comp = compOpts.find(c => String(c.company_id) === String(compVal));
+        const myCompOpts = window.selectCache && window.selectCache['my_company'] ? window.selectCache['my_company'] : [];
+        const comp = (compOpts && compOpts.find(c => String(c.company_id) === String(compVal))) ||
+                     (myCompOpts && myCompOpts.find(c => String(c.my_company_id) === String(compVal)));
         if (comp) return `Company | ${comp.company_shortname || comp.company_fullname || compVal}`;
         return `Company | ${compVal}`;
+      }
+      if (resolvedCp && resolvedCp !== 'Counter party (Company or Individual)' && resolvedCp !== '—') {
+        return resolvedCp;
       }
       return '';
     }
