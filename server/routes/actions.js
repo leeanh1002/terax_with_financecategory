@@ -10,7 +10,7 @@ const hashidHelper = require('../helpers/hashidHelper');
 const executeSchema = z.object({
   action_id: z.string(),
   table_name: z.string(),
-  record_id: z.string(),
+  record_id: z.union([z.string(), z.number()]).transform(val => String(val)),
   view: z.string().optional().nullable(),
   data: z.any().optional()
 });
@@ -1082,25 +1082,27 @@ router.get('/request/:id/all-ratings', async (req, res) => {
 router.post('/execute', async (req, res) => {
   console.log('--- EXECUTE ACTION CALLED ---');
   console.log('Body:', req.body);
-  const parseResult = executeSchema.safeParse(req.body);
-  if (!parseResult.success) {
-    return res.status(400).json({ error: 'Payload không hợp lệ: ' + parseResult.error.errors.map(e => e.message).join(', ') });
-  }
-  let { action_id, table_name, record_id, view } = req.body;
-  table_name = getBaseTable(table_name);
-  if (!isValidTable(table_name)) {
-    return res.status(403).json({ error: `Access denied: table '${table_name}' is invalid or restricted.` });
-  }
-  const user = req.user;
-  if (!user) return res.status(401).json({ error: 'Unauthorized' });
+  try {
+    const parseResult = executeSchema.safeParse(req.body);
+    if (!parseResult.success) {
+      const issues = parseResult.error.issues || parseResult.error.errors || [];
+      return res.status(400).json({ error: 'Payload không hợp lệ: ' + issues.map(e => e.message).join(', ') });
+    }
+    let { action_id, table_name, record_id, view } = parseResult.data;
+    table_name = getBaseTable(table_name);
+    if (!isValidTable(table_name)) {
+      return res.status(403).json({ error: `Access denied: table '${table_name}' is invalid or restricted.` });
+    }
+    const user = req.user;
+    if (!user) return res.status(401).json({ error: 'Unauthorized' });
 
-  if (view === 'my_request' && action_id === 'ACT-REQUEST-02') {
-    return res.status(403).json({ error: 'Elements action is not available in My Request.' });
-  }
+    if (view === 'my_request' && action_id === 'ACT-REQUEST-02') {
+      return res.status(403).json({ error: 'Elements action is not available in My Request.' });
+    }
 
-  if (view === 'my_task' && action_id === 'ACT-REQUEST-04') {
-    return res.status(403).json({ error: 'Re-update Process Status is only available in My Team.' });
-  }
+    if (view === 'my_task' && action_id === 'ACT-REQUEST-04') {
+      return res.status(403).json({ error: 'Re-update Process Status is only available in My Team.' });
+    }
 
   // Add robust transaction logic
   const client = await getPoolForTable(table_name).connect();
@@ -1311,7 +1313,8 @@ router.post('/execute', async (req, res) => {
     } else if (action_id === 'ACT-REQUEST-03' || action_id === 'ACT-REQUEST-03-RE') {
       const dataParse = ratingsDataSchema.safeParse(req.body.data);
       if (!dataParse.success) {
-        throw new Error("Dữ liệu đánh giá không hợp lệ: " + dataParse.error.errors.map(e => e.message).join(', '));
+        const issues = dataParse.error.issues || dataParse.error.errors || [];
+        throw new Error("Dữ liệu đánh giá không hợp lệ: " + issues.map(e => e.message).join(', '));
       }
       const ratings = dataParse.data.ratings;
 
@@ -2140,11 +2143,17 @@ router.post('/execute', async (req, res) => {
 
     res.json({ success: true, message: 'Action executed successfully' });
   } catch (err) {
-    await client.query('ROLLBACK');
+    if (client) {
+      try { await client.query('ROLLBACK'); } catch(e){}
+    }
     console.error('Action execution failed:', err);
-    res.status(500).json({ error: err.message });
+    return res.status(500).json({ error: err.message });
   } finally {
-    client.release();
+    if (client) client.release();
+  }
+  } catch (outerErr) {
+    console.error('Execute route error:', outerErr);
+    return res.status(500).json({ error: outerErr.message });
   }
 });
 
