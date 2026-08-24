@@ -1661,7 +1661,7 @@ MODULES.task_subtask = {
 };
 
 MODULES.request_rating = {
-  label: 'Ratings',
+  label: 'Feedback',
   labelKey: 'nav.request_rating',
   subtitle: 'Manage request ratings',
   endpoint: '/table/request_rating',

@@ -1089,6 +1089,19 @@ pool.query(`
         description  = EXCLUDED.description;
   -- NOTE: display is intentionally NOT reset here so admins can still turn off these buttons.
 
+  -- Clean up approval_flow for Tier 0 requests so they do not have fake steps/approvers
+  UPDATE request r
+  SET approval_flow = '{"steps": [], "total_levels": 0, "current_level": 0}'::jsonb
+  FROM policy_and_program p
+  WHERE p.policy_id::text = r.request_type::text
+    AND (p.approval_level ILIKE '%tier 0%' OR p.approval_level = '0')
+    AND (r.approval_level IS NULL OR r.approval_level ILIKE '%standard%')
+    AND (
+      r.approval_flow IS NULL
+      OR (r.approval_flow->>'total_levels')::int != 0
+      OR jsonb_array_length(COALESCE(r.approval_flow->'steps', '[]'::jsonb)) > 0
+    );
+
   -- Create custom performance indexes for sorting columns to speed up page/menu switching
   CREATE INDEX IF NOT EXISTS idx_payment_due_date ON payment (due_date DESC NULLS LAST);
   DROP INDEX IF EXISTS idx_expense_created_date;

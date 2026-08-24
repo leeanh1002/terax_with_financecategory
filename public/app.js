@@ -753,22 +753,31 @@ function renderApprovalFlowWidget(record) {
     try { flow = JSON.parse(flow); } catch (e) { }
   }
 
+  // Check if policy / request is Tier 0 (Auto-approved, no approvers required)
+  let isTier0 = false;
+  if (flow && flow.total_levels === 0) {
+    isTier0 = true;
+  } else if (record) {
+    const policyLvl = record.policy_approval_level || record.approval_level || '';
+    if (String(policyLvl).toLowerCase().includes('tier 0')) {
+      isTier0 = true;
+    } else if (record.request_type && typeof selectCache !== 'undefined' && selectCache['policy']) {
+      const pol = selectCache['policy'].find(p => String(p.policy_id) === String(record.request_type) || p.policy_name === record.request_type);
+      if (pol && String(pol.approval_level || '').toLowerCase().includes('tier 0')) {
+        isTier0 = true;
+      }
+    }
+  }
+
+  if (isTier0 || (flow && flow.total_levels === 0)) {
+    return `<div style="padding: 8px 12px; color: #10B981; font-size: 13px; font-weight: 500; display: inline-flex; align-items: center; gap: 6px; background: #ECFDF5; border-radius: 6px; border: 1px solid rgba(16, 185, 129, 0.2);">
+      <span class="material-symbols-rounded" style="font-size: 18px;">check_circle</span>
+      ${typeof t === 'function' ? t('approval.auto_approved_tier0', 'Auto-approved (Tier 0 - No approval required)') : 'Auto-approved (Tier 0 - No approval required)'}
+    </div>`;
+  }
+
   if (!flow || !Array.isArray(flow.steps) || flow.steps.length === 0) {
-    const fallbackSteps = [];
-    if (record && (record.policy_lead || record.sr_owner)) {
-      if (record.policy_lead) {
-        fallbackSteps.push({ level: 1, approver: record.policy_lead, status: Number(record.sr_status) === 3 ? 3 : (Number(record.sr_status) === 4 ? 4 : 2) });
-      }
-      if (record.sr_owner) {
-        const srOwnerVal = Array.isArray(record.sr_owner) ? record.sr_owner.join(', ') : record.sr_owner;
-        fallbackSteps.push({ level: 2, approver: srOwnerVal, status: Number(record.sr_status) === 3 ? 3 : 7 });
-      }
-    }
-    if (fallbackSteps.length > 0) {
-      flow = { steps: fallbackSteps };
-    } else {
-      return `<div style="padding: 12px; color: #94A3B8; font-size: 13px; font-style: italic;">—</div>`;
-    }
+    return `<div style="padding: 12px; color: #94A3B8; font-size: 13px; font-style: italic;">—</div>`;
   }
 
   let html = `<div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px 20px; width: 100%;">`;
@@ -10919,6 +10928,9 @@ function buildDetailViewHTML(moduleKey, record) {
         let showChildAddButton = !hideAddInMyApprovalChildren
           && !hideAddInEmployeeChildren
           && isChildTableActionAllowed(childKey, 'add', moduleKey);
+        if (childKey === 'request_rating' || childKey === 'rating') {
+          showChildAddButton = false;
+        }
         if (moduleKey === 'contract' && childKey === 'invoice' && record && String(record.type).toLowerCase() === 'selling') {
           showChildAddButton = false;
         }
@@ -16427,6 +16439,11 @@ window.isActionAllowedWithContext = function (childKey, actionId, parentKey) {
 window.isChildTableActionAllowed = function (childKey, actionId, parentKey = currentModule) {
   let normalizedParentKey = parentKey;
   const hashModule = window.location.hash.replace('#', '').split('/')[0];
+
+  // Feedback (request_rating) table never shows + Add button (only added via Feedback action button)
+  if (actionId === 'add' && (childKey === 'request_rating' || childKey === 'rating')) {
+    return false;
+  }
 
   // Block adding payment or invoice if the parent view is a request view and the request has contract element
   if (actionId === 'add' && (childKey === 'payment' || childKey === 'invoice')) {
