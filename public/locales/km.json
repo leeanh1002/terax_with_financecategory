@@ -187,6 +187,7 @@
   "col.position": "មុខតំណែង",
   "col.employee_level": "កម្រិត",
   "col.department_name": "នាយកដ្ឋាន",
+  "col.department_type": "ប្រភេទនាយកដ្ឋាន",
   "col.company_shortname": "ក្រុមហ៊ុន",
   "col.company_fullname": "ឈ្មោះពេញ",
   "col.location_base": "ទីតាំង",

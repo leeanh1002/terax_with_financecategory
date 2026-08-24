@@ -2247,14 +2247,16 @@ function resolveLookupValue(moduleKey, fieldKey, val) {
     } catch (e) { }
 
     if (parsed && typeof parsed === 'object' && parsed.type && parsed.id) {
-      const typeVal = parsed.type;
+      const typeVal = String(parsed.type).toLowerCase();
       const idVal = parsed.id;
 
       if (typeVal === 'employee') {
         if (selectCache['employee']) {
           const match = selectCache['employee'].find(x =>
             (x.employee_id && String(x.employee_id).trim().toLowerCase() === String(idVal).trim().toLowerCase()) ||
-            (x.email && String(x.email).trim().toLowerCase() === String(idVal).trim().toLowerCase())
+            (x.email && String(x.email).trim().toLowerCase() === String(idVal).trim().toLowerCase()) ||
+            (x.username && String(x.username).trim().toLowerCase() === String(idVal).trim().toLowerCase()) ||
+            (x.full_name && String(x.full_name).trim().toLowerCase() === String(idVal).trim().toLowerCase())
           );
           if (match) {
             return `Employee | ${match.full_name || match.email || idVal}`;
@@ -2266,20 +2268,20 @@ function resolveLookupValue(moduleKey, fieldKey, val) {
         if (selectCache['company']) {
           match = selectCache['company'].find(x =>
             (x.company_id && String(x.company_id).trim().toLowerCase() === String(idVal).trim().toLowerCase()) ||
-            (x.company_shortname && String(x.company_shortname).trim().toLowerCase() === String(idVal).trim().toLowerCase())
+            (x.company_shortname && String(x.company_shortname).trim().toLowerCase() === String(idVal).trim().toLowerCase()) ||
+            (x.company_fullname && String(x.company_fullname).trim().toLowerCase() === String(idVal).trim().toLowerCase())
           );
         }
         if (!match && selectCache['my_company']) {
           match = selectCache['my_company'].find(x =>
             (x.my_company_id && String(x.my_company_id).trim().toLowerCase() === String(idVal).trim().toLowerCase()) ||
-            (x.company_shortname && String(x.company_shortname).trim().toLowerCase() === String(idVal).trim().toLowerCase())
+            (x.company_shortname && String(x.company_shortname).trim().toLowerCase() === String(idVal).trim().toLowerCase()) ||
+            (x.company_fullname && String(x.company_fullname).trim().toLowerCase() === String(idVal).trim().toLowerCase())
           );
         }
         if (match) {
-          const typeLabel = match.type || 'Company';
           const shortName = match.company_shortname || match.company_fullname || match.company_name || idVal;
-          const capitalizedType = typeLabel.charAt(0).toUpperCase() + typeLabel.slice(1);
-          return `${capitalizedType} | ${shortName}`;
+          return `Company | ${shortName}`;
         }
         return `Company | ${idVal}`;
       }
@@ -2290,13 +2292,24 @@ function resolveLookupValue(moduleKey, fieldKey, val) {
       if (selectCache['company']) {
         const comp = selectCache['company'].find(c =>
           String(c.company_id).toLowerCase() === trimmed.toLowerCase() ||
-          String(c.company_shortname).toLowerCase() === trimmed.toLowerCase()
+          String(c.company_shortname).toLowerCase() === trimmed.toLowerCase() ||
+          String(c.company_fullname).toLowerCase() === trimmed.toLowerCase()
         );
-        if (comp) return `${comp.type || 'Company'} | ${comp.company_shortname || comp.company_fullname || trimmed}`;
+        if (comp) return `Company | ${comp.company_shortname || comp.company_fullname || trimmed}`;
+      }
+      if (selectCache['my_company']) {
+        const comp = selectCache['my_company'].find(c =>
+          String(c.my_company_id).toLowerCase() === trimmed.toLowerCase() ||
+          String(c.company_shortname).toLowerCase() === trimmed.toLowerCase() ||
+          String(c.company_fullname).toLowerCase() === trimmed.toLowerCase()
+        );
+        if (comp) return `Company | ${comp.company_shortname || comp.company_fullname || trimmed}`;
       }
       if (selectCache['employee']) {
         const emp = selectCache['employee'].find(e =>
           String(e.employee_id).toLowerCase() === trimmed.toLowerCase() ||
+          String(e.email).toLowerCase() === trimmed.toLowerCase() ||
+          String(e.username).toLowerCase() === trimmed.toLowerCase() ||
           String(e.full_name).toLowerCase() === trimmed.toLowerCase()
         );
         if (emp) return `Employee | ${emp.full_name || trimmed}`;
@@ -6108,8 +6121,32 @@ async function renderTableView(moduleKey, page = 1, skipFetch = false) {
     const statusCardsHTML = buildTableStatusCards(moduleKey, data);
     updateGlobalStatusCards(statusCardsHTML);
 
+    const buildHeaderRowHTML = () => `
+      <tr class="header-row">
+        ${['permissions', 'exception_rules', 'action_rules', 'contract', 'request', 'payment', 'invoice', 'my_request', 'my_approval', 'my_task', 'my_team', 'finance_logs'].includes(moduleKey) ? `
+          <th class="row-bulk-checkbox-cell col-pinned" style="width: 40px; min-width: 40px; max-width: 40px; text-align: center; position: sticky; left: 0; background: #F8FAFC; z-index: 15;">
+            <input type="checkbox" id="bulk-select-all" onclick="toggleSelectAllRows('${moduleKey}', this)">
+          </th>
+        ` : ''}
+        ${['my_request', 'my_approval', 'my_task', 'my_team', 'contract', 'invoice', 'payment'].includes(moduleKey) ? `<th class="request-row-menu-cell col-pinned" style="width: 45px; min-width: 45px; max-width: 45px; padding: 0; text-align: center; position: sticky; left: ${['permissions', 'exception_rules', 'action_rules', 'contract', 'request', 'payment', 'invoice', 'my_request', 'my_approval', 'my_task', 'my_team', 'finance_logs'].includes(moduleKey) ? '40px' : '0'}; background: #F8FAFC; z-index: 15;"></th>` : ''}
+        ${mod.hasRowActions ? `<th class="row-actions col-pinned" style="width:70px; min-width:70px; max-width:70px; text-align:center; ${moduleKey === 'finance' ? 'position: sticky; left: 0; background: #F8FAFC; z-index: 15; border-right: 1px solid #E2E8F0;' : ''}"></th>` : ''}
+        ${mod.columns.filter(c => !c.hidden && isColumnAllowed(moduleKey, c.key)).map(c => {
+      const isPinned = isColumnPinned(moduleKey, c.key);
+      const extraStyle = getStickyTableColumnStyle(moduleKey, c.key, true, mod);
+      const pinnedClass = isPinned ? ' col-pinned' : '';
+      const posStyle = extraStyle ? extraStyle : 'position: relative;';
+      return `<th class="col-${c.key}${pinnedClass}" onclick="toggleTableSort('${moduleKey}', '${c.key}')" style="cursor:pointer; user-select:none; ${posStyle}">${t(c.labelKey || ('col.' + c.key), c.label)}${getSortIcon(moduleKey, c.key)}<div class="col-resizer" onclick="event.stopPropagation()"></div></th>`;
+    }).join('')}
+      </tr>
+    `;
+
     const existingView = document.getElementById(`view-${moduleKey}`);
     if (existingView && currentView === 'table' && currentModule === moduleKey) {
+      const theadEl = existingView.querySelector('.data-table thead');
+      if (theadEl) {
+        theadEl.innerHTML = buildHeaderRowHTML();
+      }
+
       applyAllFilters(moduleKey);
 
       const pagEl = document.getElementById(`pagination-${moduleKey}`);
@@ -6165,22 +6202,7 @@ async function renderTableView(moduleKey, page = 1, skipFetch = false) {
         <div class="table-wrapper" style="flex:1; overflow:auto;">
           <table class="data-table">
             <thead>
-              <tr class="header-row">
-                ${['permissions', 'exception_rules', 'action_rules', 'contract', 'request', 'payment', 'invoice', 'my_request', 'my_approval', 'my_task', 'my_team', 'finance_logs'].includes(moduleKey) ? `
-                  <th class="row-bulk-checkbox-cell col-pinned" style="width: 40px; min-width: 40px; max-width: 40px; text-align: center; position: sticky; left: 0; background: #F8FAFC; z-index: 15;">
-                    <input type="checkbox" id="bulk-select-all" onclick="toggleSelectAllRows('${moduleKey}', this)">
-                  </th>
-                ` : ''}
-                ${['my_request', 'my_approval', 'my_task', 'my_team', 'contract', 'invoice', 'payment'].includes(moduleKey) ? `<th class="request-row-menu-cell col-pinned" style="width: 45px; min-width: 45px; max-width: 45px; padding: 0; text-align: center; position: sticky; left: ${['permissions', 'exception_rules', 'action_rules', 'contract', 'request', 'payment', 'invoice', 'my_request', 'my_approval', 'my_task', 'my_team', 'finance_logs'].includes(moduleKey) ? '40px' : '0'}; background: #F8FAFC; z-index: 15;"></th>` : ''}
-                ${mod.hasRowActions ? `<th class="row-actions col-pinned" style="width:70px; min-width:70px; max-width:70px; text-align:center; ${moduleKey === 'finance' ? 'position: sticky; left: 0; background: #F8FAFC; z-index: 15; border-right: 1px solid #E2E8F0;' : ''}"></th>` : ''}
-                ${mod.columns.filter(c => !c.hidden && isColumnAllowed(moduleKey, c.key)).map(c => {
-        const isPinned = isColumnPinned(moduleKey, c.key);
-        const extraStyle = getStickyTableColumnStyle(moduleKey, c.key, true, mod);
-        const pinnedClass = isPinned ? ' col-pinned' : '';
-        const posStyle = extraStyle ? extraStyle : 'position: relative;';
-        return `<th class="col-${c.key}${pinnedClass}" onclick="toggleTableSort('${moduleKey}', '${c.key}')" style="cursor:pointer; user-select:none; ${posStyle}">${t(c.labelKey || ('col.' + c.key), c.label)}${getSortIcon(moduleKey, c.key)}<div class="col-resizer" onclick="event.stopPropagation()"></div></th>`;
-      }).join('')}
-              </tr>
+              ${buildHeaderRowHTML()}
             </thead>
             <tbody id="tbody-${moduleKey}">
               <!-- We will render table rows dynamically using applyAllFilters -->
@@ -6223,22 +6245,7 @@ async function renderTableView(moduleKey, page = 1, skipFetch = false) {
       <div class="table-wrapper" style="flex:1; overflow:auto;">
         <table class="data-table">
           <thead>
-            <tr class="header-row">
-              ${['permissions', 'exception_rules', 'action_rules', 'contract', 'request', 'payment', 'invoice', 'my_request', 'my_approval', 'my_task', 'my_team', 'finance_logs'].includes(moduleKey) ? `
-                <th class="row-bulk-checkbox-cell col-pinned" style="width: 40px; min-width: 40px; max-width: 40px; text-align: center; position: sticky; left: 0; background: #F8FAFC; z-index: 15;">
-                  <input type="checkbox" id="bulk-select-all" onclick="toggleSelectAllRows('${moduleKey}', this)">
-                </th>
-              ` : ''}
-              ${['my_request', 'my_approval', 'my_task', 'my_team', 'contract', 'invoice', 'payment'].includes(moduleKey) ? `<th class="request-row-menu-cell col-pinned" style="width: 45px; min-width: 45px; max-width: 45px; padding: 0; text-align: center; position: sticky; left: ${['permissions', 'exception_rules', 'action_rules', 'contract', 'request', 'payment', 'invoice', 'my_request', 'my_approval', 'my_task', 'my_team', 'finance_logs'].includes(moduleKey) ? '40px' : '0'}; background: #F8FAFC; z-index: 15;"></th>` : ''}
-              ${mod.hasRowActions ? `<th class="row-actions col-pinned" style="width:70px; min-width:70px; max-width:70px; text-align:center; ${moduleKey === 'finance' ? 'position: sticky; left: 0; background: #F8FAFC; z-index: 15; border-right: 1px solid #E2E8F0;' : ''}"></th>` : ''}
-              ${mod.columns.filter(c => !c.hidden && isColumnAllowed(moduleKey, c.key)).map(c => {
-        const isPinned = isColumnPinned(moduleKey, c.key);
-        const extraStyle = getStickyTableColumnStyle(moduleKey, c.key, true, mod);
-        const pinnedClass = isPinned ? ' col-pinned' : '';
-        const posStyle = extraStyle ? extraStyle : 'position: relative;';
-        return `<th class="col-${c.key}${pinnedClass}" onclick="toggleTableSort('${moduleKey}', '${c.key}')" style="cursor:pointer; user-select:none; ${posStyle}">${t(c.labelKey || ('col.' + c.key), c.label)}${getSortIcon(moduleKey, c.key)}<div class="col-resizer" onclick="event.stopPropagation()"></div></th>`;
-      }).join('')}
-            </tr>
+            ${buildHeaderRowHTML()}
           </thead>
           <tbody id="tbody-${moduleKey}">
             <!-- We will render table rows dynamically using applyAllFilters -->
@@ -6429,20 +6436,23 @@ window.resolveVirtualColumn = function (moduleKey, colKey, row) {
     }
   }
   if (moduleKey === 'payment') {
-    if (colKey === 'pay_to') {
+    if (colKey === 'counter_party' || colKey === 'pay_to') {
+      if (row.counter_party) {
+        return resolveLookupValue('payment', 'counter_party', row.counter_party);
+      }
       const empVal = row.employee;
       const compVal = row.company;
       if (empVal && empVal !== '—') {
         const empOpts = window.selectCache && window.selectCache['employee'] ? window.selectCache['employee'] : [];
-        const emp = empOpts.find(e => String(e.employee_id) === String(empVal));
-        if (emp) return emp.full_name;
-        return resolveLookupValue('payment', 'employee', empVal);
+        const emp = empOpts.find(e => String(e.employee_id) === String(empVal) || String(e.email) === String(empVal));
+        if (emp) return `Employee | ${emp.full_name || empVal}`;
+        return `Employee | ${empVal}`;
       }
       if (compVal && compVal !== '—') {
         const compOpts = window.selectCache && window.selectCache['company'] ? window.selectCache['company'] : [];
         const comp = compOpts.find(c => String(c.company_id) === String(compVal));
-        if (comp) return comp.company_fullname || comp.company_shortname;
-        return resolveLookupValue('payment', 'company', compVal);
+        if (comp) return `Company | ${comp.company_shortname || comp.company_fullname || compVal}`;
+        return `Company | ${compVal}`;
       }
       return '';
     }
@@ -7270,7 +7280,48 @@ function applyAllFilters(moduleKey) {
   }
   // -------------
 
-  // If the dataset is fully loaded (Global Fetch), use local pagination
+  // Sort filtered data if sort_by is set
+  const sortBy = moduleStates[moduleKey]?.sort_by;
+  const sortDir = (moduleStates[moduleKey]?.sort_dir || 'DESC').toUpperCase();
+  if (sortBy && Array.isArray(filteredData) && filteredData.length > 0) {
+    filteredData = [...filteredData].sort((a, b) => {
+      if (a._is_virtual) return -1;
+      if (b._is_virtual) return 1;
+
+      let valA = a[sortBy];
+      let valB = b[sortBy];
+      if (typeof resolveVirtualColumn === 'function') {
+        const vA = resolveVirtualColumn(moduleKey, sortBy, a);
+        const vB = resolveVirtualColumn(moduleKey, sortBy, b);
+        if (vA !== undefined) valA = vA;
+        if (vB !== undefined) valB = vB;
+      }
+      valA = resolveLookupValue(moduleKey, sortBy, valA);
+      valB = resolveLookupValue(moduleKey, sortBy, valB);
+
+      if (valA === null || valA === undefined) valA = '';
+      if (valB === null || valB === undefined) valB = '';
+
+      const cleanA = typeof valA === 'string' ? valA.replace(/,/g, '').trim() : valA;
+      const cleanB = typeof valB === 'string' ? valB.replace(/,/g, '').trim() : valB;
+      const numA = Number(cleanA);
+      const numB = Number(cleanB);
+      let cmp = 0;
+      if (cleanA !== '' && cleanB !== '' && !isNaN(numA) && !isNaN(numB)) {
+        cmp = numA - numB;
+      } else {
+        const dateA = Date.parse(valA);
+        const dateB = Date.parse(valB);
+        if (!isNaN(dateA) && !isNaN(dateB) && typeof valA === 'string' && valA.includes('-') && typeof valB === 'string' && valB.includes('-')) {
+          cmp = dateA - dateB;
+        } else {
+          cmp = String(valA).localeCompare(String(valB), undefined, { numeric: true, sensitivity: 'base' });
+        }
+      }
+      return sortDir === 'ASC' ? cmp : -cmp;
+    });
+  }
+
   // If the dataset is fully loaded (Global Fetch), use local pagination
   // We disabled global fetch for 'employee', 'employee_active', 'payment', 'request' because they now use Server-Side Filtering
   const isGlobalFetch = !serverFilteredModules.includes(moduleKey);
@@ -11147,8 +11198,10 @@ function buildDetailViewHTML(moduleKey, record) {
           && ['payment', 'invoice', 'mtr', 'service', 'asset', 'target_table'].includes(childKey);
         const hideAddInEmployeeChildren = (moduleKey === 'employee' || moduleKey === 'employee_active')
           && ['asset', 'service', 'payment', 'target_table'].includes(childKey);
+        const hideAddInCompanyChildren = moduleKey === 'company' && childKey !== 'contact';
         let showChildAddButton = !hideAddInMyApprovalChildren
           && !hideAddInEmployeeChildren
+          && !hideAddInCompanyChildren
           && isChildTableActionAllowed(childKey, 'add', moduleKey);
         if (childKey === 'request_rating' || childKey === 'rating') {
           showChildAddButton = false;
@@ -11588,7 +11641,7 @@ function renderChildCardHTML(childKey, row, displayName, pkVal, visibleCols, mod
       subtitle = row.type || 'Company';
     } else if (childKey === 'department') {
       avatarHTML = `<div style="width:40px;height:40px;border-radius:8px;background:rgba(249, 115, 22, 0.1);color:#f97316;display:flex;align-items:center;justify-content:center;border:1px solid rgba(249, 115, 22, 0.2);"><span class="material-symbols-rounded" style="font-size:18px;">account_tree</span></div>`;
-      subtitle = row.company_shortname || 'Department';
+      subtitle = [row.type, row.company_shortname].filter(Boolean).join(' • ') || 'Department';
     }
 
     return `
@@ -12826,7 +12879,7 @@ async function loadChildTable(childKey, parentKey, parentPkVal, customData) {
           const isReqParent = ['request', 'my_request', 'my_approval', 'my_task', 'my_team'].includes(parentKey);
           const allowChildActions = isReqParent
             ? isChildTableActionAllowed(childKey, 'edit', parentKey)
-            : (parentKey === 'contract' ? ['payment', 'invoice'].includes(childKey) : (parentKey === 'account' ? childKey === 'mtr' : (parentKey === 'my_company')));
+            : (parentKey === 'contract' ? ['payment', 'invoice'].includes(childKey) : (parentKey === 'account' ? childKey === 'mtr' : (parentKey === 'my_company' ? true : (parentKey === 'company' ? (childKey === 'contact' && isChildTableActionAllowed(childKey, 'edit', parentKey)) : false))));
 
           html = `
                  <style>
@@ -14053,13 +14106,13 @@ async function renderFieldHTML(moduleKey, fieldOrig, record) {
         compSel.innerHTML = `<option value="">— Select Customer/Supplier —</option>` +
           compOpts.map(c => {
             const sel = currentType === 'company' && String(currentId) === String(c.company_id) ? 'selected' : '';
-            return `<option value="${c.company_id}" ${sel}>${escapeHTML(window.formatCompanyLabel(c))}</option>`;
+            return `<option value="${c.company_id}" ${sel}>${escapeHTML(c.company_shortname || c.company_fullname || c.company_name || '')}</option>`;
           }).join('');
 
         empSel.innerHTML = `<option value="">— Select Employee —</option>` +
           empOpts.map(e => {
-            const sel = currentType === 'employee' && String(currentId) === String(e.email) ? 'selected' : '';
-            return `<option value="${e.email}" ${sel}>${escapeHTML(e.full_name || e.email || '')}</option>`;
+            const sel = currentType === 'employee' && (String(currentId) === String(e.email) || String(currentId) === String(e.employee_id)) ? 'selected' : '';
+            return `<option value="${e.email || e.employee_id}" ${sel}>${escapeHTML(e.full_name || e.email || '')}</option>`;
           }).join('');
       } catch (err) {
         console.error('[counter_party populate error]', err);
@@ -14331,6 +14384,8 @@ async function renderFieldHTML(moduleKey, fieldOrig, record) {
           ol = window.formatCompanyLabel ? window.formatCompanyLabel(o) : ol;
         } else if (sourceKey === 'policy' || sourceKey === 'helpdesk_policy') {
           ol = window.formatProcessLabel ? window.formatProcessLabel(o) : ol;
+        } else if (sourceKey === 'operation_program' && MODULES[sourceKey] && MODULES[sourceKey].displayName) {
+          ol = MODULES[sourceKey].displayName(o);
         }
         if (String(val) === String(ov)) {
           hasCurrentVal = true;
@@ -16744,6 +16799,14 @@ window.isChildTableActionAllowed = function (childKey, actionId, parentKey = cur
     return isActionAllowedWithContext(childKey, actionId, normalizedParentKey);
   }
 
+  // For company (Customer / Supplier): ONLY contact can be added/edited/acted upon from this view
+  if (hashModule === 'company' || normalizedParentKey === 'company' || currentModule === 'company') {
+    if (childKey === 'contact') {
+      return isActionAllowedWithContext(childKey, actionId, normalizedParentKey);
+    }
+    return false;
+  }
+
   // Auto allow child tables under my_company detail view
   if (hashModule === 'my_company' || normalizedParentKey === 'my_company' || currentModule === 'my_company') {
     return isActionAllowedWithContext(childKey, actionId, normalizedParentKey);
@@ -17673,6 +17736,11 @@ function triggerCustomSelectAddChange(input) {
 document.addEventListener('mousedown', function (event) {
   if (!event.target.closest('.custom-select-add-container')) {
     document.querySelectorAll('.custom-select-add-dropdown').forEach(d => {
+      d.style.display = 'none';
+    });
+  }
+  if (!event.target.closest('.custom-alloc-select-container')) {
+    document.querySelectorAll('.alloc-program-dropdown').forEach(d => {
       d.style.display = 'none';
     });
   }
@@ -20576,10 +20644,113 @@ window.deleteFinanceMappingRow = function (idx) {
   window.renderFinanceMappingsEditorUI();
 };
 
+window.filterAccountingRulesByType = function (allPrograms, moduleKey, record) {
+  if (!Array.isArray(allPrograms)) return [];
+  return allPrograms.filter(op => {
+    if (!op.payment_type) return false;
+    const rawTypes = op.payment_type;
+    let opTypes = [];
+    if (Array.isArray(rawTypes)) {
+      opTypes = rawTypes.map(s => String(s).trim().replace(/^\[|\]$/g, '').toLowerCase());
+    } else if (typeof rawTypes === 'string') {
+      opTypes = rawTypes.split(',').map(s => String(s).trim().replace(/^\[|\]$/g, '').toLowerCase()).filter(Boolean);
+    }
+    const matchType = (query) => {
+      const q = String(query).trim().toLowerCase();
+      return opTypes.some(t => t === q || t.includes(q) || q.includes(t));
+    };
+
+    if (moduleKey === 'contract') {
+      const typeVal = record ? (record.type || '') : '';
+      const isSelling = Number(typeVal) === 69 || String(typeVal).toLowerCase() === 'selling';
+      const isBuying = Number(typeVal) === 70 || String(typeVal).toLowerCase() === 'buying';
+      const isInternal = Number(typeVal) === 71 || String(typeVal).toLowerCase() === 'internal';
+      if (isSelling) {
+        return matchType('Contract - Selling') || matchType('Selling');
+      } else if (isBuying) {
+        return matchType('Contract - Buying') || matchType('Buying');
+      } else if (isInternal) {
+        return matchType('Contract') || matchType('Internal');
+      }
+      return matchType('Contract');
+    } else if (moduleKey === 'invoice') {
+      return matchType('Invoice');
+    } else if (moduleKey === 'payment') {
+      return matchType('Payment');
+    }
+    return true;
+  });
+};
+
+window.openAllocProgramDropdown = function (prefix) {
+  const dropdown = document.getElementById(`${prefix}-program-dropdown-list`);
+  if (!dropdown) return;
+  document.querySelectorAll('.alloc-program-dropdown').forEach(d => {
+    if (d.id !== `${prefix}-program-dropdown-list`) d.style.display = 'none';
+  });
+  dropdown.style.display = 'block';
+  window.filterAllocProgramDropdown(prefix);
+};
+
+window.toggleAllocProgramDropdown = function (prefix) {
+  const dropdown = document.getElementById(`${prefix}-program-dropdown-list`);
+  if (!dropdown) return;
+  if (dropdown.style.display === 'block') {
+    dropdown.style.display = 'none';
+  } else {
+    window.openAllocProgramDropdown(prefix);
+    const input = document.getElementById(`${prefix}-program-search-input`);
+    if (input) input.focus();
+  }
+};
+
+window.closeAllocProgramDropdown = function (prefix) {
+  const dropdown = document.getElementById(`${prefix}-program-dropdown-list`);
+  if (dropdown) dropdown.style.display = 'none';
+};
+
+window.filterAllocProgramDropdown = function (prefix) {
+  const input = document.getElementById(`${prefix}-program-search-input`);
+  const dropdown = document.getElementById(`${prefix}-program-dropdown-list`);
+  if (!input || !dropdown) return;
+  const q = (input.value || '').trim().toLowerCase();
+  const items = dropdown.querySelectorAll('.alloc-program-item');
+  items.forEach(item => {
+    const searchVal = (item.dataset.search || item.textContent || '').toLowerCase();
+    if (!q || searchVal.includes(q)) {
+      item.style.display = 'block';
+    } else {
+      item.style.display = 'none';
+    }
+  });
+};
+
+window.selectAllocProgramItem = function (prefix, operId, label, modKey, valAmt, vatAmt, totAmt, curr) {
+  const hiddenInput = document.getElementById(`${prefix}-program-select`);
+  const searchInput = document.getElementById(`${prefix}-program-search-input`);
+  const dropdown = document.getElementById(`${prefix}-program-dropdown-list`);
+  if (hiddenInput) hiddenInput.value = operId;
+  if (searchInput) searchInput.value = operId ? label : '';
+  if (dropdown) {
+    dropdown.style.display = 'none';
+    dropdown.querySelectorAll('.alloc-program-item').forEach(item => {
+      const isSel = String(item.dataset.value) === String(operId);
+      item.classList.toggle('selected', isSel);
+      item.style.background = isSel ? '#E0E7FF' : 'transparent';
+      item.style.fontWeight = isSel ? '600' : 'normal';
+    });
+  }
+  if (prefix === 'alloc' && typeof window.updateAllocatePreview === 'function') {
+    window.updateAllocatePreview(modKey, valAmt, vatAmt, totAmt, curr);
+  }
+};
+
 window.openAllocateProgramModal = function (moduleKey, pkVal) {
   return new Promise(async (resolve) => {
+    showToast('Fetching record details...', 'info');
+
     // 1. Fetch the target record
-    let record;
+    let record = null;
     try {
       const endpoint = getRecordEndpoint(moduleKey, pkVal);
       record = await apiGet(endpoint);
@@ -20604,25 +20775,7 @@ window.openAllocateProgramModal = function (moduleKey, pkVal) {
     }
 
     // Filter compatible programs based on module key and record attributes
-    const compatiblePrograms = allPrograms.filter(op => {
-      if (!op.payment_type) return false;
-      if (moduleKey === 'contract') {
-        const typeVal = record.type || '';
-        const isSelling = Number(typeVal) === 69 || String(typeVal).toLowerCase() === 'selling';
-        const isBuying = Number(typeVal) === 70 || String(typeVal).toLowerCase() === 'buying';
-        if (isSelling) {
-          return op.payment_type.includes('Contract - Selling') || op.payment_type.includes('Selling');
-        } else if (isBuying) {
-          return op.payment_type.includes('Contract - Buying') || op.payment_type.includes('Buying');
-        }
-        return op.payment_type.includes('Contract');
-      } else if (moduleKey === 'invoice') {
-        return op.payment_type.includes('Invoice');
-      } else if (moduleKey === 'payment') {
-        return op.payment_type.includes('Payment');
-      }
-      return true;
-    });
+    const compatiblePrograms = window.filterAccountingRulesByType(allPrograms, moduleKey, record);
 
     // 3. Make sure finance accounts list is pre-fetched
     if (!selectCache || !selectCache['finance']) {
@@ -20662,13 +20815,30 @@ window.openAllocateProgramModal = function (moduleKey, pkVal) {
     modal.className = 'modal-overlay open';
     modal.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.4);display:flex;align-items:center;justify-content:center;z-index:9999;font-family:inherit;';
 
-    const programOptionsHTML = compatiblePrograms.map(op => {
+    let selectedProgramId = String(record.operation_program_id || '');
+    let selectedProgramLabel = '';
+    const selectedProg = compatiblePrograms.find(p => String(p.oper_id) === selectedProgramId);
+    if (selectedProg) {
+      selectedProgramLabel = MODULES.operation_program && MODULES.operation_program.displayName
+        ? MODULES.operation_program.displayName(selectedProg)
+        : `[${selectedProg.payment_code || ''}] ${selectedProg.payment_name || ''}`;
+    }
+
+    const programItemsHTML = compatiblePrograms.map(op => {
       const code = op.payment_code || '';
       const name = op.payment_name || '';
       const desc = op.description || '';
-      const label = `[${code}] ${name} (${desc})`;
-      const isSelected = String(record.operation_program_id) === String(op.oper_id);
-      return `<option value="${op.oper_id}" ${isSelected ? 'selected' : ''}>${escapeHTML(label)}</option>`;
+      const label = MODULES.operation_program && MODULES.operation_program.displayName
+        ? MODULES.operation_program.displayName(op)
+        : `[${code}] ${name} (${desc})`;
+      const isSelected = selectedProgramId === String(op.oper_id);
+      const searchKey = `${code} ${name} ${desc} ${label}`.toLowerCase();
+      return `
+        <div class="alloc-program-item ${isSelected ? 'selected' : ''}" data-value="${op.oper_id}" data-search="${escapeHTML(searchKey)}" style="padding:10px 12px; cursor:pointer; font-size:12.5px; border-radius:6px; margin-bottom:2px; ${isSelected ? 'background:#E0E7FF; font-weight:600;' : 'background:transparent;'}" onmouseover="if(!this.classList.contains('selected')) this.style.background='#F3F4F6'" onmouseout="if(!this.classList.contains('selected')) this.style.background='transparent'" onmousedown="window.selectAllocProgramItem('alloc', '${op.oper_id}', '${escapeHTML(label).replace(/'/g, "\\'")}', '${moduleKey}', ${val}, ${vat}, ${total}, '${currency}')">
+          <div style="color:#1E293B; font-weight:600;">${escapeHTML(label)}</div>
+          ${desc ? `<div style="font-size:11px; color:#64748B; margin-top:2px;">${escapeHTML(desc)}</div>` : ''}
+        </div>
+      `;
     }).join('');
 
     modal.innerHTML = `
@@ -20680,10 +20850,23 @@ window.openAllocateProgramModal = function (moduleKey, pkVal) {
 
         <div style="display:flex;flex-direction:column;gap:6px;">
           <label style="font-size:11px;font-weight:700;color:#374151;text-transform:uppercase;">Select Accounting Rule</label>
-          <select id="alloc-program-select" style="width:100%;height:38px;padding:6px 12px;border:1px solid #D1D5DB;border-radius:6px;font-size:13px;background:#FFF;" onchange="window.updateAllocatePreview('${moduleKey}', ${val}, ${vat}, ${total}, '${currency}')">
-            <option value="">— Select Accounting Rule —</option>
-            ${programOptionsHTML}
-          </select>
+          <div class="custom-alloc-select-container" id="alloc-program-container" style="position:relative; width:100%;">
+            <input type="hidden" id="alloc-program-select" value="${selectedProgramId}" />
+            <div style="position:relative; width:100%; display:flex; align-items:center;">
+              <input type="text" id="alloc-program-search-input" class="form-input" placeholder="Search or select Accounting Rule..." value="${escapeHTML(selectedProgramLabel)}" autocomplete="off"
+                style="width:100%; height:38px; padding:6px 36px 6px 12px; border:1px solid #D1D5DB; border-radius:6px; font-size:13px; background:#FFF; box-sizing:border-box;"
+                onfocus="window.openAllocProgramDropdown('alloc')"
+                oninput="window.filterAllocProgramDropdown('alloc')"
+                onkeydown="if(event.key==='Escape') window.closeAllocProgramDropdown('alloc')" />
+              <span class="material-symbols-rounded" style="position:absolute; right:10px; top:50%; transform:translateY(-50%); color:#6B7280; font-size:20px; cursor:pointer;" onclick="window.toggleAllocProgramDropdown('alloc')">arrow_drop_down</span>
+            </div>
+            <div class="alloc-program-dropdown" id="alloc-program-dropdown-list" style="display:none; position:absolute; top:calc(100% + 4px); left:0; right:0; max-height:220px; overflow-y:auto; background:#FFF; border:1px solid #E5E7EB; border-radius:8px; box-shadow:0 10px 25px -3px rgba(0,0,0,0.15); z-index:10001; padding:4px;">
+              <div class="alloc-program-item" data-value="" data-search="" style="padding:8px 12px; cursor:pointer; font-size:13px; color:#9CA3AF; border-radius:6px;" onmouseover="this.style.background='#F3F4F6'" onmouseout="this.style.background='transparent'" onmousedown="window.selectAllocProgramItem('alloc', '', '— Select Accounting Rule —', '${moduleKey}', ${val}, ${vat}, ${total}, '${currency}')">
+                — Select Accounting Rule —
+              </div>
+              ${programItemsHTML}
+            </div>
+          </div>
         </div>
 
         <div style="flex:1;overflow-y:auto;min-height:0;">
@@ -20754,7 +20937,7 @@ window.openAllocateProgramModal = function (moduleKey, pkVal) {
         const accOptionsHTML = financeList.map(f => {
           const code = f.finance_account_number || '';
           const name = f.finance_account_name || '';
-          const label = [code, name].filter(Boolean).join(' - ');
+          const label = [code, name].filter(Boolean).join(' | ');
           return { fcid: f.fcid, label };
         });
 
@@ -20993,25 +21176,7 @@ window.openBulkAllocateProgramModal = function (moduleKey, ids) {
 
     // Filter compatible programs for each record and find the intersection
     const programSets = records.map(record => {
-      return allPrograms.filter(op => {
-        if (!op.payment_type) return false;
-        if (moduleKey === 'contract') {
-          const typeVal = record.type || '';
-          const isSelling = Number(typeVal) === 69 || String(typeVal).toLowerCase() === 'selling';
-          const isBuying = Number(typeVal) === 70 || String(typeVal).toLowerCase() === 'buying';
-          if (isSelling) {
-            return op.payment_type.includes('Contract - Selling') || op.payment_type.includes('Selling');
-          } else if (isBuying) {
-            return op.payment_type.includes('Contract - Buying') || op.payment_type.includes('Buying');
-          }
-          return op.payment_type.includes('Contract');
-        } else if (moduleKey === 'invoice') {
-          return op.payment_type.includes('Invoice');
-        } else if (moduleKey === 'payment') {
-          return op.payment_type.includes('Payment');
-        }
-        return true;
-      });
+      return window.filterAccountingRulesByType(allPrograms, moduleKey, record);
     });
 
     // Find intersection of compatible programs
@@ -21038,12 +21203,20 @@ window.openBulkAllocateProgramModal = function (moduleKey, ids) {
     modal.className = 'modal-overlay open';
     modal.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.4);display:flex;align-items:center;justify-content:center;z-index:9999;font-family:inherit;';
 
-    const programOptionsHTML = compatiblePrograms.map(op => {
+    const programItemsHTML = compatiblePrograms.map(op => {
       const code = op.payment_code || '';
       const name = op.payment_name || '';
       const desc = op.description || '';
-      const label = `[${code}] ${name} (${desc})`;
-      return `<option value="${op.oper_id}">${escapeHTML(label)}</option>`;
+      const label = MODULES.operation_program && MODULES.operation_program.displayName
+        ? MODULES.operation_program.displayName(op)
+        : `[${code}] ${name} (${desc})`;
+      const searchKey = `${code} ${name} ${desc} ${label}`.toLowerCase();
+      return `
+        <div class="alloc-program-item" data-value="${op.oper_id}" data-search="${escapeHTML(searchKey)}" style="padding:10px 12px; cursor:pointer; font-size:12.5px; border-radius:6px; margin-bottom:2px;" onmouseover="this.style.background='#F3F4F6'" onmouseout="this.style.background='transparent'" onmousedown="window.selectAllocProgramItem('bulk-alloc', '${op.oper_id}', '${escapeHTML(label).replace(/'/g, "\\'")}')">
+          <div style="color:#1E293B; font-weight:600;">${escapeHTML(label)}</div>
+          ${desc ? `<div style="font-size:11px; color:#64748B; margin-top:2px;">${escapeHTML(desc)}</div>` : ''}
+        </div>
+      `;
     }).join('');
 
     // Render list of records with their values
@@ -21080,10 +21253,23 @@ window.openBulkAllocateProgramModal = function (moduleKey, ids) {
 
         <div style="display:flex;flex-direction:column;gap:6px;flex-shrink:0;">
           <label style="font-size:11px;font-weight:700;color:#374151;text-transform:uppercase;">Select Accounting Rule</label>
-          <select id="bulk-alloc-program-select" style="width:100%;height:38px;padding:6px 12px;border:1px solid #D1D5DB;border-radius:6px;font-size:13px;background:#FFF;">
-            <option value="">— Select Accounting Rule —</option>
-            ${programOptionsHTML}
-          </select>
+          <div class="custom-alloc-select-container" id="bulk-alloc-program-container" style="position:relative; width:100%;">
+            <input type="hidden" id="bulk-alloc-program-select" value="" />
+            <div style="position:relative; width:100%; display:flex; align-items:center;">
+              <input type="text" id="bulk-alloc-program-search-input" class="form-input" placeholder="Search or select Accounting Rule..." value="" autocomplete="off"
+                style="width:100%; height:38px; padding:6px 36px 6px 12px; border:1px solid #D1D5DB; border-radius:6px; font-size:13px; background:#FFF; box-sizing:border-box;"
+                onfocus="window.openAllocProgramDropdown('bulk-alloc')"
+                oninput="window.filterAllocProgramDropdown('bulk-alloc')"
+                onkeydown="if(event.key==='Escape') window.closeAllocProgramDropdown('bulk-alloc')" />
+              <span class="material-symbols-rounded" style="position:absolute; right:10px; top:50%; transform:translateY(-50%); color:#6B7280; font-size:20px; cursor:pointer;" onclick="window.toggleAllocProgramDropdown('bulk-alloc')">arrow_drop_down</span>
+            </div>
+            <div class="alloc-program-dropdown" id="bulk-alloc-program-dropdown-list" style="display:none; position:absolute; top:calc(100% + 4px); left:0; right:0; max-height:220px; overflow-y:auto; background:#FFF; border:1px solid #E5E7EB; border-radius:8px; box-shadow:0 10px 25px -3px rgba(0,0,0,0.15); z-index:10001; padding:4px;">
+              <div class="alloc-program-item" data-value="" data-search="" style="padding:8px 12px; cursor:pointer; font-size:13px; color:#9CA3AF; border-radius:6px;" onmouseover="this.style.background='#F3F4F6'" onmouseout="this.style.background='transparent'" onmousedown="window.selectAllocProgramItem('bulk-alloc', '', '— Select Accounting Rule —')">
+                — Select Accounting Rule —
+              </div>
+              ${programItemsHTML}
+            </div>
+          </div>
         </div>
 
         <div style="flex:1;overflow-y:auto;min-height:0;display:flex;flex-direction:column;gap:8px;">

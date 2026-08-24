@@ -767,6 +767,7 @@ pool.query(`
         d.company_id,
         d.log,
         d.deleted_at,
+        c.company_shortname,
         CONCAT(
           d.department_name,
           '' | '',
@@ -774,7 +775,17 @@ pool.query(`
         ) AS department_label
       FROM public.department d
       LEFT JOIN public.my_company c
-        ON c.my_company_id = d.company_id';
+        ON c.my_company_id::text = d.company_id::text';
+
+    -- Backfill default department type if null
+    UPDATE public.department SET type = 'Operation' WHERE type IS NULL AND (department_name ILIKE '%OPERATION%' OR department_name ILIKE '%BOARD%');
+    UPDATE public.department SET type = 'Sale and MKT' WHERE type IS NULL AND (department_name ILIKE '%SALE%' OR department_name ILIKE '%MKT%' OR department_name ILIKE '%MARKETING%');
+    UPDATE public.department SET type = 'Finance' WHERE type IS NULL AND (department_name ILIKE '%FINANCE%' OR department_name ILIKE '%ACCOUNT%');
+    UPDATE public.department SET type = 'Technical' WHERE type IS NULL AND (department_name ILIKE '%TECH%' OR department_name ILIKE '%DEV%' OR department_name ILIKE '%APP%' OR department_name ILIKE '%AI%');
+    UPDATE public.department SET type = 'Operation' WHERE type IS NULL;
+
+    -- Backfill default invoice_type if null
+    UPDATE public.invoice SET invoice_type = 'Selling' WHERE invoice_type IS NULL OR invoice_type = '';
   END $$;
 
   -- Migrate action_rules constraint to UNIQUE (action_id)

@@ -187,6 +187,7 @@
   "col.position": "职位",
   "col.employee_level": "级别",
   "col.department_name": "部门",
+  "col.department_type": "部门类型",
   "col.company_shortname": "公司",
   "col.company_fullname": "全名",
   "col.location_base": "地点",
