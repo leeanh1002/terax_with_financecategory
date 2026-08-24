@@ -1273,7 +1273,8 @@ CREATE TABLE public.payment (
     source character varying(50) DEFAULT 'Request'::character varying,
     payment_term character varying(500),
     vat numeric DEFAULT 0,
-    total_value numeric
+    total_value numeric,
+    finance_splits jsonb DEFAULT '[]'::jsonb
 );
 
 

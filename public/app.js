@@ -2246,7 +2246,7 @@ function resolveLookupValue(moduleKey, fieldKey, val) {
       parsed = typeof cleanVal === 'string' ? JSON.parse(cleanVal) : cleanVal;
     } catch (e) { }
 
-    if (parsed && parsed.type && parsed.id) {
+    if (parsed && typeof parsed === 'object' && parsed.type && parsed.id) {
       const typeVal = parsed.type;
       const idVal = parsed.id;
 
@@ -2282,6 +2282,24 @@ function resolveLookupValue(moduleKey, fieldKey, val) {
           return `${capitalizedType} | ${shortName}`;
         }
         return `Company | ${idVal}`;
+      }
+    }
+
+    if (typeof val === 'string' && val.trim()) {
+      const trimmed = val.trim();
+      if (selectCache['company']) {
+        const comp = selectCache['company'].find(c =>
+          String(c.company_id).toLowerCase() === trimmed.toLowerCase() ||
+          String(c.company_shortname).toLowerCase() === trimmed.toLowerCase()
+        );
+        if (comp) return `${comp.type || 'Company'} | ${comp.company_shortname || comp.company_fullname || trimmed}`;
+      }
+      if (selectCache['employee']) {
+        const emp = selectCache['employee'].find(e =>
+          String(e.employee_id).toLowerCase() === trimmed.toLowerCase() ||
+          String(e.full_name).toLowerCase() === trimmed.toLowerCase()
+        );
+        if (emp) return `Employee | ${emp.full_name || trimmed}`;
       }
     }
     return val;
@@ -3693,7 +3711,7 @@ window.formatExchangeRate = function (val) {
   if (val === null || val === undefined || val === '') return '';
   const num = Number(val);
   if (!isNaN(num)) {
-    return num.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    return num.toLocaleString('en-US', { maximumFractionDigits: 6 });
   }
   return val;
 };
@@ -6880,7 +6898,9 @@ async function ensureRowActionRecord(moduleKey, pkVal) {
   }
 
   if (record) {
-    currentRecord = record;
+    if (currentView !== 'detail') {
+      currentRecord = record;
+    }
     const mod = MODULES[moduleKey] || {};
     const pkKey = mod.pk || 'request_id';
     const upsertRecord = (cacheKey) => {
@@ -6969,14 +6989,23 @@ window.toggleRowActionMenu = async function (moduleKey, pkVal, btn, event) {
     const pkKey = mod ? mod.pk : 'request_id';
     // Find the record from currentData (fast, no extra fetch)
     const record = findRowActionRecord(moduleKey, pkVal);
-    const canEdit = record && !record.deleted_at && canUserEditRecord(moduleKey, record) && isActionAllowed(viewParam, 'edit');
-    const canDelete = record && !record.deleted_at && canUserDeleteRecord(moduleKey, record) && isActionAllowed(viewParam, 'delete');
+
+    const isChildUnderRequest = currentView === 'detail' && ['request', 'my_request', 'my_approval', 'my_task', 'my_team'].includes(currentModule);
+    if (isChildUnderRequest && !isChildTableActionAllowed(moduleKey, 'edit', currentModule)) {
+      closeRowActionDropdown();
+      return;
+    }
+
+    const canEdit = record && !record.deleted_at && canUserEditRecord(moduleKey, record) && (isChildUnderRequest ? isChildTableActionAllowed(moduleKey, 'edit', currentModule) : isActionAllowed(viewParam, 'edit'));
+    const canDelete = record && !record.deleted_at && canUserDeleteRecord(moduleKey, record) && (isChildUnderRequest ? isChildTableActionAllowed(moduleKey, 'delete', currentModule) : isActionAllowed(viewParam, 'delete'));
 
     // Fetch dynamic workflow actions
     let dynamicActions = [];
-    try {
-      dynamicActions = await apiGet(`/actions/${resolvedTable}/${pkVal}?view=${viewParam}`);
-    } catch (e) { /* ignore */ }
+    if (!isChildUnderRequest || isChildTableActionAllowed(moduleKey, 'edit', currentModule)) {
+      try {
+        dynamicActions = await apiGet(`/actions/${resolvedTable}/${pkVal}?view=${viewParam}`);
+      } catch (e) { /* ignore */ }
+    }
 
     // Build dropdown content
     const allItems = [];
@@ -7441,6 +7470,7 @@ async function openDetailInternal(moduleKey, pkVal, force = false, silent = fals
         throw new Error('Record not found');
       }
       currentRecord = record;
+      window.currentDetailRecord = record;
 
       if (!selectCache[moduleKey]) selectCache[moduleKey] = [];
       const cachedRecordIndex = selectCache[moduleKey].findIndex(r => String(r[mod.pk]) === String(pkVal));
@@ -9377,6 +9407,23 @@ function showUpdateTaskStatusModal(taskId) {
 
         if (currentView === 'detail' && currentModule === 'assigned_task') {
           await openDetailInternal('assigned_task', taskId, true);
+        } else if (currentView === 'detail' && currentModule) {
+          const parentPkField = MODULES[currentModule] ? MODULES[currentModule].pk : 'id';
+          const parentPkVal = (window.currentDetailRecord ? window.currentDetailRecord[parentPkField] : null) || (currentRecord ? currentRecord[parentPkField] : null);
+          if (parentPkVal) {
+            clearChildTableCache('assigned_task', currentModule, parentPkVal);
+            await openDetailInternal(currentModule, parentPkVal, true, true);
+            setTimeout(() => {
+              window.switchTab('assigned_task');
+              loadChildTable('assigned_task', currentModule, parentPkVal);
+            }, 150);
+          }
+        } else if (currentView === 'dashboard' && ['my_request', 'my_approval', 'my_task', 'my_team'].includes(currentModule)) {
+          await loadDashboardView(currentModule);
+        } else if (currentView === 'kanban') {
+          if (typeof renderAssignedTaskKanbanView === 'function') {
+            await renderAssignedTaskKanbanView('assigned_task', true);
+          }
         } else if (currentModule) {
           await refreshTableData(currentModule, true);
         }
@@ -9646,17 +9693,29 @@ window.executeAction = async function (actionId, moduleKey, pkVal) {
       });
     }
 
-    if (window.__rowActionContext && window.__rowActionContext.moduleKey === moduleKey) {
-      if (window.__rowActionContext.view === 'dashboard' && ['my_request', 'my_approval', 'my_task', 'my_team'].includes(moduleKey)) {
-        await loadDashboardView(moduleKey);
-      } else if (window.__rowActionContext.view === 'table') {
-        await refreshTableData(moduleKey, true);
+    if (currentView === 'detail') {
+      if (currentModule && moduleKey !== currentModule) {
+        const parentPkField = MODULES[currentModule] ? MODULES[currentModule].pk : 'id';
+        const parentPkVal = (window.currentDetailRecord ? window.currentDetailRecord[parentPkField] : null) || (currentRecord ? currentRecord[parentPkField] : null);
+        if (parentPkVal) {
+          clearChildTableCache(moduleKey, currentModule, parentPkVal);
+          await openDetailInternal(currentModule, parentPkVal, true, true);
+          setTimeout(() => {
+            window.switchTab(moduleKey);
+            loadChildTable(moduleKey, currentModule, parentPkVal);
+          }, 150);
+        }
       } else {
         await openDetailInternal(moduleKey, pkVal, true);
       }
+    } else if (currentView === 'dashboard' && ['my_request', 'my_approval', 'my_task', 'my_team'].includes(currentModule)) {
+      await loadDashboardView(currentModule);
+    } else if (currentView === 'kanban' && currentModule === 'assigned_task') {
+      if (typeof renderAssignedTaskKanbanView === 'function') {
+        await renderAssignedTaskKanbanView('assigned_task', true);
+      }
     } else {
-      // Refresh the detail view to reflect updated state
-      await openDetailInternal(moduleKey, pkVal, true);
+      await refreshTableData(currentModule || moduleKey, true);
     }
   } catch (err) {
     showToast(err.message, 'error');
@@ -10458,9 +10517,13 @@ function buildDetailViewHTML(moduleKey, record) {
       } else if (row.key === 'non_standard') {
         val = (record.approval_level && record.approval_level.toLowerCase() === 'non-standard') ? 'True' : 'False';
       } else if (moduleKey === 'payment' && row.key === 'value_in_vnd') {
-        const v = parseFloat(record.value) || 0;
-        const rate = parseFloat(record.exchange_rate) || 0;
+        const v = parseFloat(record.total_value) || ((parseFloat(record.value) || 0) + (parseFloat(record.vat) || 0));
+        const rate = parseFloat(record.exchange_rate) || 1;
         val = Math.round(v * rate);
+      } else if (moduleKey === 'payment' && row.key === 'total_value') {
+        const v = parseFloat(record.value) || 0;
+        const vat = parseFloat(record.vat) || 0;
+        val = record.total_value !== undefined && record.total_value !== null ? record.total_value : (v + vat);
       } else if (moduleKey === 'contract' && row.key === 'total_value') {
         const v = parseFloat(record.value_before_vat) || 0;
         const vat = parseFloat(record.vat_value) || 0;
@@ -10498,11 +10561,11 @@ function buildDetailViewHTML(moduleKey, record) {
       if (row.key === 'counter_party' && moduleKey === 'payment') {
         const pType = Number(record.payment_type);
         if (pType === 60 || String(record.payment_type || '').toLowerCase() === 'incoming') {
-          labelRaw = 'Payment From';
-          labelKey = 'col.payment_from';
+          labelRaw = 'Pay From';
+          labelKey = 'col.pay_from';
         } else {
-          labelRaw = 'Payment To';
-          labelKey = 'col.payment_to';
+          labelRaw = 'Pay To';
+          labelKey = 'col.pay_to';
         }
       }
       const colLabel = (typeof t === 'function' ? t(labelKey, labelRaw) : labelRaw);
@@ -10607,19 +10670,20 @@ function buildDetailViewHTML(moduleKey, record) {
         valHTML = `<img src="${val.trim()}" style="max-width:150px; max-height:150px; border-radius:8px; border:1px solid #E2E8F0;" />`;
       } else {
         const k = String(row.key).toLowerCase();
-        const l = String(row.label || '').toLowerCase();
         let displayVal = String(val);
 
-        if (fieldCfg && fieldCfg.type === 'password') {
-          displayVal = '••••••••';
-        } else if (['due_date', 'payment_date', 'start_date', 'end_date', 'purchase_date', 'contract_signed_date', 'transaction_date', 'invoice_date', 'close_date', 'create_date', 'request_date'].includes(row.key)) {
-          displayVal = formatDateMON(val) || '—';
-        } else if (k.endsWith('_date') || l.includes('date') || (typeof val === 'string' && val.match(/^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}/))) {
-          displayVal = formatDateTime(val) || '—';
-        } else if (isNumericFieldKey(row.key, fieldCfg ? fieldCfg.type : (colCfg ? colCfg.type : null))) {
-          if (k.includes('rate')) {
-            displayVal = formatExchangeRate(val);
-          } else {
+        if (['date', 'due_date', 'payment_date', 'start_date', 'end_date', 'purchase_date', 'contract_signed_date', 'transaction_date', 'invoice_date', 'close_date', 'create_date', 'request_date'].includes(row.key) || row.type === 'date' || k === 'date' || (k.includes('date') && !['log_time', 'created_date', 'updated_date'].includes(row.key))) {
+          displayVal = formatDateMON(val);
+        } else if (k === 'log_time' || k === 'created_date' || k === 'updated_date') {
+          displayVal = formatDateTime(val);
+        } else if (k.endsWith('_date') || (typeof val === 'string' && val.match(/^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}/))) {
+          displayVal = formatDateTime(val);
+        } else if (k.includes('rate')) {
+          displayVal = formatExchangeRate(val);
+        } else if (row.key === 'budget' || (k.includes('budget') && !k.includes('type'))) {
+          displayVal = formatNumber(val);
+        } else if (k.includes('price') || k.includes('cost') || k.includes('tax') || (k.includes('amount') && !k.includes('type')) || (k.includes('value') && !k.includes('type')) || (k.includes('balance') && !k.includes('type'))) {
+          if (!isNaN(parseFloat(val)) && isFinite(val)) {
             if (moduleKey === 'finance' && (val === 0 || val === '0' || parseFloat(val) === 0 || val === '')) {
               displayVal = '';
             } else {
@@ -10627,6 +10691,7 @@ function buildDetailViewHTML(moduleKey, record) {
             }
           }
         }
+        
         if (displayVal === '[object Object]' || displayVal === '{}') {
           displayVal = '—';
         }
@@ -10663,8 +10728,16 @@ function buildDetailViewHTML(moduleKey, record) {
         }
         if (moduleKey === 'payment' && row.key === 'my_company' && record.my_company) {
           linkIcon = `<span class="material-symbols-rounded" style="cursor:pointer; color:#2563EB; font-size:16px; margin-left:6px; vertical-align:middle; transition: opacity 0.2s;" onmouseover="this.style.opacity=0.8" onmouseout="this.style.opacity=1" onclick="openDetailView('my_company', '${record.my_company}')" title="View Details">chevron_right</span>`;
-        } else if (moduleKey === 'payment' && row.key === 'pay_to') {
-          if (record.employee && record.employee !== '—') {
+        } else if (moduleKey === 'payment' && (row.key === 'counter_party' || row.key === 'pay_to')) {
+          let cpObj = null;
+          try {
+            cpObj = typeof record.counter_party === 'string' ? JSON.parse(record.counter_party) : record.counter_party;
+          } catch (e) { }
+          if (cpObj && typeof cpObj === 'object' && cpObj.type === 'employee' && cpObj.id) {
+            linkIcon = `<span class="material-symbols-rounded" style="cursor:pointer; color:#2563EB; font-size:16px; margin-left:6px; vertical-align:middle; transition: opacity 0.2s;" onmouseover="this.style.opacity=0.8" onmouseout="this.style.opacity=1" onclick="openDetailView('employee', '${cpObj.id}')" title="View Details">chevron_right</span>`;
+          } else if (cpObj && typeof cpObj === 'object' && (cpObj.type === 'company' || cpObj.type === 'partner') && cpObj.id) {
+            linkIcon = `<span class="material-symbols-rounded" style="cursor:pointer; color:#2563EB; font-size:16px; margin-left:6px; vertical-align:middle; transition: opacity 0.2s;" onmouseover="this.style.opacity=0.8" onmouseout="this.style.opacity=1" onclick="openDetailView('company', '${cpObj.id}')" title="View Details">chevron_right</span>`;
+          } else if (record.employee && record.employee !== '—') {
             linkIcon = `<span class="material-symbols-rounded" style="cursor:pointer; color:#2563EB; font-size:16px; margin-left:6px; vertical-align:middle; transition: opacity 0.2s;" onmouseover="this.style.opacity=0.8" onmouseout="this.style.opacity=1" onclick="openDetailView('employee', '${record.employee}')" title="View Details">chevron_right</span>`;
           } else if (record.company && record.company !== '—') {
             linkIcon = `<span class="material-symbols-rounded" style="cursor:pointer; color:#2563EB; font-size:16px; margin-left:6px; vertical-align:middle; transition: opacity 0.2s;" onmouseover="this.style.opacity=0.8" onmouseout="this.style.opacity=1" onclick="openDetailView('company', '${record.company}')" title="View Details">chevron_right</span>`;
@@ -12387,7 +12460,7 @@ async function loadChildTable(childKey, parentKey, parentPkVal, customData) {
       const groups = {};
       for (const item of data) {
         const type = item.payment_type || 'Unknown';
-        const total = parseFloat(item.total_value) || parseFloat(item.value) || 0;
+        const total = parseFloat(item.total_value) || (parseFloat(item.value) || 0) + (parseFloat(item.vat) || 0);
         const cur = item.currency || 'VND';
 
         if (!groups[type]) groups[type] = { count: 0, sum: 0, cur };
@@ -12397,8 +12470,11 @@ async function loadChildTable(childKey, parentKey, parentPkVal, customData) {
 
       let htmlParts = [];
       for (const [type, info] of Object.entries(groups)) {
-        const color = type === 'Incoming' ? '#047857' : (type === 'Outgoing' ? '#B91C1C' : '#475569');
-        htmlParts.push(`<span style="white-space:nowrap; flex-shrink:0;">${type}: <span style="color:${color}; font-weight:700;">${formatNumber(info.sum)} ${info.cur}</span> (${info.count} payments)</span>`);
+        const isIncoming = Number(type) === 60 || String(type).toLowerCase() === 'incoming';
+        const isOutgoing = Number(type) === 61 || String(type).toLowerCase() === 'outgoing';
+        const color = isIncoming ? '#047857' : (isOutgoing ? '#B91C1C' : '#475569');
+        const typeDisplay = typeof t_val === 'function' ? t_val(type) : (isIncoming ? 'Incoming' : (isOutgoing ? 'Outgoing' : type));
+        htmlParts.push(`<span style="white-space:nowrap; flex-shrink:0;">${typeDisplay}: <span style="color:${color}; font-weight:700;">${formatNumber(info.sum)} ${info.cur}</span> (${info.count} payments)</span>`);
       }
 
       if (sumSpan && htmlParts.length > 0) {
@@ -12747,6 +12823,11 @@ async function loadChildTable(childKey, parentKey, parentPkVal, customData) {
         }
 
         if (isDetail2) {
+          const isReqParent = ['request', 'my_request', 'my_approval', 'my_task', 'my_team'].includes(parentKey);
+          const allowChildActions = isReqParent
+            ? isChildTableActionAllowed(childKey, 'edit', parentKey)
+            : (parentKey === 'contract' ? ['payment', 'invoice'].includes(childKey) : (parentKey === 'account' ? childKey === 'mtr' : (parentKey === 'my_company')));
+
           html = `
                  <style>
                    .child-table-row:hover {
@@ -12757,11 +12838,7 @@ async function loadChildTable(childKey, parentKey, parentPkVal, customData) {
                    <table class="table modern-table" style="width: 100%; min-width: max-content; border-collapse: collapse; margin: 0;">
                      <thead>
                        <tr style="border-bottom: 1px solid #E2E8F0; background: #F8FAFC;">
-                         ${(
-              ['payment', 'contract', 'invoice'].includes(childKey) ||
-              (childKey === 'mtr' && parentKey === 'account') ||
-              (['request', 'my_request', 'my_approval', 'my_task', 'my_team', 'my_company'].includes(parentKey) && isChildTableActionAllowed(childKey, 'add', parentKey))
-            ) ? `<th style="padding: 12px 14px; text-align: center; font-size:11px; font-weight: 600; text-transform: uppercase; color: #64748B; letter-spacing: 0.5px; white-space: nowrap; width: 50px;">${t('col.actions', 'Actions')}</th>` : ''}
+                         ${allowChildActions ? `<th style="padding: 12px 14px; text-align: center; font-size:11px; font-weight: 600; text-transform: uppercase; color: #64748B; letter-spacing: 0.5px; white-space: nowrap; width: 50px;">${t('col.actions', 'Actions')}</th>` : ''}
                          ${cols.map(c => `<th style="padding: 12px 14px; text-align: left; font-size:11px; font-weight: 600; text-transform: uppercase; color: #64748B; letter-spacing: 0.5px; white-space: nowrap;">${escapeHTML(t(c.labelKey || ('col.' + c.key), c.label))}</th>`).join('')}
                        </tr>
                      </thead>
@@ -12784,24 +12861,20 @@ async function loadChildTable(childKey, parentKey, parentPkVal, customData) {
               const rowClickTarget = childKey === 'opportunity_list' ? 'policy' : childKey;
               return `
                            <tr onclick="window.location.hash = '${rowClickTarget}/${pkVal}'" style="cursor: pointer; border-bottom: 1px solid #F1F5F9; transition: background 0.15s;" class="child-table-row">
-                             ${['payment', 'contract', 'invoice'].includes(childKey) ? `
+                             ${allowChildActions ? `
+                               ${['payment', 'contract', 'invoice'].includes(childKey) ? `
                                 <td style="padding: 6px 14px; text-align: center;" onclick="event.stopPropagation();">
                                   <button type="button" class="row-action-menu-btn" title="Quick actions" onclick="toggleRowActionMenu('${childKey}', '${pkVal}', this, event)">
                                     <span class="material-symbols-rounded" style="font-size:18px; pointer-events:none; color: #64748B;">more_vert</span>
                                   </button>
                                 </td>
-                              ` : (childKey === 'mtr' && parentKey === 'account') ? `
-                               <td style="padding: 6px 14px; text-align: center;" onclick="event.stopPropagation();">
-                                 <button type="button" class="btn btn-outline btn-sm" onclick="event.stopPropagation(); duplicateRecord('mtr', '${pkVal}')" title="Copy / Duplicate" style="display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; border: 1px solid #E5E7EB; border-radius: 6px; background: #FFFFFF; color: #475569; cursor: pointer; transition: all 0.2s;" onmouseover="this.style.borderColor='var(--accent)'; this.style.color='var(--accent)'" onmouseout="this.style.borderColor='#E5E7EB'; this.style.color='#475569'">
-                                   <span class="material-symbols-rounded" style="font-size: 16px;">content_copy</span>
-                                 </button>
-                               </td>
-                             ` : (['request', 'my_request', 'my_approval', 'my_task', 'my_team', 'my_company'].includes(parentKey) && isChildTableActionAllowed(childKey, 'add', parentKey) && childKey !== 'assigned_task') ? `
+                              ` : (childKey !== 'assigned_task' || (parentKey === 'account' && childKey === 'mtr')) ? `
                                <td style="padding: 6px 14px; text-align: center; white-space: nowrap;" onclick="event.stopPropagation();">
                                  <button type="button" class="btn btn-outline btn-sm" onclick="event.stopPropagation(); duplicateRecord('${childKey}', '${pkVal}')" title="Copy / Duplicate" style="display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; border: 1px solid #E5E7EB; border-radius: 6px; background: #FFFFFF; color: #475569; cursor: pointer; transition: all 0.2s;" onmouseover="this.style.borderColor='var(--accent)'; this.style.color='var(--accent)'" onmouseout="this.style.borderColor='#E5E7EB'; this.style.color='#475569'">
                                    <span class="material-symbols-rounded" style="font-size: 16px;">content_copy</span>
                                  </button>
                                </td>
+                             ` : ''}
                              ` : ''}
                              ${cols.map((c, colIdx) => {
                 let val = resolvedRow[c.key];
@@ -13294,23 +13367,8 @@ if (!window.hasTagClickOutsideListener) {
 
 // ============================================================
 // DUPLICATE RECORD (main + child)
+// (Consolidated window.duplicateRecord implementation located below)
 // ============================================================
-window.duplicateRecord = async function (moduleKey, pkVal) {
-  const mod = MODULES[moduleKey];
-  try {
-    const endpointPath = getRecordEndpoint(moduleKey, pkVal);
-    const record = await apiGet(endpointPath);
-    // Strip PK and audit fields so user gets a clean copy
-    const excluded = [mod.pk, 'created_by', 'created_date', 'updated_by', 'updated_date'];
-    const initialData = {};
-    for (const [k, v] of Object.entries(record)) {
-      if (!excluded.includes(k)) initialData[k] = v;
-    }
-    await openAddModal(moduleKey, initialData);
-  } catch (err) {
-    showToast(err.message, 'error');
-  }
-};
 
 window.duplicateChildRecord = async function (childKey, parentKey, parentPkVal, initialParentData = {}) {
   const mod = MODULES[childKey];
@@ -13328,9 +13386,18 @@ window.duplicateChildRecord = async function (childKey, parentKey, parentPkVal, 
     let initialData = { ...initialParentData };
     if (data.length > 0) {
       const template = data[0];
-      const excluded = [mod.pk, 'created_by', 'created_date', 'updated_by', 'updated_date'];
+      const excluded = [mod.pk, 'created_by', 'created_date', 'updated_by', 'updated_date', 'log', 'logs', 'notification_logs', 'deleted_at'];
       for (const [k, v] of Object.entries(template)) {
         if (!excluded.includes(k)) initialData[k] = v;
+      }
+      if (childKey === 'payment') {
+        delete initialData.payment_id;
+        initialData.payment_status = 'Draft';
+        delete initialData.payment_date;
+        delete initialData.transaction_id;
+        delete initialData.payment_request;
+        delete initialData.due_date;
+        delete initialData.payment_period;
       }
     }
 
@@ -13620,15 +13687,20 @@ async function openAddModal(moduleKey, initialData = null) {
   initFormRealtimeValidation(moduleKey);
   initFormNumericFormatting(moduleKey);
 
+  if (moduleKey === 'payment') {
+    if (typeof handlePaymentTypeChange === 'function') handlePaymentTypeChange();
+    if (typeof handlePaymentValueChange === 'function') handlePaymentValueChange();
+  } else if (moduleKey === 'invoice') {
+    if (typeof handleInvoiceValueChange === 'function') handleInvoiceValueChange();
+  } else if (moduleKey === 'asset') {
+    if (typeof handleAssetValueChange === 'function') handleAssetValueChange();
+    setTimeout(() => updateAssetBaseCurrencyLabel(), 50);
+  }
+
   if (['request', 'my_request', 'my_approval', 'my_task', 'my_team', 'support'].includes(moduleKey)) {
     await handleRequestCompanyChange();
     await handleRequestTypeChange(moduleKey === 'support' ? 'ticket_type' : 'request_type');
     await initProcessDescriptionAndVisibility();
-  }
-
-  // Cập nhật label base currency ngay khi form asset mở
-  if (moduleKey === 'asset') {
-    setTimeout(() => updateAssetBaseCurrencyLabel(), 50);
   }
 }
 
@@ -13733,13 +13805,19 @@ async function openEditModal(moduleKey, pkVal) {
   initFormRealtimeValidation(moduleKey);
   initFormNumericFormatting(moduleKey);
 
+  if (moduleKey === 'payment') {
+    if (typeof handlePaymentTypeChange === 'function') handlePaymentTypeChange();
+    if (typeof handlePaymentValueChange === 'function') handlePaymentValueChange();
+  } else if (moduleKey === 'invoice') {
+    if (typeof handleInvoiceValueChange === 'function') handleInvoiceValueChange();
+  } else if (moduleKey === 'asset') {
+    if (typeof handleAssetValueChange === 'function') handleAssetValueChange();
+    setTimeout(() => updateAssetBaseCurrencyLabel(), 50);
+  }
+
   if (['request', 'my_request', 'my_approval', 'my_task', 'my_team'].includes(moduleKey)) {
     await handleRequestCompanyChange();
     await initProcessDescriptionAndVisibility();
-  }
-
-  if (moduleKey === 'asset') {
-    setTimeout(() => updateAssetBaseCurrencyLabel(), 50);
   }
 }
 
@@ -13853,11 +13931,11 @@ async function renderFieldHTML(moduleKey, fieldOrig, record) {
     const pTypeVal = (record && record.payment_type !== undefined) ? record.payment_type : defaultPayType;
     const isIncoming = Number(pTypeVal) === 60 || String(pTypeVal || '').toLowerCase() === 'incoming';
     if (isIncoming) {
-      rawLabel = 'Payment From';
-      labelKey = 'col.payment_from';
+      rawLabel = 'Pay From';
+      labelKey = 'col.pay_from';
     } else {
-      rawLabel = 'Payment To';
-      labelKey = 'col.payment_to';
+      rawLabel = 'Pay To';
+      labelKey = 'col.pay_to';
     }
   }
   const uppercaseLabel = (typeof t === 'function' ? t(labelKey, rawLabel) : rawLabel).toUpperCase();
@@ -14880,7 +14958,7 @@ function initFormNumericFormatting(moduleKey) {
   const mod = MODULES[moduleKey];
   if (!mod || !mod.fields) return;
 
-  window.formatInputAsNumber = function (inputEl) {
+  window.formatInputAsNumber = function (inputEl, isTyping = false) {
     const cursorPosition = inputEl.selectionStart;
     const originalLength = inputEl.value.length;
 
@@ -14896,6 +14974,14 @@ function initFormNumericFormatting(moduleKey) {
       return;
     }
 
+    // When initializing from DB/duplicate, clean excessive decimal zeros (e.g. "1.000000" -> 1, "25400.000000" -> 25400)
+    if (!isTyping && rawVal.includes('.')) {
+      const num = parseFloat(rawVal);
+      if (!isNaN(num)) {
+        rawVal = String(num);
+      }
+    }
+
     const parts = rawVal.split('.');
     const integerPart = parts[0];
     const decimalPart = parts[1];
@@ -14909,18 +14995,15 @@ function initFormNumericFormatting(moduleKey) {
     if (parts.length > 1) {
       formatted += '.' + (decimalPart !== undefined ? decimalPart : '');
     }
-    if (parts.length > 1) {
-      formatted += '.' + (decimalPart !== undefined ? decimalPart : '');
+
+    inputEl.value = formatted;
+
+    if (isTyping && cursorPosition !== null) {
+      const newLength = formatted.length;
+      const diff = newLength - originalLength;
+      inputEl.setSelectionRange(cursorPosition + diff, cursorPosition + diff);
     }
-
-    inputEl.value = formatted;
-
-    inputEl.value = formatted;
-
-    const newLength = formatted.length;
-    const diff = newLength - originalLength;
-    inputEl.setSelectionRange(cursorPosition + diff, cursorPosition + diff);
-  }
+  };
 
   mod.fields.forEach(field => {
     if (field.section) return;
@@ -14933,21 +15016,23 @@ function initFormNumericFormatting(moduleKey) {
     if (isNumericField) {
       if (field.createReadonly || field.editReadonly) {
         if (el.value) {
-          formatInputAsNumber(el);
+          formatInputAsNumber(el, false);
         }
         return;
       }
 
       if (el.value) {
-        formatInputAsNumber(el);
+        formatInputAsNumber(el, false);
       }
 
       el.addEventListener('input', () => {
-        formatInputAsNumber(el);
+        formatInputAsNumber(el, true);
         if (field.onchange) {
           try {
             if (field.onchange === 'handlePaymentValueChange()') {
               window.handlePaymentValueChange();
+            } else if (field.onchange === 'handleInvoiceValueChange()') {
+              window.handleInvoiceValueChange();
             } else if (field.onchange === 'handleAssetValueChange()') {
               window.handleAssetValueChange();
             } else {
@@ -15784,7 +15869,7 @@ async function submitAdd(moduleKey, extraData = {}) {
     if (currentView === 'detail' && currentModule && moduleKey !== currentModule) {
       // Added a child record from parent detail: refresh parent detail view in-place
       const parentPkField = MODULES[currentModule] ? MODULES[currentModule].pk : 'id';
-      const parentPkVal = currentRecord ? currentRecord[parentPkField] : null;
+      const parentPkVal = (window.currentDetailRecord ? window.currentDetailRecord[parentPkField] : null) || (currentRecord ? currentRecord[parentPkField] : null);
       if (parentPkVal) {
         clearChildTableCache(moduleKey, currentModule, parentPkVal);
         await openDetailInternal(currentModule, parentPkVal, true, true);
@@ -15794,7 +15879,7 @@ async function submitAdd(moduleKey, extraData = {}) {
         }, 150);
       }
     } else {
-      // Added a top-level record: navigate to it or refresh table
+      // Added a top-level record: navigate to it or refresh table / dashboard
       if (['permissions', 'exception_rules', 'action_rules'].includes(moduleKey)) {
         await refreshTableData(moduleKey, true);
       } else {
@@ -15805,8 +15890,14 @@ async function submitAdd(moduleKey, extraData = {}) {
             targetModule = currentModule;
           }
           window.location.hash = `#${targetModule}/${newRecord[pkField]}`;
+        } else if (currentView === 'dashboard' && ['my_request', 'my_approval', 'my_task', 'my_team'].includes(currentModule)) {
+          await loadDashboardView(currentModule);
+        } else if (currentView === 'kanban' && currentModule === 'assigned_task') {
+          if (typeof renderAssignedTaskKanbanView === 'function') {
+            await renderAssignedTaskKanbanView('assigned_task', true);
+          }
         } else {
-          await refreshTableData(moduleKey, true);
+          await refreshTableData(currentModule || moduleKey, true);
         }
       }
     }
@@ -15870,12 +15961,12 @@ async function submitEdit(moduleKey, pkVal, extraData = {}) {
       await applyMenuPermissions();
     }
 
-    // If in detail view, reload detail silently in-place; else reload table silently in-place!
+    // If in detail view, reload detail silently in-place; else reload table/dashboard/kanban silently in-place!
     if (currentView === 'detail') {
       if (currentModule && moduleKey !== currentModule) {
         // Edited a child record: refresh the parent detail view in-place
         const parentPkField = MODULES[currentModule] ? MODULES[currentModule].pk : 'id';
-        const parentPkVal = currentRecord ? currentRecord[parentPkField] : null;
+        const parentPkVal = (window.currentDetailRecord ? window.currentDetailRecord[parentPkField] : null) || (currentRecord ? currentRecord[parentPkField] : null);
         if (parentPkVal) {
           clearChildTableCache(moduleKey, currentModule, parentPkVal);
           await openDetailInternal(currentModule, parentPkVal, true, true);
@@ -15887,8 +15978,14 @@ async function submitEdit(moduleKey, pkVal, extraData = {}) {
       } else {
         await openDetailInternal(moduleKey, pkVal, true, true);
       }
+    } else if (currentView === 'dashboard' && ['my_request', 'my_approval', 'my_task', 'my_team'].includes(currentModule)) {
+      await loadDashboardView(currentModule);
+    } else if (currentView === 'kanban' && currentModule === 'assigned_task') {
+      if (typeof renderAssignedTaskKanbanView === 'function') {
+        await renderAssignedTaskKanbanView('assigned_task', true);
+      }
     } else {
-      await refreshTableData(moduleKey, true);
+      await refreshTableData(currentModule || moduleKey, true);
     }
   } catch (err) {
     showToast(err.message, 'error');
@@ -15962,7 +16059,10 @@ async function doDelete(moduleKey, pkVal) {
         }
       } else {
         // We deleted a child record (like a comment)
-        if (currentRecord) {
+        const parentPkField = MODULES[currentModule] ? MODULES[currentModule].pk : 'id';
+        const parentPkVal = (window.currentDetailRecord ? window.currentDetailRecord[parentPkField] : null) || (currentRecord ? currentRecord[parentPkField] : null);
+        if (parentPkVal) {
+          clearChildTableCache(moduleKey, currentModule, parentPkVal);
           if (moduleKey === 'comment' || moduleKey === 'ticket_comment') {
             const cmtEl = document.querySelector(`[data-comment-id="${pkVal}"]`);
             if (cmtEl) {
@@ -15977,15 +16077,21 @@ async function doDelete(moduleKey, pkVal) {
                 }
               }, 300);
             } else {
-              loadChildTable(moduleKey, currentModule, currentRecord[MODULES[currentModule].pk]);
+              loadChildTable(moduleKey, currentModule, parentPkVal);
             }
           } else {
-            loadChildTable(moduleKey, currentModule, currentRecord[MODULES[currentModule].pk]);
+            loadChildTable(moduleKey, currentModule, parentPkVal);
           }
         }
       }
+    } else if (currentView === 'dashboard' && ['my_request', 'my_approval', 'my_task', 'my_team'].includes(currentModule)) {
+      await loadDashboardView(currentModule);
+    } else if (currentView === 'kanban' && currentModule === 'assigned_task') {
+      if (typeof renderAssignedTaskKanbanView === 'function') {
+        await renderAssignedTaskKanbanView('assigned_task', true);
+      }
     } else {
-      await refreshTableData(currentModule, true);
+      await refreshTableData(currentModule || moduleKey, true);
     }
   } catch (err) {
     closeModal('confirm-modal');
@@ -16040,12 +16146,21 @@ async function doHardDelete(moduleKey, pkVal) {
       if (moduleKey === currentModule) {
         closeTabPane('content');
       } else {
-        if (currentRecord) {
-          loadChildTable(moduleKey, currentModule, currentRecord[MODULES[currentModule].pk]);
+        const parentPkField = MODULES[currentModule] ? MODULES[currentModule].pk : 'id';
+        const parentPkVal = (window.currentDetailRecord ? window.currentDetailRecord[parentPkField] : null) || (currentRecord ? currentRecord[parentPkField] : null);
+        if (parentPkVal) {
+          clearChildTableCache(moduleKey, currentModule, parentPkVal);
+          loadChildTable(moduleKey, currentModule, parentPkVal);
         }
       }
+    } else if (currentView === 'dashboard' && ['my_request', 'my_approval', 'my_task', 'my_team'].includes(currentModule)) {
+      await loadDashboardView(currentModule);
+    } else if (currentView === 'kanban' && currentModule === 'assigned_task') {
+      if (typeof renderAssignedTaskKanbanView === 'function') {
+        await renderAssignedTaskKanbanView('assigned_task', true);
+      }
     } else {
-      await refreshTableData(currentModule, true);
+      await refreshTableData(currentModule || moduleKey, true);
     }
   } catch (err) {
     closeModal('confirm-modal');
@@ -16588,6 +16703,9 @@ window.isActionAllowedWithContext = function (childKey, actionId, parentKey) {
 window.isChildTableActionAllowed = function (childKey, actionId, parentKey = currentModule) {
   let normalizedParentKey = parentKey;
   const hashModule = window.location.hash.replace('#', '').split('/')[0];
+  const activeRecord = (currentView === 'detail' && window.currentDetailRecord)
+    ? window.currentDetailRecord
+    : (typeof currentRecord !== 'undefined' ? currentRecord : null);
 
   // Feedback (request_rating) table never shows + Add button (only added via Feedback action button)
   if (actionId === 'add' && (childKey === 'request_rating' || childKey === 'rating')) {
@@ -16598,11 +16716,11 @@ window.isChildTableActionAllowed = function (childKey, actionId, parentKey = cur
   if (actionId === 'add' && (childKey === 'payment' || childKey === 'invoice')) {
     const parentModule = hashModule || normalizedParentKey || currentModule;
     if (['request', 'my_request', 'my_approval', 'my_task', 'my_team'].includes(parentModule)) {
-      let elementsVal = (typeof currentRecord !== 'undefined' && currentRecord) ? (currentRecord.elements || currentRecord.policy_elements) : null;
-      if (!elementsVal && typeof currentRecord !== 'undefined' && currentRecord && currentRecord.request_type) {
+      let elementsVal = activeRecord ? (activeRecord.elements || activeRecord.policy_elements) : null;
+      if (!elementsVal && activeRecord && activeRecord.request_type) {
         try {
           if (typeof selectCache !== 'undefined' && selectCache['policy']) {
-            const policy = selectCache['policy'].find(p => String(p.policy_id) === String(currentRecord.request_type));
+            const policy = selectCache['policy'].find(p => String(p.policy_id) === String(activeRecord.request_type));
             if (policy) elementsVal = policy.elements;
           }
         } catch (e) { }
@@ -16621,105 +16739,75 @@ window.isChildTableActionAllowed = function (childKey, actionId, parentKey = cur
     }
   }
 
-  // Bypass general requestChildren 'add' restriction for contract parent
-  if (actionId === 'add' && normalizedParentKey === 'contract' && (childKey === 'payment' || childKey === 'invoice')) {
+  // Bypass general requestChildren restriction for contract parent
+  if (normalizedParentKey === 'contract' && (childKey === 'payment' || childKey === 'invoice')) {
     return isActionAllowedWithContext(childKey, actionId, normalizedParentKey);
   }
 
-  // Auto allow adding child tables under my_company detail view
-  if (actionId === 'add' && (hashModule === 'my_company' || normalizedParentKey === 'my_company' || currentModule === 'my_company')) {
-    return true;
-  }
-
-  const noChildAddDetailViews = ['my_approval', 'my_request'];
-  const isNoChildAddDetailView = noChildAddDetailViews.includes(hashModule)
-    || noChildAddDetailViews.includes(normalizedParentKey)
-    || noChildAddDetailViews.includes(currentModule);
-
-  // These detail views never show child table add buttons, regardless of role (except target_table).
-  if (actionId === 'add' && isNoChildAddDetailView && childKey !== 'target_table') {
-    return false;
-  }
-
-  if (authUser && authUser.role && authUser.role.toUpperCase() === 'SUPER ADMIN') {
+  // Auto allow child tables under my_company detail view
+  if (hashModule === 'my_company' || normalizedParentKey === 'my_company' || currentModule === 'my_company') {
     return isActionAllowedWithContext(childKey, actionId, normalizedParentKey);
   }
 
-  const requestChildren = ['payment', 'invoice', 'mtr', 'service', 'asset', 'contract', 'target_table', 'assigned_task'];
-  if (!requestChildren.includes(childKey)) {
-    return isActionAllowedWithContext(childKey, actionId, normalizedParentKey);
-  }
+  const isRequestParent = ['request', 'my_request', 'my_approval', 'my_task', 'my_team'].includes(normalizedParentKey)
+    || ['request', 'my_request', 'my_approval', 'my_task', 'my_team'].includes(hashModule)
+    || ['request', 'my_request', 'my_approval', 'my_task', 'my_team'].includes(currentModule);
 
-  // Restrict elements tables 'add' action:
-  // - my_task: only the sr_owner or policy_lead of the request
-  // - my_team: only the policy_lead or sr_owner of the request
-  // Restrict elements tables 'add' action:
-  // - my_task: only the sr_owner or policy_lead of the request
-  // - my_team: only the policy_lead or sr_owner of the request
-  // - my_request and all other views: hidden
-  if (actionId === 'add') {
-    const hashModule = window.location.hash.replace('#', '').split('/')[0];
-    const allowedAddViews = ['my_task', 'my_team', 'my_request', 'request'];
-    if (!allowedAddViews.includes(hashModule)) {
-      return false;
-    }
-    const userEmpId = (authUser?.employee_id || '').toLowerCase();
+  if (isRequestParent) {
+    const requestChildren = ['payment', 'invoice', 'mtr', 'service', 'asset', 'contract', 'target_table', 'assigned_task'];
+    if (requestChildren.includes(childKey)) {
+      if (authUser && authUser.role && authUser.role.toUpperCase() === 'SUPER ADMIN') {
+        return isActionAllowedWithContext(childKey, actionId, normalizedParentKey);
+      }
 
-    // For my_task: sr_owner or policy_lead can add (chỉ dùng employee_id)
-    if (hashModule === 'my_task' && currentRecord) {
-      const srOwnerArr = Array.isArray(currentRecord.sr_owner)
-        ? currentRecord.sr_owner.map(s => String(s).toLowerCase())
-        : (currentRecord.sr_owner ? [String(currentRecord.sr_owner).toLowerCase()] : []);
-      const policyLead = (currentRecord.policy_lead || '').toLowerCase();
-      if (!srOwnerArr.includes(userEmpId) && userEmpId !== policyLead && (authUser?.role || '').toUpperCase() !== 'SUPER ADMIN') {
+      // Restrict ALL child table actions of request to ONLY my_task (My Process) and my_team (My Process Owner)
+      const allowedViews = ['my_task', 'my_team'];
+      const effectiveView = hashModule || normalizedParentKey || currentModule;
+      if (!allowedViews.includes(effectiveView)) {
         return false;
       }
-    }
-    // For my_team: policy_lead or sr_owner can add (chỉ dùng employee_id)
-    if (hashModule === 'my_team' && currentRecord) {
-      const srOwnerArr = Array.isArray(currentRecord.sr_owner)
-        ? currentRecord.sr_owner.map(s => String(s).toLowerCase())
-        : (currentRecord.sr_owner ? [String(currentRecord.sr_owner).toLowerCase()] : []);
-      const policyLead = (currentRecord.policy_lead || '').toLowerCase();
-      if (userEmpId !== policyLead && !srOwnerArr.includes(userEmpId) && (authUser?.role || '').toUpperCase() !== 'SUPER ADMIN') {
-        return false;
+
+      if (activeRecord) {
+        const userEmpId = (authUser?.employee_id || '').toLowerCase();
+        const requester = (activeRecord.requester || '').toLowerCase();
+        const creator = (activeRecord.sr_creater || '').toLowerCase();
+        const srOwnerArr = Array.isArray(activeRecord.sr_owner)
+          ? activeRecord.sr_owner.map(s => String(s).toLowerCase())
+          : (activeRecord.sr_owner ? [String(activeRecord.sr_owner).toLowerCase()] : []);
+        const policyLead = (activeRecord.policy_lead || '').toLowerCase();
+
+        const isUserOwnerOrLead = srOwnerArr.includes(userEmpId) || userEmpId === policyLead;
+
+        // View-specific role validation:
+        if (effectiveView === 'my_task' && !srOwnerArr.includes(userEmpId) && userEmpId !== policyLead) {
+          return false;
+        }
+        if (effectiveView === 'my_team' && userEmpId !== policyLead && !srOwnerArr.includes(userEmpId)) {
+          return false;
+        }
+
+        const processStatus = Number(activeRecord.process_status);
+        const isProcessing = processStatus === 8;
+        const isCompleted = processStatus === 9;
+
+        // For assigned_task: only Processing (8)
+        // For other child tables: Processing (8) or Completed (9)
+        const isProcessHandler = childKey === 'assigned_task'
+          ? (isProcessing && isUserOwnerOrLead)
+          : ((isProcessing || isCompleted) && isUserOwnerOrLead);
+
+        // Draft / Pending Approval: allowed to configure target_table
+        const srStatus = Number(activeRecord.sr_status);
+        const isTargetTableConfigurePhase = childKey === 'target_table' &&
+          ([1, 2, 4].includes(srStatus) || ['draft', 'pending approval', 'rejected', 'pending'].includes(String(activeRecord.sr_status || '').toLowerCase())) &&
+          (userEmpId === requester || userEmpId === creator || isUserOwnerOrLead);
+
+        if (isProcessHandler || isTargetTableConfigurePhase) {
+          return isActionAllowedWithContext(childKey, actionId, normalizedParentKey);
+        } else {
+          return false;
+        }
       }
-    }
-  }
-
-  const isRequestParent = ['request', 'my_request', 'my_approval', 'my_task', 'my_team'].includes(normalizedParentKey);
-  if (isRequestParent && currentRecord && currentView === 'detail') {
-    const processStatus = Number(currentRecord.process_status);
-    const isProcessing = processStatus === 8;
-    const isCompleted = processStatus === 9;
-
-    const userEmpId = (authUser?.employee_id || '').toLowerCase();
-
-    const requester = (currentRecord.requester || '').toLowerCase();
-    const creator = (currentRecord.sr_creater || '').toLowerCase();
-    const srOwnerArr = Array.isArray(currentRecord.sr_owner)
-      ? currentRecord.sr_owner.map(s => String(s).toLowerCase())
-      : (currentRecord.sr_owner ? [String(currentRecord.sr_owner).toLowerCase()] : []);
-    const policyLead = (currentRecord.policy_lead || '').toLowerCase();
-
-    const isUserOwnerOrLead = srOwnerArr.includes(userEmpId) || userEmpId === policyLead;
-
-    // Processing (8) hoặc Completed (9): SR Owner hoặc Policy Lead có thể thêm bảng con (chỉ dùng employee_id)
-    // Exception: assigned_task Add chỉ cho phép ở Processing (8)
-    const isProcessHandler = childKey === 'assigned_task'
-      ? (isProcessing && isUserOwnerOrLead)
-      : ((isProcessing || isCompleted) && isUserOwnerOrLead);
-
-    // Draft / Pending Approval: allowed to configure target_table
-    const srStatus = Number(currentRecord.sr_status);
-    const isTargetTableConfigurePhase = childKey === 'target_table' &&
-      ([1, 2, 4].includes(srStatus) || ['draft', 'pending approval', 'rejected', 'pending'].includes(String(currentRecord.sr_status || '').toLowerCase())) &&
-      (userEmpId === requester || userEmpId === creator || isUserOwnerOrLead);
-
-    if (isProcessHandler || isTargetTableConfigurePhase) {
-      return isActionAllowedWithContext(childKey, actionId, normalizedParentKey);
-    } else {
-      return false;
     }
   }
 
@@ -17318,16 +17406,10 @@ window.handlePaymentTypeChange = function () {
   const typeEl = document.getElementById('f-payment_type');
   const labelEl = document.querySelector('label[for="f-counter_party"]');
   if (typeEl && labelEl) {
-    const val = (typeEl.value || '').toLowerCase();
-    let text = 'Counter Party';
-    let key = 'col.counter_party';
-    if (val === 'incoming') {
-      text = 'Payment From';
-      key = 'col.payment_from';
-    } else {
-      text = 'Payment To';
-      key = 'col.payment_to';
-    }
+    const val = String(typeEl.value || '').toLowerCase();
+    const isIncoming = val === '60' || val === 'incoming';
+    const text = isIncoming ? 'Pay From' : 'Pay To';
+    const key = isIncoming ? 'col.pay_from' : 'col.pay_to';
     const uppercaseLabel = (typeof t === 'function' ? t(key, text) : text).toUpperCase();
     const fieldCfg = MODULES['payment'].fields.find(f => f.key === 'counter_party');
     const isRequiredField = fieldCfg && fieldCfg.required;
@@ -17730,6 +17812,8 @@ window.updateCounterPartyHiddenVal = function (fieldKey) {
     } else {
       hiddenInput.value = JSON.stringify({ type, id });
     }
+    hiddenInput.dispatchEvent(new Event('input', { bubbles: true }));
+    hiddenInput.dispatchEvent(new Event('change', { bubbles: true }));
   }
 };
 
@@ -17752,8 +17836,18 @@ window.duplicateRecord = async function (moduleKey, pkVal) {
   }
 
   // Strip audit/meta fields for a clean copy
-  const auditFields = ['created_by', 'created_date', 'updated_by', 'updated_date', 'log', 'logs'];
+  const auditFields = ['created_by', 'created_date', 'updated_by', 'updated_date', 'log', 'logs', 'notification_logs', 'deleted_at'];
   auditFields.forEach(f => delete initialData[f]);
+
+  // Clean numeric strings with excessive decimal zeros from DB (e.g., exchange_rate: "1.000000" -> 1)
+  for (const [k, v] of Object.entries(initialData)) {
+    if (typeof v === 'string' && /^-?\d+\.\d+$/.test(v.trim())) {
+      const num = parseFloat(v);
+      if (!isNaN(num)) {
+        initialData[k] = num;
+      }
+    }
+  }
 
   if (moduleKey === 'request' || ['my_request', 'my_approval', 'my_task', 'my_team'].includes(moduleKey)) {
     delete initialData.request_id;
@@ -17767,7 +17861,31 @@ window.duplicateRecord = async function (moduleKey, pkVal) {
       delete initialData[`tier_${i}_update_date`];
     }
   } else if (moduleKey === 'payment') {
+    delete initialData.payment_id;
     initialData.payment_status = 'Draft';
+    delete initialData.payment_date;
+    delete initialData.transaction_id;
+    delete initialData.payment_request;
+    delete initialData.due_date;
+    delete initialData.payment_period;
+  } else if (moduleKey === 'invoice') {
+    delete initialData.invoice_id;
+    initialData.invoice_status = 'Draft';
+    delete initialData.invoice_date;
+    delete initialData.payment_id;
+  } else if (moduleKey === 'contract') {
+    delete initialData.contract_id;
+    initialData.status = 'Draft';
+  } else if (moduleKey === 'expense') {
+    delete initialData.expense_id;
+  } else if (moduleKey === 'asset') {
+    delete initialData.asset_id;
+  } else if (moduleKey === 'service') {
+    delete initialData.service_id;
+  } else if (moduleKey === 'oppotunity') {
+    delete initialData.project_id;
+  } else if (moduleKey === 'mtr') {
+    delete initialData.transaction_id;
   }
 
   const resolvedAddKey = ['my_request', 'my_approval', 'my_task', 'my_team'].includes(moduleKey) ? 'request' : moduleKey;
@@ -20820,11 +20938,26 @@ window.openAllocateProgramModal = function (moduleKey, pkVal) {
         showToast('Operation program allocated successfully!', 'success');
         cleanUp();
 
-        // Refresh active views
-        if (typeof currentView !== 'undefined') {
-          await loadView(currentView);
+        // Refresh active views properly without requiring F5
+        if (currentView === 'detail') {
+          if (currentModule && moduleKey !== currentModule) {
+            const parentPkField = MODULES[currentModule] ? MODULES[currentModule].pk : 'id';
+            const parentPkVal = (window.currentDetailRecord ? window.currentDetailRecord[parentPkField] : null) || (currentRecord ? currentRecord[parentPkField] : null);
+            if (parentPkVal) {
+              clearChildTableCache(moduleKey, currentModule, parentPkVal);
+              await openDetailInternal(currentModule, parentPkVal, true, true);
+              setTimeout(() => {
+                window.switchTab(moduleKey);
+                loadChildTable(moduleKey, currentModule, parentPkVal);
+              }, 150);
+            }
+          } else {
+            await openDetailInternal(moduleKey, pkVal, true);
+          }
+        } else if (currentView === 'dashboard' && ['my_request', 'my_approval', 'my_task', 'my_team'].includes(currentModule)) {
+          await loadDashboardView(currentModule);
         } else {
-          location.reload();
+          await refreshTableData(currentModule || moduleKey, true);
         }
         resolve(true);
       } catch (err) {
@@ -21047,11 +21180,26 @@ window.openBulkAllocateProgramModal = function (moduleKey, ids) {
         showToast(`Allocated successfully to ${successCount} records, ${failCount} failed. Last error: ${lastError}`, 'warning');
       }
 
-      // Refresh active views
-      if (typeof currentView !== 'undefined') {
-        await loadView(currentView);
+      // Refresh active views properly without requiring F5
+      if (currentView === 'detail') {
+        if (currentModule && moduleKey !== currentModule) {
+          const parentPkField = MODULES[currentModule] ? MODULES[currentModule].pk : 'id';
+          const parentPkVal = (window.currentDetailRecord ? window.currentDetailRecord[parentPkField] : null) || (currentRecord ? currentRecord[parentPkField] : null);
+          if (parentPkVal) {
+            clearChildTableCache(moduleKey, currentModule, parentPkVal);
+            await openDetailInternal(currentModule, parentPkVal, true, true);
+            setTimeout(() => {
+              window.switchTab(moduleKey);
+              loadChildTable(moduleKey, currentModule, parentPkVal);
+            }, 150);
+          }
+        } else {
+          await openDetailInternal(moduleKey, pkVal, true);
+        }
+      } else if (currentView === 'dashboard' && ['my_request', 'my_approval', 'my_task', 'my_team'].includes(currentModule)) {
+        await loadDashboardView(currentModule);
       } else {
-        location.reload();
+        await refreshTableData(currentModule || moduleKey, true);
       }
       resolve(true);
     };
