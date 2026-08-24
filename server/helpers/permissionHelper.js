@@ -36,7 +36,7 @@ async function checkPermission(ruleType, ruleName, user, viewName = null) {
   let normalizedViewName = viewName;
 
   // Normalize request-like views to 'request' for child table operations
-  const childTables = ['payment', 'invoice', 'mtr', 'service', 'asset', 'target_table', 'assigned_task'];
+  const childTables = ['payment', 'invoice', 'mtr', 'service', 'asset', 'contract', 'target_table', 'assigned_task'];
   const actionMatch = String(ruleName).match(/^(add|edit|delete)_(.+)$/i);
   if (actionMatch && childTables.includes(actionMatch[2].toLowerCase())) {
     if (['my_request', 'my_approval', 'my_task', 'my_team'].includes(viewName)) {
@@ -133,6 +133,14 @@ async function checkPermission(ruleType, ruleName, user, viewName = null) {
 
       // 1. Email exception (highest priority)
       if (match(rule.exceptions, user.email)) return true;
+
+      // Dynamic placeholders like [sr_creater] / [requester] for add actions apply to any authenticated creator
+      if (rule.roles) {
+        const roleList = (Array.isArray(rule.roles) ? rule.roles : rule.roles.split(',')).map(s => s.trim().toLowerCase());
+        if (roleList.some(r => r === '[requester]' || r === '[sr_creater]' || r === 'requester' || r === 'sr_creater')) {
+          return true;
+        }
+      }
 
       // 2. Role match
       if (match(rule.roles, user.role)) return true;

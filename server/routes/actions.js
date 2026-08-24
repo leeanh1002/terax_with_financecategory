@@ -1387,8 +1387,19 @@ router.post('/execute', async (req, res) => {
       } catch (e) {
         console.warn('Error parsing approval_flow:', e);
       }
+
+      let isTier0 = false;
+      if (flow && flow.total_levels === 0) {
+        isTier0 = true;
+      } else if (record.request_type) {
+        const polRes = await client.query('SELECT approval_level FROM policy_and_program WHERE policy_id::text = $1 OR policy_name = $1', [record.request_type]);
+        if (polRes.rows.length > 0 && String(polRes.rows[0].approval_level || '').toLowerCase().includes('tier 0')) {
+          isTier0 = true;
+        }
+      }
+
       let logEntry = null;
-      if (flow && flow.steps && flow.steps.length > 0) {
+      if (!isTier0 && flow && flow.steps && flow.steps.length > 0) {
         flow.current_level = 1;
         flow.steps.forEach((step, idx) => {
           step.status = idx === 0 ? 2 : 7;
@@ -1397,17 +1408,30 @@ router.post('/execute', async (req, res) => {
         });
         const tzTimeStr = new Date().toISOString();
         logEntry = { timestamp: tzTimeStr, user: user.employee_id, action: 'submitted request' };
+      } else if (isTier0) {
+        if (flow) {
+          flow.total_levels = 0;
+          flow.current_level = 0;
+          flow.steps = [];
+        }
+        const tzTimeStr = new Date().toISOString();
+        logEntry = { timestamp: tzTimeStr, user: user.employee_id, action: 'submitted and auto-approved request (Tier 0)' };
       } else {
         logEntry = { timestamp: new Date().toISOString(), user: user.employee_id, action: 'submitted request' };
       }
+
+      const newSrStatus = isTier0 ? 3 : 2; // 3 = Approved, 2 = Pending Approval
+      const newProcessStatus = isTier0 ? (Number(record.process_status) || 7) : record.process_status;
+
       await client.query(
         `UPDATE request
-         SET sr_status = 2,
+         SET sr_status = $4,
+             process_status = COALESCE($5, process_status),
              sr_submitted_date = CURRENT_TIMESTAMP,
              approval_flow = $2,
              log = COALESCE(log, '[]'::jsonb) || $3::jsonb
          WHERE request_id = $1`,
-        [record_id, flow ? JSON.stringify(flow) : record.approval_flow, JSON.stringify([logEntry])]
+        [record_id, flow ? JSON.stringify(flow) : record.approval_flow, JSON.stringify([logEntry]), newSrStatus, newProcessStatus]
       );
     } else if (action_id === 'withdraw_request') {
       // Withdraw
@@ -1517,6 +1541,7 @@ router.post('/execute', async (req, res) => {
 
             flow.steps[stepIdx].status = 3;
             flow.steps[stepIdx].action_by = user.employee_id;
+            flow.steps[stepIdx].action_date = tzTimeStr;
             const logMsg = JSON.stringify({ timestamp: tzTimeStr, user: user.employee_id, action: `approved Tier ${level}` }, null, 2);
             logUpdates.push(logMsg);
 

@@ -187,15 +187,25 @@ class RequestModel {
 
       // Calculate current_level based on step statuses
       let currentLevel = 1;
-      const nextPendingIdx = steps.findIndex(s => s.status === 2);
-      if (nextPendingIdx >= 0) {
-        currentLevel = steps[nextPendingIdx].level;
+      if (max_tiers === 0) {
+        currentLevel = 0;
+        if (isSubmitted || Number(data.sr_status) === 2 || Number(data.sr_status) === 3) {
+          data.sr_status = 3; // Auto-approved (Tier 0)
+          if (!data.process_status || Number(data.process_status) === 0) {
+            data.process_status = 7; // Not started yet
+          }
+        }
       } else {
-        const nextNotStartedIdx = steps.findIndex(s => s.status === 7);
-        if (nextNotStartedIdx >= 0) {
-          currentLevel = steps[nextNotStartedIdx].level;
-        } else if (steps.every(s => s.status === 3)) {
-          currentLevel = max_tiers + 1;
+        const nextPendingIdx = steps.findIndex(s => s.status === 2);
+        if (nextPendingIdx >= 0) {
+          currentLevel = steps[nextPendingIdx].level;
+        } else {
+          const nextNotStartedIdx = steps.findIndex(s => s.status === 7);
+          if (nextNotStartedIdx >= 0) {
+            currentLevel = steps[nextNotStartedIdx].level;
+          } else if (steps.every(s => s.status === 3)) {
+            currentLevel = max_tiers + 1;
+          }
         }
       }
 

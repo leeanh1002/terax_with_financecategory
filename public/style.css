@@ -5250,7 +5250,7 @@ button[onclick*="openEditModal"].btn-custom-action {
 #view-invoice .data-table thead th {
   position: sticky !important;
   top: 0 !important;
-  z-index: 2 !important;
+  z-index: 11 !important;
 }
 
 #view-invoice .data-table tbody tr {
@@ -5512,65 +5512,30 @@ button[onclick*="openEditModal"].btn-custom-action {
   text-overflow: clip !important;
 }
 
-#view-payment .data-table th:nth-child(2),
-#view-payment .data-table .request-row-menu-cell,
-#view-invoice .data-table th:nth-child(2),
-#view-invoice .data-table .request-row-menu-cell,
-#view-contract .data-table th:nth-child(2),
-#view-contract .data-table .request-row-menu-cell {
-  position: sticky !important;
-  left: 28px !important;
-  z-index: 9 !important;
-  background: #FFFFFF !important;
-  width: 32px;
-  min-width: 32px;
-  max-width: 32px;
-  padding-left: 2px !important;
-  padding-right: 2px !important;
+#view-payment .data-table th.request-row-menu-cell,
+#view-payment .data-table td.request-row-menu-cell,
+#view-invoice .data-table th.request-row-menu-cell,
+#view-invoice .data-table td.request-row-menu-cell,
+#view-contract .data-table th.request-row-menu-cell,
+#view-contract .data-table td.request-row-menu-cell {
+  width: 45px !important;
+  min-width: 45px !important;
+  max-width: 45px !important;
+  padding: 0 !important;
+  text-align: center !important;
 }
 
-#view-payment .data-table th:first-child,
-#view-payment .data-table td:first-child,
-#view-invoice .data-table th:first-child,
-#view-invoice .data-table td:first-child,
-#view-contract .data-table th:first-child,
-#view-contract .data-table td:first-child {
-  position: sticky !important;
-  left: 0 !important;
-  z-index: 10 !important;
-  background: #FFFFFF !important;
-  width: 28px;
-  min-width: 28px;
-  max-width: 28px;
-  padding-left: 2px !important;
-  padding-right: 2px !important;
-}
-
-#view-payment .data-table thead th:first-child,
-#view-payment .data-table thead th:nth-child(2),
-#view-invoice .data-table thead th:first-child,
-#view-invoice .data-table thead th:nth-child(2),
-#view-contract .data-table thead th:first-child,
-#view-contract .data-table thead th:nth-child(2) {
-  background: #F8FAFC !important;
-  z-index: 13 !important;
-}
-
-#view-payment .data-table th:nth-child(2),
-#view-invoice .data-table th:nth-child(2),
-#view-contract .data-table th:nth-child(2) {
-  z-index: 12 !important;
-}
-
-#view-payment .data-table thead th:nth-child(3) {
-  position: sticky !important;
-  left: 60px !important;
-  z-index: 12 !important;
-  background: #F8FAFC !important;
-  border-right: 1px solid #E2E8F0 !important;
-  width: 395px;
-  min-width: 395px;
-  max-width: 395px;
+#view-payment .data-table th.row-bulk-checkbox-cell,
+#view-payment .data-table td.row-bulk-checkbox-cell,
+#view-invoice .data-table th.row-bulk-checkbox-cell,
+#view-invoice .data-table td.row-bulk-checkbox-cell,
+#view-contract .data-table th.row-bulk-checkbox-cell,
+#view-contract .data-table td.row-bulk-checkbox-cell {
+  width: 40px !important;
+  min-width: 40px !important;
+  max-width: 40px !important;
+  padding: 0 !important;
+  text-align: center !important;
 }
 
 /* Finance account picker in Expense forms */
@@ -6625,9 +6590,30 @@ button.btn-custom-action:hover:not(:disabled),
 
 /* Pinned headers must have a higher z-index (15) than normal sticky headers (11) to prevent horizontal overlap */
 .data-table thead th[style*="left"],
+.data-table thead th.col-pinned,
 .data-table thead th.request-row-menu-cell,
-.data-table thead th.row-actions {
+.data-table thead th.row-actions,
+.data-table thead th.row-bulk-checkbox-cell {
   z-index: 15 !important;
+  background: #F8FAFC !important;
+}
+
+/* Pinned body cells stay above normal body cells (z-index: 10) but below headers */
+.data-table tbody td.col-pinned,
+.data-table tbody td[style*="left"],
+.data-table tbody td.request-row-menu-cell,
+.data-table tbody td.row-actions,
+.data-table tbody td.row-bulk-checkbox-cell {
+  z-index: 10 !important;
+  background: #FFFFFF;
+}
+
+.data-table tbody tr:hover td.col-pinned,
+.data-table tbody tr:hover td[style*="left"],
+.data-table tbody tr:hover td.request-row-menu-cell,
+.data-table tbody tr:hover td.row-actions,
+.data-table tbody tr:hover td.row-bulk-checkbox-cell {
+  background: #FFF7ED !important;
 }
 
 /* =========================================================================
@@ -6830,6 +6816,42 @@ button.btn-custom-action:hover:not(:disabled),
   .table-wrapper,
   .dv-cards-list {
     margin-top: 2px !important;
+  }
+
+  /* =========================================================================
+     MOBILE VIEW: DISABLE HORIZONTAL COLUMN PINNING ON SMALL SCREENS (<= 768px)
+     ========================================================================= */
+  .data-table thead th.col-pinned,
+  .data-table tbody td.col-pinned,
+  .data-table thead th[style*="left"],
+  .data-table tbody td[style*="left"],
+  .data-table thead th.request-row-menu-cell,
+  .data-table tbody td.request-row-menu-cell,
+  .data-table thead th.row-actions,
+  .data-table tbody td.row-actions,
+  .data-table thead th.row-bulk-checkbox-cell,
+  .data-table tbody td.row-bulk-checkbox-cell,
+  #view-payment .data-table th,
+  #view-payment .data-table td,
+  #view-invoice .data-table th,
+  #view-invoice .data-table td,
+  #view-contract .data-table th,
+  #view-contract .data-table td {
+    position: static !important;
+    left: auto !important;
+    right: auto !important;
+    z-index: auto !important;
+  }
+
+  /* Vertical sticky header only on mobile, no horizontal pinning */
+  .data-table thead th,
+  .data-table thead tr.header-row th,
+  .dv-table-container thead th {
+    position: sticky !important;
+    top: 0 !important;
+    left: auto !important;
+    z-index: 11 !important;
+    background: #F8FAFC !important;
   }
 }
 

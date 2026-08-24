@@ -168,6 +168,10 @@ router.get('/my-action-permissions', async (req, res) => {
 
         if (match(rule.exceptions, user.email) || match(rule.exceptions, user.employee_id) || match(rule.exceptions, user.username)) hasAccess = true;
         else if (match(rule.roles, user.role)) hasAccess = true;
+        else if (rule.roles && (Array.isArray(rule.roles) ? rule.roles : rule.roles.split(',')).some(r => {
+          const clean = r.trim().toLowerCase();
+          return clean === '[requester]' || clean === '[sr_creater]' || clean === 'requester' || clean === 'sr_creater';
+        })) hasAccess = true;
         else if (match(rule.levels, user.employee_level)) hasAccess = true;
         else if (match(rule.positions, user.position)) hasAccess = true;
         else if (exceptions.length === 0 && levels.length === 0 && positions.length === 0 && roles.length === 0) {
@@ -189,7 +193,7 @@ router.get('/my-action-permissions', async (req, res) => {
           views = rule.view_name.split(',').map(v => v.trim().replace(/^\[|\]$/g, '').toLowerCase());
         }
 
-        const childTables = ['payment', 'invoice', 'mtr', 'service', 'asset', 'target_table', 'assigned_task'];
+        const childTables = ['payment', 'invoice', 'mtr', 'service', 'asset', 'contract', 'target_table', 'assigned_task'];
         for (const view of views) {
           if (view === viewSuffix) {
             if (permissions[verb][view] !== true) {

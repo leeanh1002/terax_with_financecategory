@@ -1355,7 +1355,27 @@ router.get('/:tableName', async (req, res) => {
             COALESCE((SELECT SUM(fl.value) FROM finance_logs fl WHERE fl.finance_id = f.fcid AND fl.nature = 'Credit' AND fl.transaction_date >= $${fdIdx}::date AND fl.transaction_date <= $${tdIdx}::date AND fl.deleted_at IS NULL), 0)
           ) AS closing_balance
         FROM "finance" f
-        LEFT JOIN status_catalog sc ON f.status = sc.id
+        LEFT JOIN status_catalog sc ON (f.status ~ '^[0-9]+$' AND f.status::int = sc.id) OR LOWER(f.status) = LOWER(sc.status_key)
+      ) as "${tableName}"`;
+    } else if (tableName === 'finance_logs') {
+      baseTableOrCTE = `(
+        SELECT fl.*,
+          COALESCE(
+            CASE 
+              WHEN LOWER(COALESCE(fl.source, '')) = 'contract' THEN COALESCE(c.contract_name_or_description, c.contract_id)
+              WHEN LOWER(COALESCE(fl.source, '')) = 'payment' THEN COALESCE(p.payment_description, p.payment_id)
+              WHEN LOWER(COALESCE(fl.source, '')) = 'invoice' THEN COALESCE(i.invoice_no, i.description, i.invoice_id)
+              WHEN LOWER(COALESCE(fl.source, '')) = 'mtr' THEN COALESCE(m.description, m.transaction_id)
+              WHEN LOWER(COALESCE(fl.source, '')) = 'request' THEN COALESCE(r.description, r.request_id)
+            END,
+            fl.reference_id
+          ) AS reference_label
+        FROM "finance_logs" fl
+        LEFT JOIN "contract" c ON LOWER(COALESCE(fl.source, '')) = 'contract' AND fl.reference_id = c.contract_id
+        LEFT JOIN "payment" p ON LOWER(COALESCE(fl.source, '')) = 'payment' AND fl.reference_id = p.payment_id
+        LEFT JOIN "invoice" i ON LOWER(COALESCE(fl.source, '')) = 'invoice' AND fl.reference_id = i.invoice_id
+        LEFT JOIN "mtr" m ON LOWER(COALESCE(fl.source, '')) = 'mtr' AND fl.reference_id = m.transaction_id
+        LEFT JOIN "request" r ON LOWER(COALESCE(fl.source, '')) = 'request' AND fl.reference_id = r.request_id
       ) as "${tableName}"`;
     } else if (tableName === 'oppotunity') {
       baseTableOrCTE = `(
@@ -1373,7 +1393,7 @@ router.get('/:tableName', async (req, res) => {
       baseTableOrCTE = `(
         SELECT ts.*, sc.status_key AS status_key, sc.color_code AS status_color
         FROM "task_subtask" ts
-        LEFT JOIN status_catalog sc ON ts.status = sc.id
+        LEFT JOIN status_catalog sc ON (ts.status ~ '^[0-9]+$' AND ts.status::int = sc.id) OR LOWER(ts.status) = LOWER(sc.status_key)
       ) as "${tableName}"`;
     } else if (tableName === 'ticket') {
       baseTableOrCTE = `(
@@ -1388,8 +1408,8 @@ router.get('/:tableName', async (req, res) => {
         SELECT ti.*, sc_bill.status_key AS billing_status_key, sc_bill.color_code AS billing_status_color,
                sc_sub.status_key AS subscription_status_key, sc_sub.color_code AS subscription_status_color
         FROM "cms_tenant_info" ti
-        LEFT JOIN status_catalog sc_bill ON ti.billing_status = sc_bill.id
-        LEFT JOIN status_catalog sc_sub ON ti.subscription_status = sc_sub.id
+        LEFT JOIN status_catalog sc_bill ON (ti.billing_status ~ '^[0-9]+$' AND ti.billing_status::int = sc_bill.id) OR LOWER(ti.billing_status) = LOWER(sc_bill.status_key)
+        LEFT JOIN status_catalog sc_sub ON (ti.subscription_status ~ '^[0-9]+$' AND ti.subscription_status::int = sc_sub.id) OR LOWER(ti.subscription_status) = LOWER(sc_sub.status_key)
       ) as "${tableName}"`;
     }
 
@@ -1952,7 +1972,9 @@ router.post('/:tableName', async (req, res) => {
   // Validate incoming data using Zod schema (if defined for the table)
   const validationErrors = validateTableData(tableName, data, false);
   if (validationErrors) {
-    return res.status(400).json({ error: 'Dữ liệu không hợp lệ', details: validationErrors });
+    const errorDetails = Object.entries(validationErrors).map(([field, msg]) => `${field}: ${msg}`).join(', ');
+    console.warn(`[validation] tableName=${tableName} validationErrors:`, validationErrors, `data:`, data);
+    return res.status(400).json({ error: `Dữ liệu không hợp lệ: ${errorDetails}`, details: validationErrors });
   }
   const pk = getPrimaryKey(tableName);
   let dbCols = await getTableColumns(tableName);
@@ -2387,7 +2409,9 @@ router.put('/:tableName/:id', async (req, res) => {
   // Validate incoming data using Zod schema (if defined for the table)
   const validationErrors = validateTableData(tableName, data, true);
   if (validationErrors) {
-    return res.status(400).json({ error: 'Dữ liệu không hợp lệ', details: validationErrors });
+    const errorDetails = Object.entries(validationErrors).map(([field, msg]) => `${field}: ${msg}`).join(', ');
+    console.warn(`[validation] tableName=${tableName} (update) validationErrors:`, validationErrors, `data:`, data);
+    return res.status(400).json({ error: `Dữ liệu không hợp lệ: ${errorDetails}`, details: validationErrors });
   }
 
   let dbCols = await getTableColumns(tableName);
@@ -2765,7 +2789,7 @@ router.put('/:tableName/:id', async (req, res) => {
       const fullData = { ...oldRecord, ...data };
       await RequestModel.resolveApprovals(fullData, pool);
       const resolvedFields = [
-        'policy_lead', 'sr_owner', 'approval_flow', 'approval_level', 'elements'
+        'policy_lead', 'sr_owner', 'approval_flow', 'approval_level', 'elements', 'sr_status', 'process_status'
       ];
       resolvedFields.forEach(f => {
         if (fullData[f] !== undefined) {

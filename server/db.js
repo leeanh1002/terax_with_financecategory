@@ -893,12 +893,13 @@ pool.query(`
     'add_asset', 'edit_asset', 'delete_asset',
     'add_mtr', 'edit_mtr', 'delete_mtr',
     'add_invoice', 'edit_invoice', 'delete_invoice',
-    'add_assigned_task', 'edit_assigned_task', 'delete_assigned_task'
+    'add_assigned_task', 'edit_assigned_task', 'delete_assigned_task',
+    'add_contract', 'edit_contract', 'delete_contract'
   ) AND view_name = 'request'
     AND EXISTS (
       SELECT 1 FROM action_rules ar 
       WHERE ar.action_id = action_rules.action_id 
-        AND ar.view_name IN ('payment', 'service', 'asset', 'mtr', 'invoice', 'assigned_task')
+        AND ar.view_name IN ('payment', 'service', 'asset', 'mtr', 'invoice', 'assigned_task', 'contract')
     );
 
   UPDATE action_rules
@@ -909,8 +910,9 @@ pool.query(`
     'add_asset', 'edit_asset', 'delete_asset',
     'add_mtr', 'edit_mtr', 'delete_mtr',
     'add_invoice', 'edit_invoice', 'delete_invoice',
-    'add_assigned_task', 'edit_assigned_task', 'delete_assigned_task'
-  ) AND view_name IN ('payment', 'service', 'asset', 'mtr', 'invoice', 'assigned_task');
+    'add_assigned_task', 'edit_assigned_task', 'delete_assigned_task',
+    'add_contract', 'edit_contract', 'delete_contract'
+  ) AND view_name IN ('payment', 'service', 'asset', 'mtr', 'invoice', 'assigned_task', 'contract');
 
   DELETE FROM action_rules WHERE action_id IN ('edit_support', 'delete_support', 'ACT-SUPPORT-03', 'ACT-SUPPORT-03-RE');
 
@@ -929,9 +931,9 @@ pool.query(`
     ('edit_payment', 'request', NULL, 'Edit Payment', 'Edit payment records'),
     ('delete_payment', 'request', NULL, 'Delete Payment', 'Delete payment records'),
 
-    ('add_contract', 'request', '[Super Admin],[Admin],[HR],[Staff]', 'Add Contract', 'Add new contract records'),
-    ('edit_contract', 'request', '[Super Admin],[Admin],[HR],[Staff]', 'Edit Contract', 'Edit contract records'),
-    ('delete_contract', 'request', '[Super Admin],[Admin],[HR],[Staff]', 'Delete Contract', 'Delete contract records'),
+    ('add_contract', 'request', NULL, 'Add Contract', 'Add new contract records'),
+    ('edit_contract', 'request', NULL, 'Edit Contract', 'Edit contract records'),
+    ('delete_contract', 'request', NULL, 'Delete Contract', 'Delete contract records'),
 
     -- add/edit/delete for request table with correct views & roles per Excel spec
     -- Add: only my_request; Edit & Delete: view split handled by frontend canUserEditRecord
@@ -1077,11 +1079,28 @@ pool.query(`
     ('edit_my_team',        'my_team',         NULL, 'Edit Request (My Process)',        'Edit request in My Process view',                  true),
     ('delete_my_team',      'my_team',         NULL, 'Delete Request (My Team)',         'Delete request in My Team view',                  true),
 
+    ('add_contract',        'request',         NULL, 'Add Contract',                     'Add new contract records',                        true),
+    ('edit_contract',       'request',         NULL, 'Edit Contract',                    'Edit contract records',                           true),
+    ('delete_contract',     'request',         NULL, 'Delete Contract',                  'Delete contract records',                         true),
+
     ('delete_comment',      'comment',         NULL, 'Delete Comment',                   'Delete a comment record',                         true)
   ON CONFLICT (action_id) DO UPDATE
     SET display_name = EXCLUDED.display_name,
         description  = EXCLUDED.description;
   -- NOTE: display is intentionally NOT reset here so admins can still turn off these buttons.
+
+  -- Clean up approval_flow for Tier 0 requests so they do not have fake steps/approvers
+  UPDATE request r
+  SET approval_flow = '{"steps": [], "total_levels": 0, "current_level": 0}'::jsonb
+  FROM policy_and_program p
+  WHERE p.policy_id::text = r.request_type::text
+    AND (p.approval_level ILIKE '%tier 0%' OR p.approval_level = '0')
+    AND (r.approval_level IS NULL OR r.approval_level ILIKE '%standard%')
+    AND (
+      r.approval_flow IS NULL
+      OR (r.approval_flow->>'total_levels')::int != 0
+      OR jsonb_array_length(COALESCE(r.approval_flow->'steps', '[]'::jsonb)) > 0
+    );
 
   -- Create custom performance indexes for sorting columns to speed up page/menu switching
   CREATE INDEX IF NOT EXISTS idx_payment_due_date ON payment (due_date DESC NULLS LAST);

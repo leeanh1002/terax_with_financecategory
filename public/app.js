@@ -58,20 +58,65 @@ function sortFilterEntries(filterModuleKey, filterKey, entries) {
   });
 }
 
+function isColumnPinned(moduleKey, columnKey) {
+  if (!moduleKey || !columnKey) return false;
+  if ((moduleKey === 'employee' || moduleKey === 'employee_active') && columnKey === 'full_name') return true;
+  if (moduleKey === 'payment' && columnKey === 'payment_description') return true;
+  if (moduleKey === 'contract' && (columnKey === 'contract_label' || columnKey === 'contract_name_or_description')) return true;
+  if (moduleKey === 'invoice' && columnKey === 'invoice_no') return true;
+  if (moduleKey === 'finance' && (columnKey === 'finance_account_number' || columnKey === 'finance_account_name')) return true;
+  const leftPinnedColumns = {
+    account: 'account_name',
+    service: 'service_name',
+    asset: 'asset_name',
+    policy: 'policy_name',
+    oppotunity: 'project_label',
+    opportunity: 'project_label'
+  };
+  return leftPinnedColumns[moduleKey] === columnKey;
+}
+
 function getStickyTableColumnStyle(moduleKey, columnKey, isHeader, mod = null) {
-  const background = isHeader ? '#f8fafc' : '#ffffff';
-  const zIndex = isHeader ? 12 : 8;
+  // Disable column pinning on mobile screens <= 768px
+  if (typeof window !== 'undefined' && window.innerWidth <= 768) {
+    return '';
+  }
+  const background = isHeader ? '#F8FAFC' : '#ffffff';
+  const zIndex = isHeader ? 15 : 10;
+  const topStyle = isHeader ? 'top: 0;' : '';
+
+  const hasCheckbox = ['permissions', 'exception_rules', 'action_rules', 'contract', 'request', 'payment', 'invoice', 'my_request', 'my_approval', 'my_task', 'my_team', 'finance_logs'].includes(moduleKey);
+  const hasQuickMenu = ['my_request', 'my_approval', 'my_task', 'my_team', 'contract', 'invoice', 'payment'].includes(moduleKey);
+  const hasRowActions = mod && mod.hasRowActions;
+
+  let leadingOffset = 0;
+  if (hasCheckbox) leadingOffset += 40;
+  if (hasQuickMenu) leadingOffset += 45;
+  if (hasRowActions && moduleKey === 'finance') leadingOffset += 70;
 
   if ((moduleKey === 'employee' || moduleKey === 'employee_active') && columnKey === 'full_name') {
-    return `position: sticky; left: 0; background: ${background}; z-index: ${zIndex}; border-right: 1px solid #E2E8F0; width: 240px; min-width: 240px; max-width: 240px;`;
+    return `position: sticky; ${topStyle} left: ${leadingOffset}px; background: ${background}; z-index: ${zIndex}; border-right: 1px solid #E2E8F0; width: 240px; min-width: 240px; max-width: 240px;`;
   }
 
   if (moduleKey === 'payment' && columnKey === 'payment_description') {
-    return `position: sticky; left: 60px; background: ${background}; z-index: ${isHeader ? 11 : 7}; border-right: 1px solid #E2E8F0; width: 395px; min-width: 395px; max-width: 395px;${isHeader ? '' : ' white-space: nowrap; overflow: hidden; text-overflow: ellipsis;'}`;
+    return `position: sticky; ${topStyle} left: ${leadingOffset}px; background: ${background}; z-index: ${zIndex}; border-right: 1px solid #E2E8F0; width: 395px; min-width: 395px; max-width: 395px;${isHeader ? '' : ' white-space: nowrap; overflow: hidden; text-overflow: ellipsis;'}`;
   }
 
-  if (moduleKey === 'contract' && columnKey === 'contract_label') {
-    return `position: sticky; left: 60px; background: ${background}; z-index: ${zIndex}; border-right: 1px solid #E2E8F0;`;
+  if (moduleKey === 'contract' && (columnKey === 'contract_label' || columnKey === 'contract_name_or_description')) {
+    return `position: sticky; ${topStyle} left: ${leadingOffset}px; background: ${background}; z-index: ${zIndex}; border-right: 1px solid #E2E8F0; width: 320px; min-width: 320px; max-width: 320px;${isHeader ? '' : ' white-space: nowrap; overflow: hidden; text-overflow: ellipsis;'}`;
+  }
+
+  if (moduleKey === 'invoice' && columnKey === 'invoice_no') {
+    return `position: sticky; ${topStyle} left: ${leadingOffset}px; background: ${background}; z-index: ${zIndex}; border-right: 1px solid #E2E8F0; width: 200px; min-width: 200px; max-width: 200px;`;
+  }
+
+  if (moduleKey === 'finance') {
+    if (columnKey === 'finance_account_number') {
+      return `position: sticky; ${topStyle} left: ${leadingOffset}px; background: ${background}; z-index: ${zIndex}; border-right: 1px solid #E2E8F0; width: 130px; min-width: 130px; max-width: 130px;`;
+    }
+    if (columnKey === 'finance_account_name') {
+      return `position: sticky; ${topStyle} left: ${leadingOffset + 130}px; background: ${background}; z-index: ${zIndex}; border-right: 1px solid #E2E8F0; width: 280px; min-width: 280px; max-width: 280px;${isHeader ? '' : ' white-space: nowrap; overflow: hidden; text-overflow: ellipsis;'}`;
+    }
   }
 
   const leftPinnedColumns = {
@@ -83,18 +128,7 @@ function getStickyTableColumnStyle(moduleKey, columnKey, isHeader, mod = null) {
     opportunity: 'project_label'
   };
   if (leftPinnedColumns[moduleKey] === columnKey) {
-    return `position: sticky; left: 0; background: ${background}; z-index: ${zIndex}; border-right: 1px solid #E2E8F0;`;
-  }
-
-  if (moduleKey === 'finance') {
-    if (columnKey === 'finance_account_number') {
-      const offsetLeft = mod && mod.hasRowActions ? 70 : 0;
-      return `position: sticky; left: ${offsetLeft}px; background: ${background}; z-index: ${zIndex}; border-right: 1px solid #E2E8F0; width: 110px; min-width: 110px; max-width: 110px;`;
-    }
-    if (columnKey === 'finance_account_name') {
-      const offsetLeft = mod && mod.hasRowActions ? 180 : 110;
-      return `position: sticky; left: ${offsetLeft}px; background: ${background}; z-index: ${zIndex}; border-right: 1px solid #E2E8F0; width: 280px; min-width: 280px; max-width: 280px;${isHeader ? '' : ' white-space: nowrap; overflow: hidden; text-overflow: ellipsis;'}`;
-    }
+    return `position: sticky; ${topStyle} left: ${leadingOffset}px; background: ${background}; z-index: ${zIndex}; border-right: 1px solid #E2E8F0;`;
   }
 
   return '';
@@ -269,38 +303,90 @@ document.addEventListener('click', function (e) {
   window.initStickyOffsets = function(moduleKeyOrTable) {
     let table = null;
     if (typeof moduleKeyOrTable === 'string') {
-      table = document.querySelector(`#view-${moduleKeyOrTable} table.data-table`);
+      table = document.querySelector(`#view-${moduleKeyOrTable} table.data-table`) || document.querySelector(`#view-${moduleKeyOrTable} table`);
     } else if (moduleKeyOrTable instanceof HTMLElement) {
-      table = moduleKeyOrTable;
+      table = moduleKeyOrTable.tagName.toLowerCase() === 'table' ? moduleKeyOrTable : moduleKeyOrTable.querySelector('table');
     }
-    if (table) {
-      const rows = table.querySelectorAll('tr');
-      rows.forEach(row => {
-        let accumulatedLeft = 0;
-        const cells = Array.from(row.cells);
-        cells.forEach(cell => {
-          const isHeader = cell.tagName.toLowerCase() === 'th';
-          const style = cell.style.position || getComputedStyle(cell).position;
-          
-          const isSticky = style === 'sticky' || 
-                           cell.classList.contains('request-row-menu-cell') || 
-                           cell.classList.contains('row-actions') || 
-                           cell.querySelector('input[type="checkbox"]') !== null ||
-                           cell.classList.contains('row-bulk-checkbox');
+    if (!table) return;
 
-          if (isSticky) {
-            cell.style.position = 'sticky';
-            cell.style.left = accumulatedLeft + 'px';
-            cell.style.zIndex = isHeader ? '15' : '10';
-            cell.style.background = isHeader ? '#F8FAFC' : '#ffffff';
-            accumulatedLeft += cell.offsetWidth;
-          } else {
-            accumulatedLeft += cell.offsetWidth;
+    if (window.innerWidth <= 768) {
+      // Mobile view: Remove all horizontal sticky left offsets
+      const allCells = table.querySelectorAll('th, td');
+      allCells.forEach(cell => {
+        if (cell.classList.contains('col-pinned') || cell.classList.contains('request-row-menu-cell') || cell.classList.contains('row-actions') || cell.classList.contains('row-bulk-checkbox-cell')) {
+          cell.style.removeProperty('left');
+          if (cell.tagName.toLowerCase() === 'td') {
+            cell.style.removeProperty('position');
+            cell.style.removeProperty('z-index');
           }
-        });
+        }
       });
+      return;
     }
+
+    const headerRow = table.querySelector('thead tr.header-row') || table.querySelector('thead tr') || table.querySelector('tr');
+    if (!headerRow) return;
+
+    const headerCells = Array.from(headerRow.cells);
+    const pinnedColOffsets = {};
+    let accumLeft = 0;
+
+    headerCells.forEach((th, idx) => {
+      const isCheckbox = th.querySelector('input[type="checkbox"]') !== null || th.classList.contains('row-bulk-checkbox-cell');
+      const isMenu = th.classList.contains('request-row-menu-cell');
+      const isAction = th.classList.contains('row-actions') || th.classList.contains('col-row-actions');
+      const isExplicitPinned = th.classList.contains('col-pinned') || (th.style.position === 'sticky' && th.style.left !== '');
+
+      if (isCheckbox || isMenu || isAction || isExplicitPinned) {
+        th.classList.add('col-pinned');
+        th.style.setProperty('position', 'sticky', 'important');
+        th.style.setProperty('top', '0px', 'important');
+        th.style.setProperty('left', accumLeft + 'px', 'important');
+        th.style.setProperty('z-index', '15', 'important');
+        th.style.setProperty('background', '#F8FAFC', 'important');
+        pinnedColOffsets[idx] = accumLeft;
+
+        let cellW = th.offsetWidth;
+        if (!cellW || cellW === 0) {
+          if (isCheckbox) cellW = 40;
+          else if (isMenu) cellW = 45;
+          else if (isAction) cellW = 70;
+          else cellW = parseInt(th.style.width || th.style.minWidth || '150', 10) || 150;
+        }
+        accumLeft += cellW;
+      } else {
+        th.classList.remove('col-pinned');
+        th.style.removeProperty('left');
+        th.style.setProperty('z-index', '11', 'important');
+      }
+    });
+
+    const tbodyRows = table.querySelectorAll('tbody tr');
+    tbodyRows.forEach(row => {
+      const cells = Array.from(row.cells);
+      cells.forEach((cell, idx) => {
+        if (pinnedColOffsets[idx] !== undefined) {
+          cell.classList.add('col-pinned');
+          cell.style.setProperty('position', 'sticky', 'important');
+          cell.style.setProperty('left', pinnedColOffsets[idx] + 'px', 'important');
+          cell.style.setProperty('z-index', '10', 'important');
+          cell.style.setProperty('background', '#FFFFFF', 'important');
+        } else {
+          cell.classList.remove('col-pinned');
+          cell.style.removeProperty('left');
+          cell.style.removeProperty('position');
+          cell.style.removeProperty('z-index');
+        }
+      });
+    });
   };
+
+  // Re-calculate sticky offsets on viewport resize
+  window.addEventListener('resize', debounce(() => {
+    if (typeof currentModule !== 'undefined' && currentModule) {
+      if (typeof initStickyOffsets === 'function') initStickyOffsets(currentModule);
+    }
+  }, 150));
 
   function onMouseMove(e) {
     if (!thEl) return;
@@ -753,22 +839,31 @@ function renderApprovalFlowWidget(record) {
     try { flow = JSON.parse(flow); } catch (e) { }
   }
 
+  // Check if policy / request is Tier 0 (Auto-approved, no approvers required)
+  let isTier0 = false;
+  if (flow && flow.total_levels === 0) {
+    isTier0 = true;
+  } else if (record) {
+    const policyLvl = record.policy_approval_level || record.approval_level || '';
+    if (String(policyLvl).toLowerCase().includes('tier 0')) {
+      isTier0 = true;
+    } else if (record.request_type && typeof selectCache !== 'undefined' && selectCache['policy']) {
+      const pol = selectCache['policy'].find(p => String(p.policy_id) === String(record.request_type) || p.policy_name === record.request_type);
+      if (pol && String(pol.approval_level || '').toLowerCase().includes('tier 0')) {
+        isTier0 = true;
+      }
+    }
+  }
+
+  if (isTier0 || (flow && flow.total_levels === 0)) {
+    return `<div style="padding: 8px 12px; color: #10B981; font-size: 13px; font-weight: 500; display: inline-flex; align-items: center; gap: 6px; background: #ECFDF5; border-radius: 6px; border: 1px solid rgba(16, 185, 129, 0.2);">
+      <span class="material-symbols-rounded" style="font-size: 18px;">check_circle</span>
+      ${typeof t === 'function' ? t('approval.auto_approved_tier0', 'Auto-approved (Tier 0 - No approval required)') : 'Auto-approved (Tier 0 - No approval required)'}
+    </div>`;
+  }
+
   if (!flow || !Array.isArray(flow.steps) || flow.steps.length === 0) {
-    const fallbackSteps = [];
-    if (record && (record.policy_lead || record.sr_owner)) {
-      if (record.policy_lead) {
-        fallbackSteps.push({ level: 1, approver: record.policy_lead, status: Number(record.sr_status) === 3 ? 3 : (Number(record.sr_status) === 4 ? 4 : 2) });
-      }
-      if (record.sr_owner) {
-        const srOwnerVal = Array.isArray(record.sr_owner) ? record.sr_owner.join(', ') : record.sr_owner;
-        fallbackSteps.push({ level: 2, approver: srOwnerVal, status: Number(record.sr_status) === 3 ? 3 : 7 });
-      }
-    }
-    if (fallbackSteps.length > 0) {
-      flow = { steps: fallbackSteps };
-    } else {
-      return `<div style="padding: 12px; color: #94A3B8; font-size: 13px; font-style: italic;">—</div>`;
-    }
+    return `<div style="padding: 12px; color: #94A3B8; font-size: 13px; font-style: italic;">—</div>`;
   }
 
   let html = `<div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px 20px; width: 100%;">`;
@@ -1069,18 +1164,15 @@ function shouldShowRequestChildTables(moduleKey, record) {
   const isActualRequest = requestViews.includes(String(moduleKey || '').toLowerCase());
   if (!isActualRequest) return true;
 
-  const processStatus = String(record?.process_status || '').trim().toLowerCase();
-  const processStatusKey = String(record?.process_status_key || '').trim().toLowerCase();
   const processStatusNum = Number(record?.process_status);
-  return ['processing', 'completed'].includes(processStatus) ||
-    ['processing', 'completed'].includes(processStatusKey) ||
-    [8, 9].includes(processStatusNum);
+  return [8, 9].includes(processStatusNum);
 }
 
 function getAllowedDetailChildModules(moduleKey, record, childModules) {
   if (shouldShowRequestChildTables(moduleKey, record)) return childModules;
 
   return childModules.filter(childKey =>
+    childKey === 'target_table' ||
     childKey === 'comment' ||
     childKey === 'ticket_comment' ||
     childKey === 'logs'
@@ -1232,12 +1324,16 @@ function canUserEditRecord(moduleKey, record) {
         const requester = (parentRequest.requester || '').toLowerCase();
         const creator = (parentRequest.sr_creater || '').toLowerCase();
         const srOwnerArr = Array.isArray(parentRequest.sr_owner)
-          ? parentRequest.sr_owner.map(s => s.toLowerCase())
-          : (parentRequest.sr_owner ? [parentRequest.sr_owner.toLowerCase()] : []);
+          ? parentRequest.sr_owner.map(s => String(s).toLowerCase())
+          : (parentRequest.sr_owner ? [String(parentRequest.sr_owner).toLowerCase()] : []);
         const policyLead = (parentRequest.policy_lead || '').toLowerCase();
 
-        // Processing / Completed: SR Owner or Policy Lead can edit child records
-        const isProcessHandler = (processStatus === 8 || processStatus === 9 || ['processing', 'completed'].includes(String(parentRequest.process_status || '').toLowerCase())) && (srOwnerArr.includes(userEmpId) || userEmpId === policyLead);
+        // Processing (8) hoặc Completed (9): SR Owner hoặc Policy Lead có thể sửa bảng con (chỉ so khớp employee_id)
+        const isProcessHandler = (
+          [8, 9].includes(processStatus)
+        ) && (
+          srOwnerArr.includes(userEmpId) || userEmpId === policyLead
+        );
 
         if (!isProcessHandler) {
           return false;
@@ -1372,12 +1468,16 @@ function canUserDeleteRecord(moduleKey, record) {
         const requester = (parentRequest.requester || '').toLowerCase();
         const creator = (parentRequest.sr_creater || '').toLowerCase();
         const srOwnerArr = Array.isArray(parentRequest.sr_owner)
-          ? parentRequest.sr_owner.map(s => s.toLowerCase())
-          : (parentRequest.sr_owner ? [parentRequest.sr_owner.toLowerCase()] : []);
+          ? parentRequest.sr_owner.map(s => String(s).toLowerCase())
+          : (parentRequest.sr_owner ? [String(parentRequest.sr_owner).toLowerCase()] : []);
         const policyLead = (parentRequest.policy_lead || '').toLowerCase();
 
-        // Processing / Completed: SR Owner or Policy Lead can delete child records
-        const isProcessHandler = (processStatus === 8 || processStatus === 9 || ['processing', 'completed'].includes(String(parentRequest.process_status || '').toLowerCase())) && (srOwnerArr.includes(userEmpId) || userEmpId === policyLead);
+        // Processing (8) hoặc Completed (9): SR Owner hoặc Policy Lead có thể xóa bảng con (chỉ so khớp employee_id)
+        const isProcessHandler = (
+          [8, 9].includes(processStatus)
+        ) && (
+          srOwnerArr.includes(userEmpId) || userEmpId === policyLead
+        );
 
         if (!isProcessHandler) {
           return false;
@@ -1935,6 +2035,47 @@ async function prefetchLookups(moduleKey, dataArr = typeof currentData !== 'unde
             }
           });
         }).catch(e => console.error(`Prefetch target table actual records error for ${targetTable}`, e));
+        promises.push(p);
+      }
+    }
+  }
+
+  if (moduleKey === 'finance_logs' && dataArr && Array.isArray(dataArr)) {
+    const sourceGroups = {};
+    dataArr.forEach(row => {
+      let src = String(row.source || 'Payment').toLowerCase().trim();
+      if (src === 'contract') src = 'contract';
+      else if (src === 'payment') src = 'payment';
+      else if (src === 'invoice') src = 'invoice';
+      else if (src === 'mtr') src = 'mtr';
+      else if (src === 'request') src = 'request';
+
+      const refId = row.reference_id;
+      if (!refId) return;
+      if (!sourceGroups[src]) sourceGroups[src] = new Set();
+      sourceGroups[src].add(String(refId));
+    });
+
+    for (const [targetTable, idSet] of Object.entries(sourceGroups)) {
+      const refMod = MODULES[targetTable];
+      if (!refMod) continue;
+      const pk = refMod.pk;
+      if (!pk) continue;
+
+      if (!selectCache[targetTable]) selectCache[targetTable] = [];
+      const existingVals = new Set(selectCache[targetTable].map(x => String(x[pk]).toLowerCase()));
+      const missingVals = Array.from(idSet).filter(id => !existingVals.has(String(id).toLowerCase()));
+
+      if (missingVals.length > 0) {
+        const endpoint = `/table/${targetTable}`;
+        const p = apiGet(`${endpoint}?${pk}=${missingVals.join(',')}&limit=500`).then(res => {
+          const records = res.data && Array.isArray(res.data) ? res.data : (Array.isArray(res) ? res : []);
+          records.forEach(r => {
+            if (!selectCache[targetTable].some(cached => String(cached[pk]) === String(r[pk]))) {
+              selectCache[targetTable].push(r);
+            }
+          });
+        }).catch(e => console.error(`Prefetch finance_logs reference error for ${targetTable}`, e));
         promises.push(p);
       }
     }
@@ -6003,20 +6144,23 @@ async function renderTableView(moduleKey, page = 1, skipFetch = false) {
 
       <!-- Right: Table Area -->
       <div style="flex:1; display:flex; flex-direction:column; overflow:hidden; background:#ffffff;">
-        <div class="table-wrapper" style="flex:1; overflow-y:auto;">
+        <div class="table-wrapper" style="flex:1; overflow:auto;">
           <table class="data-table">
             <thead>
               <tr class="header-row">
                 ${['permissions', 'exception_rules', 'action_rules', 'contract', 'request', 'payment', 'invoice', 'my_request', 'my_approval', 'my_task', 'my_team', 'finance_logs'].includes(moduleKey) ? `
-                  <th style="width: 40px; text-align: center;">
+                  <th class="row-bulk-checkbox-cell col-pinned" style="width: 40px; min-width: 40px; max-width: 40px; text-align: center; position: sticky; left: 0; background: #F8FAFC; z-index: 15;">
                     <input type="checkbox" id="bulk-select-all" onclick="toggleSelectAllRows('${moduleKey}', this)">
                   </th>
                 ` : ''}
-                ${['my_request', 'my_approval', 'my_task', 'my_team', 'contract', 'invoice', 'payment'].includes(moduleKey) ? `<th style="width: 45px; min-width: 45px; max-width: 45px; padding: 0; text-align: center;"></th>` : ''}
-                ${mod.hasRowActions ? `<th style="width:70px; min-width:70px; max-width:70px; text-align:center; ${moduleKey === 'finance' ? 'position: sticky; left: 0; background: #f8fafc; z-index: 12; border-right: 1px solid #E2E8F0;' : ''}"></th>` : ''}
+                ${['my_request', 'my_approval', 'my_task', 'my_team', 'contract', 'invoice', 'payment'].includes(moduleKey) ? `<th class="request-row-menu-cell col-pinned" style="width: 45px; min-width: 45px; max-width: 45px; padding: 0; text-align: center; position: sticky; left: ${['permissions', 'exception_rules', 'action_rules', 'contract', 'request', 'payment', 'invoice', 'my_request', 'my_approval', 'my_task', 'my_team', 'finance_logs'].includes(moduleKey) ? '40px' : '0'}; background: #F8FAFC; z-index: 15;"></th>` : ''}
+                ${mod.hasRowActions ? `<th class="row-actions col-pinned" style="width:70px; min-width:70px; max-width:70px; text-align:center; ${moduleKey === 'finance' ? 'position: sticky; left: 0; background: #F8FAFC; z-index: 15; border-right: 1px solid #E2E8F0;' : ''}"></th>` : ''}
                 ${mod.columns.filter(c => !c.hidden && isColumnAllowed(moduleKey, c.key)).map(c => {
+        const isPinned = isColumnPinned(moduleKey, c.key);
         const extraStyle = getStickyTableColumnStyle(moduleKey, c.key, true, mod);
-        return `<th class="col-${c.key}" onclick="toggleTableSort('${moduleKey}', '${c.key}')" style="cursor:pointer; user-select:none; ${extraStyle} position: relative;">${t(c.labelKey || ('col.' + c.key), c.label)}${getSortIcon(moduleKey, c.key)}<div class="col-resizer" onclick="event.stopPropagation()"></div></th>`;
+        const pinnedClass = isPinned ? ' col-pinned' : '';
+        const posStyle = extraStyle ? extraStyle : 'position: relative;';
+        return `<th class="col-${c.key}${pinnedClass}" onclick="toggleTableSort('${moduleKey}', '${c.key}')" style="cursor:pointer; user-select:none; ${posStyle}">${t(c.labelKey || ('col.' + c.key), c.label)}${getSortIcon(moduleKey, c.key)}<div class="col-resizer" onclick="event.stopPropagation()"></div></th>`;
       }).join('')}
               </tr>
             </thead>
@@ -6058,20 +6202,23 @@ async function renderTableView(moduleKey, page = 1, skipFetch = false) {
          </div>
          ${dropdownFiltersHTML ? `<div class="table-filter-panel ${window.tableFilterPanelOpen[moduleKey] ? 'is-open' : ''}" id="table-filter-panel-${moduleKey}">${dropdownFiltersHTML}</div>` : ''}
       </div>
-      <div class="table-wrapper" style="flex:1; overflow-y:auto;">
+      <div class="table-wrapper" style="flex:1; overflow:auto;">
         <table class="data-table">
           <thead>
             <tr class="header-row">
               ${['permissions', 'exception_rules', 'action_rules', 'contract', 'request', 'payment', 'invoice', 'my_request', 'my_approval', 'my_task', 'my_team', 'finance_logs'].includes(moduleKey) ? `
-                <th style="width: 40px; text-align: center;">
+                <th class="row-bulk-checkbox-cell col-pinned" style="width: 40px; min-width: 40px; max-width: 40px; text-align: center; position: sticky; left: 0; background: #F8FAFC; z-index: 15;">
                   <input type="checkbox" id="bulk-select-all" onclick="toggleSelectAllRows('${moduleKey}', this)">
                 </th>
               ` : ''}
-              ${['my_request', 'my_approval', 'my_task', 'my_team'].includes(moduleKey) ? `<th style="width: 45px; min-width: 45px; max-width: 45px; padding: 0; text-align: center;"></th>` : ''}
-              ${mod.hasRowActions ? `<th style="width:70px; min-width:70px; max-width:70px; text-align:center; ${moduleKey === 'finance' ? 'position: sticky; left: 0; background: #f8fafc; z-index: 12; border-right: 1px solid #E2E8F0;' : ''}"></th>` : ''}
+              ${['my_request', 'my_approval', 'my_task', 'my_team', 'contract', 'invoice', 'payment'].includes(moduleKey) ? `<th class="request-row-menu-cell col-pinned" style="width: 45px; min-width: 45px; max-width: 45px; padding: 0; text-align: center; position: sticky; left: ${['permissions', 'exception_rules', 'action_rules', 'contract', 'request', 'payment', 'invoice', 'my_request', 'my_approval', 'my_task', 'my_team', 'finance_logs'].includes(moduleKey) ? '40px' : '0'}; background: #F8FAFC; z-index: 15;"></th>` : ''}
+              ${mod.hasRowActions ? `<th class="row-actions col-pinned" style="width:70px; min-width:70px; max-width:70px; text-align:center; ${moduleKey === 'finance' ? 'position: sticky; left: 0; background: #F8FAFC; z-index: 15; border-right: 1px solid #E2E8F0;' : ''}"></th>` : ''}
               ${mod.columns.filter(c => !c.hidden && isColumnAllowed(moduleKey, c.key)).map(c => {
+        const isPinned = isColumnPinned(moduleKey, c.key);
         const extraStyle = getStickyTableColumnStyle(moduleKey, c.key, true, mod);
-        return `<th class="col-${c.key}" onclick="toggleTableSort('${moduleKey}', '${c.key}')" style="cursor:pointer; user-select:none; ${extraStyle} position: relative;">${t(c.labelKey || ('col.' + c.key), c.label)}${getSortIcon(moduleKey, c.key)}<div class="col-resizer" onclick="event.stopPropagation()"></div></th>`;
+        const pinnedClass = isPinned ? ' col-pinned' : '';
+        const posStyle = extraStyle ? extraStyle : 'position: relative;';
+        return `<th class="col-${c.key}${pinnedClass}" onclick="toggleTableSort('${moduleKey}', '${c.key}')" style="cursor:pointer; user-select:none; ${posStyle}">${t(c.labelKey || ('col.' + c.key), c.label)}${getSortIcon(moduleKey, c.key)}<div class="col-resizer" onclick="event.stopPropagation()"></div></th>`;
       }).join('')}
             </tr>
           </thead>
@@ -6388,6 +6535,9 @@ function buildSingleRowHTML(moduleKey, row, parentGroupId = '', visibleCols = nu
   const resolvedSearchVals = [];
   const cellsArray = visibleCols.map(colOrig => {
     let col = { ...colOrig };
+    const isPinned = isColumnPinned(moduleKey, col.key);
+    const pinnedClass = isPinned ? ' col-pinned' : '';
+
     if (col.key === 'request' && (moduleKey === 'payment' || moduleKey === 'invoice') && row.source === 'Contract') {
       col.key = 'contract_id';
       col.label = 'Contract';
@@ -6398,29 +6548,32 @@ function buildSingleRowHTML(moduleKey, row, parentGroupId = '', visibleCols = nu
     const virtualVal = resolveVirtualColumn(moduleKey, col.key, row);
     if (virtualVal !== undefined) val = virtualVal;
     if (moduleKey === 'finance_logs' && col.key === 'reference_id') {
-      const source = row.source || 'Payment';
-      const refId = row.reference_id || '';
-      let display = refId;
+      const srcRaw = String(row.source || 'Payment').toLowerCase().trim();
       let targetModule = '';
-      if (source === 'Contract') targetModule = 'contract';
-      else if (source === 'Payment') targetModule = 'payment';
-      else if (source === 'Invoice') targetModule = 'invoice';
+      if (srcRaw === 'contract') targetModule = 'contract';
+      else if (srcRaw === 'payment') targetModule = 'payment';
+      else if (srcRaw === 'invoice') targetModule = 'invoice';
+      else if (srcRaw === 'mtr') targetModule = 'mtr';
+      else if (srcRaw === 'request') targetModule = 'request';
 
+      const refId = row.reference_id || '';
+      let display = row.reference_label || refId;
       let linkIcon = '';
       if (targetModule && refId) {
         linkIcon = `<span class="material-symbols-rounded" style="cursor:pointer; color:#2563EB; font-size:16px; margin-left:6px; vertical-align:middle; transition: opacity 0.2s;" onmouseover="this.style.opacity=0.8" onmouseout="this.style.opacity=1" onclick="openDetailView('${targetModule}', '${refId}')" title="View Details">chevron_right</span>`;
         if (typeof selectCache !== 'undefined' && selectCache[targetModule]) {
           const match = selectCache[targetModule].find(x => {
-            const pk = MODULES[targetModule].pk;
-            return String(x[pk]) === String(refId);
+            const pk = MODULES[targetModule] ? MODULES[targetModule].pk : 'id';
+            return String(x[pk]) === String(refId) || (x.id && String(x.id) === String(refId));
           });
-          if (match) {
-            display = MODULES[targetModule].displayName ? MODULES[targetModule].displayName(match) : refId;
+          if (match && MODULES[targetModule]?.displayName) {
+            display = MODULES[targetModule].displayName(match);
           }
         }
       }
       resolvedSearchVals.push(String(display));
-      return `<td class="col-${col.key}" data-label="${escapeHTML(col.label)}">${escapeHTML(display)}${linkIcon}</td>`;
+      let tdStyle = getStickyTableColumnStyle(moduleKey, col.key, false, mod);
+      return `<td class="col-${col.key}${pinnedClass}" data-label="${escapeHTML(col.label)}" style="${tdStyle}">${escapeHTML(display)}${linkIcon}</td>`;
     }
     if (col.key === 'total_value' && moduleKey === 'contract') {
       val = (parseFloat(row.value_before_vat) || 0) + (parseFloat(row.vat_value) || 0);
@@ -6450,7 +6603,7 @@ function buildSingleRowHTML(moduleKey, row, parentGroupId = '', visibleCols = nu
       }
       const displayStars = `${starsHTML} <span style="font-size:11px; color:var(--text-muted); font-weight:600; margin-left:4px; vertical-align:middle;">(${pointVal})</span>`;
       let tdStyle = getStickyTableColumnStyle(moduleKey, col.key, false, mod);
-      return `<td class="col-${col.key}" data-label="${escapeHTML(col.label)}" style="${tdStyle}">${displayStars}</td>`;
+      return `<td class="col-${col.key}${pinnedClass}" data-label="${escapeHTML(col.label)}" style="${tdStyle}">${displayStars}</td>`;
     }
 
     if (col.key === 'log_time') {
@@ -6476,24 +6629,24 @@ function buildSingleRowHTML(moduleKey, row, parentGroupId = '', visibleCols = nu
       } catch (e) {
         formattedChanges = escapeHTML(String(val));
       }
-      return `<td class="col-${col.key}" data-label="${escapeHTML(col.label)}" style="font-size:11px; line-height:1.4; vertical-align:middle; white-space:nowrap; max-width:250px; overflow:hidden; text-overflow:ellipsis;" title="${escapeHTML(formattedChanges.replace(/<[^>]*>/g, ''))}">${formattedChanges}</td>`;
+      return `<td class="col-${col.key}${pinnedClass}" data-label="${escapeHTML(col.label)}" style="font-size:11px; line-height:1.4; vertical-align:middle; white-space:nowrap; max-width:250px; overflow:hidden; text-overflow:ellipsis;" title="${escapeHTML(formattedChanges.replace(/<[^>]*>/g, ''))}">${formattedChanges}</td>`;
     }
 
     if (k === 'log' || k === 'logs' || l === 'log' || l === 'logs') {
       const formattedLog = formatLogEntry(val);
-      return `<td class="col-${col.key}" data-label="${escapeHTML(col.label)}" style="font-size:10px; line-height:1.5; max-width:250px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; vertical-align:middle;" title="${escapeHTML(formattedLog)}">${formattedLog}</td>`;
+      return `<td class="col-${col.key}${pinnedClass}" data-label="${escapeHTML(col.label)}" style="font-size:10px; line-height:1.5; max-width:250px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; vertical-align:middle;" title="${escapeHTML(formattedLog)}">${formattedLog}</td>`;
     }
 
     if (col.key === 'process_duration') {
       const slaInfo = calculateRequestSLA(row);
       let tdStyle = getStickyTableColumnStyle(moduleKey, col.key, false, mod);
-      return `<td class="col-${col.key}" data-label="${escapeHTML(col.label)}" style="${tdStyle} font-weight: 500; font-size: 12px; white-space: nowrap;">${escapeHTML(slaInfo.durationFormatted)}</td>`;
+      return `<td class="col-${col.key}${pinnedClass}" data-label="${escapeHTML(col.label)}" style="${tdStyle} font-weight: 500; font-size: 12px; white-space: nowrap;">${escapeHTML(slaInfo.durationFormatted)}</td>`;
     }
 
     if (col.key === 'sla_status') {
       const slaInfo = calculateRequestSLA(row);
       let tdStyle = getStickyTableColumnStyle(moduleKey, col.key, false, mod);
-      return `<td class="col-${col.key}" data-label="${escapeHTML(col.label)}" style="${tdStyle}"><span class="badge ${slaInfo.badgeClass}" style="${slaInfo.badgeStyle || ''} padding: 4px 8px; font-weight: 600; font-size: 11px; display: inline-flex; align-items: center;">${escapeHTML(slaInfo.badgeLabel)}</span></td>`;
+      return `<td class="col-${col.key}${pinnedClass}" data-label="${escapeHTML(col.label)}" style="${tdStyle}"><span class="badge ${slaInfo.badgeClass}" style="${slaInfo.badgeStyle || ''} padding: 4px 8px; font-weight: 600; font-size: 11px; display: inline-flex; align-items: center;">${escapeHTML(slaInfo.badgeLabel)}</span></td>`;
     }
 
     if (col.key === 'sla' || col.key === 'policy_sla') {
@@ -6502,10 +6655,10 @@ function buildSingleRowHTML(moduleKey, row, parentGroupId = '', visibleCols = nu
         const numVal = Number(val);
         const unitDay = typeof t === 'function' ? t('unit.days', 'd') : 'd';
         const disp = !isNaN(numVal) ? `${numVal.toFixed(2)} ${unitDay}` : String(val);
-        return `<td class="col-${col.key}" data-label="${escapeHTML(col.label)}" style="${tdStyle} font-weight: 600; font-size: 12px; white-space: nowrap;">${escapeHTML(disp)}</td>`;
+        return `<td class="col-${col.key}${pinnedClass}" data-label="${escapeHTML(col.label)}" style="${tdStyle} font-weight: 600; font-size: 12px; white-space: nowrap;">${escapeHTML(disp)}</td>`;
       } else {
         const naText = typeof t === 'function' ? t('badge.sla_na', 'Không áp dụng SLA') : 'Không áp dụng SLA';
-        return `<td class="col-${col.key}" data-label="${escapeHTML(col.label)}" style="${tdStyle} color: #94A3B8; font-size: 12px; white-space: nowrap;">${escapeHTML(naText)}</td>`;
+        return `<td class="col-${col.key}${pinnedClass}" data-label="${escapeHTML(col.label)}" style="${tdStyle} color: #94A3B8; font-size: 12px; white-space: nowrap;">${escapeHTML(naText)}</td>`;
       }
     }
 
@@ -6542,7 +6695,7 @@ function buildSingleRowHTML(moduleKey, row, parentGroupId = '', visibleCols = nu
           let style = customColor ? `background: ${customColor}15; color: ${customColor}; border: 1px solid ${customColor}33;` : '';
           return `<span class="badge ${cls}" style="${style} margin-right: 4px; display: inline-block;">${escapeHTML(translatedVal)}</span>`;
         }).join('');
-        return `<td class="col-${col.key}" data-label="${escapeHTML(col.label)}" style="${tdStyle}">${badgesHTML}</td>`;
+        return `<td class="col-${col.key}${pinnedClass}" data-label="${escapeHTML(col.label)}" style="${tdStyle}">${badgesHTML}</td>`;
       }
 
       const translatedVal = (typeof t_val === 'function') ? t_val(val) : String(val);
@@ -6555,16 +6708,16 @@ function buildSingleRowHTML(moduleKey, row, parentGroupId = '', visibleCols = nu
         cls = ['active', 'approved', 'completed', 'open', 'true', 'yes', 'hoạt động', 'đã duyệt', 'hoàn thành', 'đã thanh toán', 'đã phát hành', 'khoản thu', 'incoming', 'customer', 'khách hàng'].includes(valLower) ? 'badge-active' :
           ['inactive', 'resigned', 'rejected', 'cancelled', 'canceled', 'closed', 'false', 'no', 'void', 'ngừng hoạt động', 'từ chối', 'đã hủy', 'khoản chi', 'outgoing', 'supplier', 'nhà cung cấp'].includes(valLower) ? 'badge-inactive' : 'badge-blue';
       }
-      return `<td class="col-${col.key}" data-label="${escapeHTML(col.label)}" style="${tdStyle}"><span class="badge ${cls}" style="${style}">${escapeHTML(translatedVal)}</span></td>`;
+      return `<td class="col-${col.key}${pinnedClass}" data-label="${escapeHTML(col.label)}" style="${tdStyle}"><span class="badge ${cls}" style="${style}">${escapeHTML(translatedVal)}</span></td>`;
     }
 
     if (col.type === 'child_count') {
       const v = Number(val) || 0;
       const colLabel = col.label || '';
       if (col.display === 'number') {
-        return `<td class="col-${col.key} child-count-cell" data-label="${escapeHTML(colLabel)}" style="white-space:nowrap; text-align:left; padding-left:12px;">${formatNumber(v)}</td>`;
+        return `<td class="col-${col.key}${pinnedClass} child-count-cell" data-label="${escapeHTML(colLabel)}" style="white-space:nowrap; text-align:left; padding-left:12px;">${formatNumber(v)}</td>`;
       }
-      return `<td class="col-${col.key} child-count-cell" data-label="${escapeHTML(colLabel)}" style="white-space:nowrap;"><span style="font-size:13px; font-weight:500; color:var(--text-primary);">${escapeHTML(colLabel)} (${formatNumber(v)})</span></td>`;
+      return `<td class="col-${col.key}${pinnedClass} child-count-cell" data-label="${escapeHTML(colLabel)}" style="white-space:nowrap;"><span style="font-size:13px; font-weight:500; color:var(--text-primary);">${escapeHTML(colLabel)} (${formatNumber(v)})</span></td>`;
     }
 
 
@@ -6579,7 +6732,7 @@ function buildSingleRowHTML(moduleKey, row, parentGroupId = '', visibleCols = nu
         ? `<img src="${imgVal}" style="width:24px;height:24px;${isEmployeeName ? 'border-radius:50%;' : 'border-radius:4px;'}object-fit:cover;margin-right:8px;vertical-align:middle;" />`
         : '';
       const stickyStyle = isEmployeeName ? `${getStickyTableColumnStyle(moduleKey, col.key, false, mod)} white-space: nowrap; overflow: hidden; text-overflow: ellipsis;` : '';
-      return `<td class="col-${col.key}" data-label="${escapeHTML(col.label)}" title="${String(val).replace(/"/g, '&quot;')}" style="${stickyStyle}">${imgHTML}${val}</td>`;
+      return `<td class="col-${col.key}${pinnedClass}" data-label="${escapeHTML(col.label)}" title="${String(val).replace(/"/g, '&quot;')}" style="${stickyStyle}">${imgHTML}${val}</td>`;
     }
 
     if (typeof val === 'string' && val.trim().toLowerCase().includes('data:image') && val.trim().toLowerCase().includes('base64')) {
@@ -6588,10 +6741,10 @@ function buildSingleRowHTML(moduleKey, row, parentGroupId = '', visibleCols = nu
       const style = isMyCompanyLogo
         ? 'width:40px;height:40px;border-radius:4px;object-fit:contain;'
         : 'width:32px;height:32px;border-radius:50%;object-fit:cover;';
-      return `<td class="col-${col.key}" data-label="${escapeHTML(col.label)}"><img src="${val.trim()}" alt="Img" style="${style}vertical-align:middle;" /></td>`;
+      return `<td class="col-${col.key}${pinnedClass}" data-label="${escapeHTML(col.label)}"><img src="${val.trim()}" alt="Img" style="${style}vertical-align:middle;" /></td>`;
     }
     let tdStyle = getStickyTableColumnStyle(moduleKey, col.key, false, mod);
-    return `<td class="col-${col.key}" data-label="${escapeHTML(col.label)}" title="${escapeHTML(String(val))}" style="${tdStyle}">${escapeHTML(String(val))}</td>`;
+    return `<td class="col-${col.key}${pinnedClass}" data-label="${escapeHTML(col.label)}" title="${escapeHTML(String(val))}" style="${tdStyle}">${escapeHTML(String(val))}</td>`;
   });
 
   if (row.deleted_at && cellsArray.length > 0) {
@@ -6627,8 +6780,9 @@ function buildSingleRowHTML(moduleKey, row, parentGroupId = '', visibleCols = nu
     }
   }
 
-  const checkboxHTML = ['permissions', 'exception_rules', 'action_rules', 'contract', 'request', 'payment', 'invoice', 'my_request', 'my_approval', 'my_task', 'my_team', 'finance_logs'].includes(moduleKey) ? `
-    <td style="width: 40px; text-align: center;" onclick="event.stopPropagation()">
+  const hasCheckbox = ['permissions', 'exception_rules', 'action_rules', 'contract', 'request', 'payment', 'invoice', 'my_request', 'my_approval', 'my_task', 'my_team', 'finance_logs'].includes(moduleKey);
+  const checkboxHTML = hasCheckbox ? `
+    <td class="row-bulk-checkbox-cell col-pinned" style="width: 40px; min-width: 40px; max-width: 40px; text-align: center; position: sticky; left: 0; background: #ffffff; z-index: 10;" onclick="event.stopPropagation()">
       <input type="checkbox" class="row-bulk-checkbox" data-pk="${pkVal}" onchange="handleRowCheckboxChange('${moduleKey}')">
     </td>
   ` : '';
@@ -6636,7 +6790,7 @@ function buildSingleRowHTML(moduleKey, row, parentGroupId = '', visibleCols = nu
   // Hamburger quick-action menu for my_request / my_approval / my_task / my_team / contract / invoice / payment
   const hasQuickMenu = ['my_request', 'my_approval', 'my_task', 'my_team', 'contract', 'invoice', 'payment'].includes(moduleKey);
   const menuBtnHTML = hasQuickMenu ? `
-    <td class="request-row-menu-cell" onclick="event.stopPropagation()">
+    <td class="request-row-menu-cell col-pinned" style="width: 45px; min-width: 45px; max-width: 45px; padding: 0; text-align: center; position: sticky; left: ${hasCheckbox ? '40px' : '0'}; background: #ffffff; z-index: 10;" onclick="event.stopPropagation()">
       <button class="row-action-menu-btn" title="Quick actions"
         onclick="toggleRowActionMenu('${moduleKey}', '${pkVal}', this, event)">
         <span class="material-symbols-rounded" style="font-size:18px; pointer-events:none; color: #64748B;">more_vert</span>
@@ -6651,7 +6805,7 @@ function buildSingleRowHTML(moduleKey, row, parentGroupId = '', visibleCols = nu
       ${checkboxHTML}
       ${menuBtnHTML}
       ${mod.hasRowActions ? `
-      <td data-label="" class="row-actions" style="width:70px; min-width:70px; max-width:70px; text-align:center; ${moduleKey === 'finance' ? 'position: sticky; left: 0; background: #ffffff; z-index: 8; border-right: 1px solid #E2E8F0;' : ''}" onclick="event.stopPropagation()">
+      <td data-label="" class="row-actions col-pinned" style="width:70px; min-width:70px; max-width:70px; text-align:center; ${moduleKey === 'finance' ? 'position: sticky; left: 0; background: #ffffff; z-index: 10; border-right: 1px solid #E2E8F0;' : ''}" onclick="event.stopPropagation()">
         ${moduleKey === 'request_activity_log' ? `
           <button class="btn btn-sm" onclick="triggerRowRevert('${row.table_name}', '${row.request_id}', ${row.id})" style="background:#ea580c; color:white; border:none; padding:4px 8px; border-radius:4px; font-size:10px; font-weight:600; cursor:pointer;" title="Revert to this version">Revert</button>
         ` : ''}
@@ -7111,6 +7265,9 @@ function applyAllFilters(moduleKey) {
   requestAnimationFrame(() => {
     if (typeof initStickyOffsets === 'function') initStickyOffsets(moduleKey);
   });
+  setTimeout(() => {
+    if (typeof initStickyOffsets === 'function') initStickyOffsets(moduleKey);
+  }, 60);
 
   if (countEl) countEl.textContent = `${currentTableTotal || filteredData.length} ${t('table.records', 'records')}`;
 
@@ -10476,21 +10633,27 @@ function buildDetailViewHTML(moduleKey, record) {
 
         let linkIcon = '';
         if (moduleKey === 'finance_logs' && row.key === 'reference_id') {
-          const source = record.source || 'Payment';
-          const refId = record.reference_id || '';
+          const srcRaw = String(record.source || 'Payment').toLowerCase().trim();
           let targetModule = '';
-          if (source === 'Contract') targetModule = 'contract';
-          else if (source === 'Payment') targetModule = 'payment';
-          else if (source === 'Invoice') targetModule = 'invoice';
+          if (srcRaw === 'contract') targetModule = 'contract';
+          else if (srcRaw === 'payment') targetModule = 'payment';
+          else if (srcRaw === 'invoice') targetModule = 'invoice';
+          else if (srcRaw === 'mtr') targetModule = 'mtr';
+          else if (srcRaw === 'request') targetModule = 'request';
+
+          const refId = record.reference_id || '';
+          if (record.reference_label) {
+            displayVal = record.reference_label;
+          }
           if (targetModule && refId) {
             linkIcon = `<span class="material-symbols-rounded" style="cursor:pointer; color:#2563EB; font-size:16px; margin-left:6px; vertical-align:middle; transition: opacity 0.2s;" onmouseover="this.style.opacity=0.8" onmouseout="this.style.opacity=1" onclick="openDetailView('${targetModule}', '${refId}')" title="View Details">chevron_right</span>`;
             if (typeof selectCache !== 'undefined' && selectCache[targetModule]) {
               const match = selectCache[targetModule].find(x => {
-                const pk = MODULES[targetModule].pk;
-                return String(x[pk]) === String(refId);
+                const pk = MODULES[targetModule] ? MODULES[targetModule].pk : 'id';
+                return String(x[pk]) === String(refId) || (x.id && String(x.id) === String(refId));
               });
-              if (match) {
-                displayVal = MODULES[targetModule].displayName ? MODULES[targetModule].displayName(match) : refId;
+              if (match && MODULES[targetModule]?.displayName) {
+                displayVal = MODULES[targetModule].displayName(match);
               }
             }
           }
@@ -10914,6 +11077,9 @@ function buildDetailViewHTML(moduleKey, record) {
         let showChildAddButton = !hideAddInMyApprovalChildren
           && !hideAddInEmployeeChildren
           && isChildTableActionAllowed(childKey, 'add', moduleKey);
+        if (childKey === 'request_rating' || childKey === 'rating') {
+          showChildAddButton = false;
+        }
         if (moduleKey === 'contract' && childKey === 'invoice' && record && String(record.type).toLowerCase() === 'selling') {
           showChildAddButton = false;
         }
@@ -16387,11 +16553,11 @@ window.isActionAllowed = function (viewName, actionId) {
 };
 
 window.isActionAllowedWithContext = function (childKey, actionId, parentKey) {
-  if (!window.userActionPermissions) return false;
+  if (!window.userActionPermissions) return true;
 
   const actionRules = window.userActionPermissions[actionId.toLowerCase()];
   if (!actionRules) {
-    return false;
+    return true;
   }
 
   // Check context-specific rule first (e.g. 'expense@request')
@@ -16416,12 +16582,17 @@ window.isActionAllowedWithContext = function (childKey, actionId, parentKey) {
     return actionRules['*'];
   }
 
-  return false;
+  return true;
 };
 
 window.isChildTableActionAllowed = function (childKey, actionId, parentKey = currentModule) {
   let normalizedParentKey = parentKey;
   const hashModule = window.location.hash.replace('#', '').split('/')[0];
+
+  // Feedback (request_rating) table never shows + Add button (only added via Feedback action button)
+  if (actionId === 'add' && (childKey === 'request_rating' || childKey === 'rating')) {
+    return false;
+  }
 
   // Block adding payment or invoice if the parent view is a request view and the request has contract element
   if (actionId === 'add' && (childKey === 'payment' || childKey === 'invoice')) {
@@ -16470,20 +16641,7 @@ window.isChildTableActionAllowed = function (childKey, actionId, parentKey = cur
     return false;
   }
 
-  if (
-    actionId === 'add' &&
-    ['my_task', 'my_team'].includes(hashModule) &&
-    currentRecord &&
-    (
-      String(currentRecord.process_status || '').trim().toLowerCase() === 'completed' ||
-      String(currentRecord.process_status_key || '').trim().toLowerCase() === 'completed' ||
-      Number(currentRecord.process_status) === 9
-    )
-  ) {
-    return false;
-  }
-
-  if (authUser.role && authUser.role.toUpperCase() === 'SUPER ADMIN') {
+  if (authUser && authUser.role && authUser.role.toUpperCase() === 'SUPER ADMIN') {
     return isActionAllowedWithContext(childKey, actionId, normalizedParentKey);
   }
 
@@ -16493,8 +16651,11 @@ window.isChildTableActionAllowed = function (childKey, actionId, parentKey = cur
   }
 
   // Restrict elements tables 'add' action:
-  // - my_task: only the sr_owner of the request
-  // - my_team: only the policy_lead of the request
+  // - my_task: only the sr_owner or policy_lead of the request
+  // - my_team: only the policy_lead or sr_owner of the request
+  // Restrict elements tables 'add' action:
+  // - my_task: only the sr_owner or policy_lead of the request
+  // - my_team: only the policy_lead or sr_owner of the request
   // - my_request and all other views: hidden
   if (actionId === 'add') {
     const hashModule = window.location.hash.replace('#', '').split('/')[0];
@@ -16502,22 +16663,25 @@ window.isChildTableActionAllowed = function (childKey, actionId, parentKey = cur
     if (!allowedAddViews.includes(hashModule)) {
       return false;
     }
-    // For my_task: only sr_owner can add
-    if (hashModule === 'my_task' && currentRecord) {
-      const userEmpId = (authUser.employee_id || '').toLowerCase();
+    const userEmpId = (authUser?.employee_id || '').toLowerCase();
 
+    // For my_task: sr_owner or policy_lead can add (chỉ dùng employee_id)
+    if (hashModule === 'my_task' && currentRecord) {
       const srOwnerArr = Array.isArray(currentRecord.sr_owner)
-        ? currentRecord.sr_owner.map(s => s.toLowerCase())
-        : (currentRecord.sr_owner ? [currentRecord.sr_owner.toLowerCase()] : []);
-      if (!srOwnerArr.includes(userEmpId) && (authUser.role || '').toUpperCase() !== 'SUPER ADMIN') {
+        ? currentRecord.sr_owner.map(s => String(s).toLowerCase())
+        : (currentRecord.sr_owner ? [String(currentRecord.sr_owner).toLowerCase()] : []);
+      const policyLead = (currentRecord.policy_lead || '').toLowerCase();
+      if (!srOwnerArr.includes(userEmpId) && userEmpId !== policyLead && (authUser?.role || '').toUpperCase() !== 'SUPER ADMIN') {
         return false;
       }
     }
-    // For my_team: only policy_lead can add
+    // For my_team: policy_lead or sr_owner can add (chỉ dùng employee_id)
     if (hashModule === 'my_team' && currentRecord) {
-      const userEmpId = (authUser.employee_id || '').toLowerCase();
+      const srOwnerArr = Array.isArray(currentRecord.sr_owner)
+        ? currentRecord.sr_owner.map(s => String(s).toLowerCase())
+        : (currentRecord.sr_owner ? [String(currentRecord.sr_owner).toLowerCase()] : []);
       const policyLead = (currentRecord.policy_lead || '').toLowerCase();
-      if (userEmpId !== policyLead && (authUser.role || '').toUpperCase() !== 'SUPER ADMIN') {
+      if (userEmpId !== policyLead && !srOwnerArr.includes(userEmpId) && (authUser?.role || '').toUpperCase() !== 'SUPER ADMIN') {
         return false;
       }
     }
@@ -16526,29 +16690,31 @@ window.isChildTableActionAllowed = function (childKey, actionId, parentKey = cur
   const isRequestParent = ['request', 'my_request', 'my_approval', 'my_task', 'my_team'].includes(normalizedParentKey);
   if (isRequestParent && currentRecord && currentView === 'detail') {
     const processStatus = Number(currentRecord.process_status);
-    const isProcessing = processStatus === 8 || String(currentRecord.process_status || '').toLowerCase() === 'processing';
-    const isCompleted = processStatus === 9 || String(currentRecord.process_status || '').toLowerCase() === 'completed';
+    const isProcessing = processStatus === 8;
+    const isCompleted = processStatus === 9;
 
-    const userEmpId = (authUser.employee_id || '').toLowerCase();
+    const userEmpId = (authUser?.employee_id || '').toLowerCase();
 
     const requester = (currentRecord.requester || '').toLowerCase();
     const creator = (currentRecord.sr_creater || '').toLowerCase();
-    // sr_owner is now TEXT[] — normalize for comparison
     const srOwnerArr = Array.isArray(currentRecord.sr_owner)
-      ? currentRecord.sr_owner.map(s => s.toLowerCase())
-      : (currentRecord.sr_owner ? [currentRecord.sr_owner.toLowerCase()] : []);
+      ? currentRecord.sr_owner.map(s => String(s).toLowerCase())
+      : (currentRecord.sr_owner ? [String(currentRecord.sr_owner).toLowerCase()] : []);
     const policyLead = (currentRecord.policy_lead || '').toLowerCase();
 
-    // Processing / Completed: SR Owner or Policy Lead can add/duplicate child records
-    // Exception: assigned_task Add is only allowed in 'processing' status (not completed)
+    const isUserOwnerOrLead = srOwnerArr.includes(userEmpId) || userEmpId === policyLead;
+
+    // Processing (8) hoặc Completed (9): SR Owner hoặc Policy Lead có thể thêm bảng con (chỉ dùng employee_id)
+    // Exception: assigned_task Add chỉ cho phép ở Processing (8)
     const isProcessHandler = childKey === 'assigned_task'
-      ? (isProcessing && (srOwnerArr.includes(userEmpId) || userEmpId === policyLead))
-      : ((isProcessing || isCompleted) && (srOwnerArr.includes(userEmpId) || userEmpId === policyLead));
+      ? (isProcessing && isUserOwnerOrLead)
+      : ((isProcessing || isCompleted) && isUserOwnerOrLead);
 
     // Draft / Pending Approval: allowed to configure target_table
+    const srStatus = Number(currentRecord.sr_status);
     const isTargetTableConfigurePhase = childKey === 'target_table' &&
-      (['draft', 'not started yet', 'pending approval', 'pending'].includes(processStatus)) &&
-      (userEmpId === requester || userEmpId === creator || srOwnerArr.includes(userEmpId) || userEmpId === policyLead);
+      ([1, 2, 4].includes(srStatus) || ['draft', 'pending approval', 'rejected', 'pending'].includes(String(currentRecord.sr_status || '').toLowerCase())) &&
+      (userEmpId === requester || userEmpId === creator || isUserOwnerOrLead);
 
     if (isProcessHandler || isTargetTableConfigurePhase) {
       return isActionAllowedWithContext(childKey, actionId, normalizedParentKey);

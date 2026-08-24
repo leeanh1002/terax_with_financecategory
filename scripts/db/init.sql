@@ -1347,6 +1347,9 @@ COPY public.action_rules (id, action_id, view_name, levels, positions, roles, ex
 113	edit_my_team	my_team	\N	\N	\N	\N	Edit request in My Team view	Edit Request (My Team)
 114	delete_my_team	my_team	\N	\N	\N	\N	Delete request in My Team view	Delete Request (My Team)
 121	delete_comment	comment	\N	\N	\N	\N	Delete a comment record	Delete Comment
+122	add_contract	request	\N	\N	\N	\N	Add new contract records	Add Contract
+123	edit_contract	request	\N	\N	\N	\N	Edit contract records	Edit Contract
+124	delete_contract	request	\N	\N	\N	\N	Delete contract records	Delete Contract
 \.
 
 

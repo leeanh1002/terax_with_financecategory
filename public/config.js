@@ -645,7 +645,7 @@ const MODULES = {
       { key: 'request', label: 'Contract Request', optionsFrom: 'request', optionValue: 'request_id', optionLabel: 'description' }
     ],
     fields: [
-      { key: 'request', label: 'REQUEST', type: 'select', optionsFrom: 'request', optionValue: 'request_id', optionLabel: 'description', required: true },
+      { key: 'request', label: 'REQUEST', type: 'select', optionsFrom: 'request', optionValue: 'request_id', optionLabel: 'description', hidden: true },
       { key: 'my_company', label: 'MY COMPANY', labelKey: 'col.my_company', type: 'select', optionsFrom: 'my_company', optionValue: 'my_company_id', optionLabel: 'company_shortname' },
       { key: 'department_id', label: 'DEPARTMENT', type: 'select', optionsFrom: 'department', optionValue: 'department_id', optionLabel: 'department_label' },
       { key: 'contract_name_or_description', label: 'CONTRACT NAME OR DESCRIPTION', type: 'textarea', full: true, required: true },
@@ -1661,7 +1661,7 @@ MODULES.task_subtask = {
 };
 
 MODULES.request_rating = {
-  label: 'Ratings',
+  label: 'Feedback',
   labelKey: 'nav.request_rating',
   subtitle: 'Manage request ratings',
   endpoint: '/table/request_rating',
