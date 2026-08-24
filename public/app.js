@@ -6535,6 +6535,9 @@ function buildSingleRowHTML(moduleKey, row, parentGroupId = '', visibleCols = nu
   const resolvedSearchVals = [];
   const cellsArray = visibleCols.map(colOrig => {
     let col = { ...colOrig };
+    const isPinned = isColumnPinned(moduleKey, col.key);
+    const pinnedClass = isPinned ? ' col-pinned' : '';
+
     if (col.key === 'request' && (moduleKey === 'payment' || moduleKey === 'invoice') && row.source === 'Contract') {
       col.key = 'contract_id';
       col.label = 'Contract';
@@ -6586,9 +6589,6 @@ function buildSingleRowHTML(moduleKey, row, parentGroupId = '', visibleCols = nu
     if (col.key === 'policy_name' && typeof val === 'string' && val.toUpperCase().startsWith('OPPORTUNITY')) {
       val = 'Opportunity';
     }
-
-    const isPinned = isColumnPinned(moduleKey, col.key);
-    const pinnedClass = isPinned ? ' col-pinned' : '';
 
     // Formatting for specific columns
     const k = String(col.key).toLowerCase();
