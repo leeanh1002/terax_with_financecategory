@@ -1896,7 +1896,26 @@ router.post('/execute', async (req, res) => {
         return mapping[curr] || curr;
       };
 
-      const desc = `${record.payment_description || ''} | ${record.value || 0} ${resolveCurrency(record.currency)} | ${partyName} | ${record.payment_type || ''} (${record.payment_id})`;
+      const formatAmount = (val) => {
+        if (val === null || val === undefined || val === '') return '0';
+        const num = parseFloat(String(val).replace(/,/g, ''));
+        if (isNaN(num)) return String(val);
+        return num.toLocaleString('en-US');
+      };
+
+      const resolvePaymentTypeLabel = (pType) => {
+        if (pType === 60 || String(pType).toLowerCase() === '60' || String(pType).toLowerCase() === 'incoming') {
+          return 'Incoming';
+        }
+        if (pType === 61 || String(pType).toLowerCase() === '61' || String(pType).toLowerCase() === 'outgoing') {
+          return 'Outgoing';
+        }
+        return String(pType || '');
+      };
+
+      const paymentTypeLabel = resolvePaymentTypeLabel(record.payment_type);
+      const formattedValue = `${formatAmount(record.value || 0)} ${resolveCurrency(record.currency)}`;
+      const desc = `${record.payment_description || ''} | ${formattedValue} | ${partyName} | ${paymentTypeLabel} (${record.payment_id})`;
 
       const requestData = {
         request_id: newPaymentReqId,
@@ -1952,6 +1971,12 @@ router.post('/execute', async (req, res) => {
         requestData.approval_level || null,
         requestData.log || null
       ]);
+
+      try {
+        broadcastSSE('db_change', { action: 'insert', table: 'request', record: requestData });
+      } catch (e) {
+        console.warn('Failed to broadcast SSE for created request:', e);
+      }
 
     } else if (action_id === 'payment_paid') {
       // Paid: nhập transaction_id, tự động lấy transaction_date làm payment_date (ưu tiên)
@@ -2075,6 +2100,25 @@ router.post('/execute', async (req, res) => {
               const dynamicCrud = require('./dynamic_crud');
               const { autoResolveFinanceLogsForSource } = dynamicCrud;
               await autoResolveFinanceLogsForSource('Invoice', invoiceId, client);
+
+              try {
+                broadcastSSE('db_change', {
+                  action: 'insert',
+                  table: 'invoice',
+                  record: {
+                    invoice_id: invoiceId,
+                    request: payment.request,
+                    contract_id: payment.contract_id,
+                    payment_id: payment.payment_id,
+                    my_company: payment.my_company,
+                    invoice_no: invoiceNo,
+                    invoice_status: 'Paid',
+                    total_value: totalValue
+                  }
+                });
+              } catch (e) {
+                console.warn('Failed to broadcast SSE for created invoice:', e);
+              }
             }
           }
         }

@@ -1624,6 +1624,11 @@ pool.query(`
       ALTER TABLE "payment" ADD COLUMN "operation_program_id" varchar(50);
     END IF;
 
+    -- Add finance_splits column to payment table if not exists
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'payment' AND column_name = 'finance_splits') THEN
+      ALTER TABLE "payment" ADD COLUMN "finance_splits" jsonb DEFAULT '[]'::jsonb;
+    END IF;
+
     -- Drop obsolete expense_type column on operation_program if it exists
     IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'operation_program' AND column_name = 'expense_type') THEN
       ALTER TABLE "operation_program" DROP COLUMN "expense_type";
@@ -1667,6 +1672,7 @@ pool.query(`
   -- Add columns to payment table for VAT and Total Value calculations
   ALTER TABLE public.payment ADD COLUMN IF NOT EXISTS vat numeric DEFAULT 0;
   ALTER TABLE public.payment ADD COLUMN IF NOT EXISTS total_value numeric;
+  ALTER TABLE public.payment ADD COLUMN IF NOT EXISTS finance_splits jsonb DEFAULT '[]'::jsonb;
 
   -- Backfill contract_id in payment table
   UPDATE public.payment p

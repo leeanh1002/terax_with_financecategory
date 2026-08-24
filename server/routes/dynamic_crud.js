@@ -271,6 +271,11 @@ async function autoResolveFinanceLogsForSource(source, referenceId, dbClient) {
       `UPDATE invoice SET finance_splits = $1 WHERE invoice_id = $2`,
       [JSON.stringify(splits), referenceId]
     );
+  } else if (source === 'Contract') {
+    await dbClient.query(
+      `UPDATE contract SET finance_splits = $1 WHERE contract_id = $2`,
+      [JSON.stringify(splits), referenceId]
+    );
   }
 
   // Soft delete old logs
