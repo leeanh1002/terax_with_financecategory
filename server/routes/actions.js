@@ -3,13 +3,14 @@ const router = express.Router();
 const pool = require('../db');
 const { z } = require('zod');
 const { STATUS, getStatusKey, resolveStatusId, getRecordStatusId, getRecordStatusKey, enrichRecordWithStatusCatalog } = require('../helpers/statuses');
+const hashidHelper = require('../helpers/hashidHelper');
 
 
 
 const executeSchema = z.object({
   action_id: z.string(),
   table_name: z.string(),
-  record_id: z.string(),
+  record_id: z.union([z.string(), z.number()]).transform(val => String(val)),
   view: z.string().optional().nullable(),
   data: z.any().optional()
 });
@@ -216,7 +217,7 @@ const ACTION_LOGIC = {
     }
   },
   'ACT-REQUEST-03': {
-    label: 'Rating',
+    label: 'FeedBack',
     color: 'var(--accent)',
     icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle;"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>`,
     when: async (r, u) => {
@@ -235,7 +236,7 @@ const ACTION_LOGIC = {
     }
   },
   'ACT-REQUEST-03-RE': {
-    label: 'Rate again',
+    label: 'FeedBack again',
     color: 'var(--accent)',
     icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle;"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>`,
     when: async (r, u) => {
@@ -529,10 +530,17 @@ router.get('/:tableName/:recordId', async (req, res) => {
     if (['column_permissions', 'exception_rules', 'action_rules', 'uploaded_files', 'permission_positions', 'permission_roles', 'permission_exceptions'].includes(tableName)) pkColumn = 'id';
 
     // Fetch the record
+    const rawRecordId = String(recordId);
+    const decodedRecordId = String(hashidHelper.decode(recordId));
+    let whereClause = `(${pkColumn}::text = $1 OR ${pkColumn}::text = $2`;
+    if (tableName === 'action_rules') {
+      whereClause += ` OR action_id = $1 OR action_id = $2`;
+    }
+    whereClause += `)`;
     const queryStr = tableName === 'employee'
-      ? `SELECT * FROM "employee" WHERE employee_id = $1 OR email = $1 OR username = $1`
-      : `SELECT * FROM "${tableName}" WHERE ${pkColumn} = $1`;
-    const recordResult = await getPoolForTable(tableName).query(queryStr, [recordId]);
+      ? `SELECT * FROM "employee" WHERE employee_id = $1 OR email = $1 OR username = $1 OR employee_id = $2 OR email = $2 OR username = $2`
+      : `SELECT * FROM "${tableName}" WHERE ${whereClause}`;
+    const recordResult = await getPoolForTable(tableName).query(queryStr, [rawRecordId, decodedRecordId]);
     if (recordResult.rows.length === 0) return res.status(404).json({ error: 'Record not found' });
     const record = recordResult.rows[0];
     enrichRecordWithStatusCatalog(tableName, record);
@@ -863,12 +871,24 @@ router.get('/request/:id/participants', async (req, res) => {
     const r = reqRes.rows[0];
 
     const rawIds = new Set();
-    if (r.requester) rawIds.add(r.requester.trim());
-    if (r.sr_creater) rawIds.add(r.sr_creater.trim());
-    if (r.policy_lead) rawIds.add(r.policy_lead.trim());
+    const roleMap = new Map();
+
+    const addRole = (identifier, role) => {
+      if (!identifier) return;
+      const clean = String(identifier).trim();
+      if (!clean) return;
+      rawIds.add(clean);
+      const lc = clean.toLowerCase();
+      if (!roleMap.has(lc)) roleMap.set(lc, new Set());
+      roleMap.get(lc).add(role);
+    };
+
+    if (r.requester) addRole(r.requester, 'Requester');
+    if (r.sr_creater) addRole(r.sr_creater, 'SR Creator');
+    if (r.policy_lead) addRole(r.policy_lead, 'Policy Lead');
     if (r.sr_owner) {
       const owners = Array.isArray(r.sr_owner) ? r.sr_owner : [r.sr_owner];
-      owners.forEach(o => { if (o) rawIds.add(o.trim()); });
+      owners.forEach(o => addRole(o, 'SR Owner'));
     }
     if (r.approval_flow) {
       let flow = r.approval_flow;
@@ -876,15 +896,26 @@ router.get('/request/:id/participants', async (req, res) => {
         try { flow = JSON.parse(flow); } catch(e){}
       }
       if (flow && Array.isArray(flow.steps)) {
-        flow.steps.forEach(step => { if (step.approver) rawIds.add(step.approver.trim()); });
+        flow.steps.forEach(step => {
+          if (step.approver) {
+            const roleName = step.level !== undefined ? `Approver Tier ${step.level}` : (step.role || 'Approver');
+            addRole(step.approver, roleName);
+          }
+        });
       }
     }
+
+    // Get assigned tasks
+    try {
+      const taskRes = await pool.query('SELECT employee_id FROM assigned_task WHERE request_id = $1 AND deleted_at IS NULL', [id]);
+      taskRes.rows.forEach(t => addRole(t.employee_id, 'Task Assignee'));
+    } catch (e) {}
 
     // Get tags from comments
     const commentRes = await pool.query('SELECT tag FROM comment WHERE request::text = $1::text AND tag IS NOT NULL AND tag <> \'\'', [id]);
     commentRes.rows.forEach(row => {
       const tags = row.tag.split(',').map(t => t.trim()).filter(Boolean);
-      tags.forEach(t => rawIds.add(t));
+      tags.forEach(t => addRole(t, 'Participant'));
     });
 
     const uniqueIds = Array.from(rawIds);
@@ -905,10 +936,27 @@ router.get('/request/:id/participants', async (req, res) => {
     // Filter out the current user
     const curEmpId = (user.employee_id || '').toLowerCase();
     const curEmail = (user.email || '').toLowerCase();
+    const curUsername = (user.username || '').toLowerCase();
     const participants = empRes.rows.filter(emp => {
       const empId = (emp.employee_id || '').toLowerCase();
       const email = (emp.email || '').toLowerCase();
-      return empId !== curEmpId && email !== curEmail;
+      const username = (emp.username || '').toLowerCase();
+      return empId !== curEmpId && email !== curEmail && username !== curUsername;
+    }).map(emp => {
+      const empId = (emp.employee_id || '').toLowerCase();
+      const email = (emp.email || '').toLowerCase();
+      const username = (emp.username || '').toLowerCase();
+      const rolesSet = new Set([
+        ...(roleMap.get(empId) || []),
+        ...(roleMap.get(email) || []),
+        ...(roleMap.get(username) || [])
+      ]);
+      const roles = Array.from(rolesSet);
+      return {
+        ...emp,
+        roles,
+        role_label: roles.length > 0 ? roles.join(', ') : 'Participant'
+      };
     });
 
     res.json({ data: participants });
@@ -935,28 +983,126 @@ router.get('/request/:id/my-ratings', async (req, res) => {
   }
 });
 
-router.post('/execute', async (req, res) => {
-  console.log('--- EXECUTE ACTION CALLED ---');
-  console.log('Body:', req.body);
-  const parseResult = executeSchema.safeParse(req.body);
-  if (!parseResult.success) {
-    return res.status(400).json({ error: 'Payload không hợp lệ: ' + parseResult.error.errors.map(e => e.message).join(', ') });
-  }
-  let { action_id, table_name, record_id, view } = req.body;
-  table_name = getBaseTable(table_name);
-  if (!isValidTable(table_name)) {
-    return res.status(403).json({ error: `Access denied: table '${table_name}' is invalid or restricted.` });
-  }
+router.get('/request/:id/all-ratings', async (req, res) => {
+  const { id } = req.params;
   const user = req.user;
   if (!user) return res.status(401).json({ error: 'Unauthorized' });
 
-  if (view === 'my_request' && action_id === 'ACT-REQUEST-02') {
-    return res.status(403).json({ error: 'Elements action is not available in My Request.' });
-  }
+  try {
+    const ratingsRes = await pool.query(
+      `SELECT r.id, r.request_id, r.from_user, r.to_user, r.point, r.comment, r.created_at,
+              ef.full_name as from_user_name, ef.email as from_user_email, ef.username as from_user_username,
+              et.full_name as to_user_name, et.email as to_user_email, et.username as to_user_username
+       FROM request_rating r
+       LEFT JOIN employee ef ON (LOWER(ef.employee_id) = LOWER(r.from_user) OR LOWER(ef.email) = LOWER(r.from_user) OR LOWER(ef.username) = LOWER(r.from_user))
+       LEFT JOIN employee et ON (LOWER(et.employee_id) = LOWER(r.to_user) OR LOWER(et.email) = LOWER(r.to_user) OR LOWER(et.username) = LOWER(r.to_user))
+       WHERE r.request_id = $1 AND r.deleted_at IS NULL
+       ORDER BY r.created_at DESC`,
+      [id]
+    );
 
-  if (view === 'my_task' && action_id === 'ACT-REQUEST-04') {
-    return res.status(403).json({ error: 'Re-update Process Status is only available in My Team.' });
+    const reqRes = await pool.query('SELECT requester, sr_creater, sr_owner, policy_lead, approval_flow, rating FROM request WHERE request_id = $1', [id]);
+    const reqData = reqRes.rows[0] || {};
+    
+    // Map participant roles
+    const roleMap = new Map();
+    const addRole = (identifier, role) => {
+      if (!identifier) return;
+      const clean = String(identifier).trim().toLowerCase();
+      if (!clean) return;
+      if (!roleMap.has(clean)) roleMap.set(clean, new Set());
+      roleMap.get(clean).add(role);
+    };
+
+    if (reqData.requester) addRole(reqData.requester, 'Requester');
+    if (reqData.sr_creater) addRole(reqData.sr_creater, 'SR Creator');
+    if (reqData.policy_lead) addRole(reqData.policy_lead, 'Policy Lead');
+    if (reqData.sr_owner) {
+      const owners = Array.isArray(reqData.sr_owner) ? reqData.sr_owner : [reqData.sr_owner];
+      owners.forEach(o => addRole(o, 'SR Owner'));
+    }
+    if (reqData.approval_flow) {
+      let flow = reqData.approval_flow;
+      if (typeof flow === 'string') {
+        try { flow = JSON.parse(flow); } catch(e){}
+      }
+      if (flow && Array.isArray(flow.steps)) {
+        flow.steps.forEach(step => {
+          if (step.approver) {
+            const roleName = step.level !== undefined ? `Approver Tier ${step.level}` : (step.role || 'Approver');
+            addRole(step.approver, roleName);
+          }
+        });
+      }
+    }
+
+    const ratingsWithRoles = ratingsRes.rows.map(item => {
+      const toId = (item.to_user || '').toLowerCase();
+      const toEmail = (item.to_user_email || '').toLowerCase();
+      const toUsername = (item.to_user_username || '').toLowerCase();
+      const toRoles = Array.from(new Set([
+        ...(roleMap.get(toId) || []),
+        ...(roleMap.get(toEmail) || []),
+        ...(roleMap.get(toUsername) || [])
+      ]));
+
+      const fromId = (item.from_user || '').toLowerCase();
+      const fromEmail = (item.from_user_email || '').toLowerCase();
+      const fromUsername = (item.from_user_username || '').toLowerCase();
+      const fromRoles = Array.from(new Set([
+        ...(roleMap.get(fromId) || []),
+        ...(roleMap.get(fromEmail) || []),
+        ...(roleMap.get(fromUsername) || [])
+      ]));
+
+      return {
+        ...item,
+        to_roles: toRoles,
+        to_role_label: toRoles.length > 0 ? toRoles.join(', ') : 'Participant',
+        from_roles: fromRoles,
+        from_role_label: fromRoles.length > 0 ? fromRoles.join(', ') : 'Participant'
+      };
+    });
+
+    let ratingSummary = reqData.rating;
+    if (typeof ratingSummary === 'string') {
+      try { ratingSummary = JSON.parse(ratingSummary); } catch(e){}
+    }
+
+    res.json({
+      data: ratingsWithRoles,
+      summary: ratingSummary || null
+    });
+  } catch (err) {
+    console.error('Error fetching all ratings:', err);
+    res.status(500).json({ error: err.message });
   }
+});
+
+router.post('/execute', async (req, res) => {
+  console.log('--- EXECUTE ACTION CALLED ---');
+  console.log('Body:', req.body);
+  try {
+    const parseResult = executeSchema.safeParse(req.body);
+    if (!parseResult.success) {
+      const issues = parseResult.error.issues || parseResult.error.errors || [];
+      return res.status(400).json({ error: 'Payload không hợp lệ: ' + issues.map(e => e.message).join(', ') });
+    }
+    let { action_id, table_name, record_id, view } = parseResult.data;
+    table_name = getBaseTable(table_name);
+    if (!isValidTable(table_name)) {
+      return res.status(403).json({ error: `Access denied: table '${table_name}' is invalid or restricted.` });
+    }
+    const user = req.user;
+    if (!user) return res.status(401).json({ error: 'Unauthorized' });
+
+    if (view === 'my_request' && action_id === 'ACT-REQUEST-02') {
+      return res.status(403).json({ error: 'Elements action is not available in My Request.' });
+    }
+
+    if (view === 'my_task' && action_id === 'ACT-REQUEST-04') {
+      return res.status(403).json({ error: 'Re-update Process Status is only available in My Team.' });
+    }
 
   // Add robust transaction logic
   const client = await getPoolForTable(table_name).connect();
@@ -975,10 +1121,17 @@ router.post('/execute', async (req, res) => {
     if (['column_permissions', 'exception_rules', 'action_rules', 'uploaded_files', 'permission_positions', 'permission_roles', 'permission_exceptions'].includes(table_name)) pkColumn = 'id';
 
     // Verify record exists
+    const rawRecordId = String(record_id);
+    const decodedRecordId = String(hashidHelper.decode(record_id));
+    let whereClause = `(${pkColumn}::text = $1 OR ${pkColumn}::text = $2`;
+    if (table_name === 'action_rules') {
+      whereClause += ` OR action_id = $1 OR action_id = $2`;
+    }
+    whereClause += `)`;
     const queryStr = table_name === 'employee'
-      ? `SELECT * FROM "employee" WHERE employee_id = $1 OR email = $1 OR username = $1`
-      : `SELECT * FROM "${table_name}" WHERE ${pkColumn} = $1`;
-    const recordRes = await client.query(queryStr, [record_id]);
+      ? `SELECT * FROM "employee" WHERE employee_id = $1 OR email = $1 OR username = $1 OR employee_id = $2 OR email = $2 OR username = $2`
+      : `SELECT * FROM "${table_name}" WHERE ${whereClause}`;
+    const recordRes = await client.query(queryStr, [rawRecordId, decodedRecordId]);
     if (recordRes.rows.length === 0) throw new Error('Record not found');
     const record = recordRes.rows[0];
     enrichRecordWithStatusCatalog(table_name, record);
@@ -1160,7 +1313,8 @@ router.post('/execute', async (req, res) => {
     } else if (action_id === 'ACT-REQUEST-03' || action_id === 'ACT-REQUEST-03-RE') {
       const dataParse = ratingsDataSchema.safeParse(req.body.data);
       if (!dataParse.success) {
-        throw new Error("Dữ liệu đánh giá không hợp lệ: " + dataParse.error.errors.map(e => e.message).join(', '));
+        const issues = dataParse.error.issues || dataParse.error.errors || [];
+        throw new Error("Dữ liệu đánh giá không hợp lệ: " + issues.map(e => e.message).join(', '));
       }
       const ratings = dataParse.data.ratings;
 
@@ -1278,9 +1432,6 @@ router.post('/execute', async (req, res) => {
       }
       let policyLead = record.policy_lead;
       let srOwner = record.sr_owner;
-      let t1App = record.tier_1_approval;
-      let t2App = record.tier_2_approval;
-      let t3App = record.tier_3_approval;
       let appLvl = record.approval_level;
 
       if (record.request_type) {
@@ -1292,9 +1443,6 @@ router.post('/execute', async (req, res) => {
           const policy = polRes.rows[0];
           policyLead = policy.policy_lead || record.policy_lead;
           srOwner = policy.sr_owner ? [policy.sr_owner] : record.sr_owner;
-          t1App = policy.tier1_approval || record.tier_1_approval;
-          t2App = policy.tier2_approval || record.tier_2_approval;
-          t3App = policy.tier3_approval || record.tier_3_approval;
           appLvl = policy.approval_level || record.approval_level;
         }
       }
@@ -1309,10 +1457,7 @@ router.post('/execute', async (req, res) => {
            rating = NULL,
            policy_lead = $4,
            sr_owner = $5,
-           tier_1_approval = $6,
-           tier_2_approval = $7,
-           tier_3_approval = $8,
-           approval_level = $9,
+           approval_level = $6,
            approval_flow = $2, 
            log = COALESCE(log, '[]'::jsonb) || $3::jsonb 
          WHERE request_id = $1`,
@@ -1322,9 +1467,6 @@ router.post('/execute', async (req, res) => {
           JSON.stringify([logEntry]),
           policyLead,
           srOwner,
-          t1App,
-          t2App,
-          t3App,
           appLvl
         ]
       );
@@ -1336,14 +1478,7 @@ router.post('/execute', async (req, res) => {
         throw new Error("Approval Flow data is missing or invalid");
       }
       if (!flow) throw new Error("Approval Flow data is missing");
-      const tierApproversFromRecord = [record.tier_1_approval, record.tier_2_approval, record.tier_3_approval];
-      let maxConfiguredTier = 0;
-      for (let idx = 0; idx < 3; idx++) {
-        if (String(tierApproversFromRecord[idx] || '').trim()) maxConfiguredTier = idx + 1;
-      }
-      if (maxConfiguredTier === 0) {
-        maxConfiguredTier = Number(flow.total_levels) || (flow.steps ? flow.steps.length : 0);
-      }
+      const maxConfiguredTier = Number(flow.total_levels) || (flow.steps ? flow.steps.length : 0) || 1;
       const level = flow.current_level;
       const stepIdx = level - 1;
       if (!Array.isArray(flow.audit_log)) flow.audit_log = [];
@@ -1989,10 +2124,15 @@ router.post('/execute', async (req, res) => {
 
     // Broadcast the updated record to all connected clients for real-time UI sync
     try {
+      let whereClause = `(${pkColumn}::text = $1 OR ${pkColumn}::text = $2`;
+      if (table_name === 'action_rules') {
+        whereClause += ` OR action_id = $1 OR action_id = $2`;
+      }
+      whereClause += `)`;
       const queryStr = table_name === 'employee'
-        ? `SELECT * FROM "employee" WHERE employee_id = $1 OR email = $1 OR username = $1`
-        : `SELECT * FROM "${table_name}" WHERE ${pkColumn} = $1`;
-      const finalRes = await getPoolForTable(table_name).query(queryStr, [record_id]);
+        ? `SELECT * FROM "employee" WHERE employee_id = $1 OR email = $1 OR username = $1 OR employee_id = $2 OR email = $2 OR username = $2`
+        : `SELECT * FROM "${table_name}" WHERE ${whereClause}`;
+      const finalRes = await getPoolForTable(table_name).query(queryStr, [rawRecordId, decodedRecordId]);
       if (finalRes.rows.length > 0) {
         broadcastSSE('db_change', { action: 'update', table: table_name, record: finalRes.rows[0] });
         await triggerNotifications(table_name, record, finalRes.rows[0], 'update');
@@ -2003,11 +2143,17 @@ router.post('/execute', async (req, res) => {
 
     res.json({ success: true, message: 'Action executed successfully' });
   } catch (err) {
-    await client.query('ROLLBACK');
+    if (client) {
+      try { await client.query('ROLLBACK'); } catch(e){}
+    }
     console.error('Action execution failed:', err);
-    res.status(500).json({ error: err.message });
+    return res.status(500).json({ error: err.message });
   } finally {
-    client.release();
+    if (client) client.release();
+  }
+  } catch (outerErr) {
+    console.error('Execute route error:', outerErr);
+    return res.status(500).json({ error: outerErr.message });
   }
 });
 

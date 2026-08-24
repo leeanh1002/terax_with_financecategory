@@ -24,7 +24,7 @@ router.get('/', async (req, res) => {
 
     let orderBy = `CASE WHEN d.department_id ~ '^[0-9]+$' THEN d.department_id::numeric ELSE 0 END DESC, d.department_id DESC`;
     if (sort_by) {
-      const allowedCols = ['department_id', 'department_code', 'deparment_code', 'department_name', 'company_shortname', 'department_label', 'manager_email'];
+      const allowedCols = ['department_id', 'department_code', 'deparment_code', 'department_name', 'type', 'company_shortname', 'department_label', 'manager_email'];
       if (allowedCols.includes(sort_by)) {
         const dir = (sort_dir && sort_dir.toUpperCase() === 'ASC') ? 'ASC' : 'DESC';
         if (sort_by === 'company_shortname') {
@@ -81,19 +81,19 @@ router.get('/:id', async (req, res) => {
 
 // POST create
 router.post('/', async (req, res) => {
-  const { department_name, manager_email, company_id } = req.body;
+  const { department_name, manager_email, company_id, type } = req.body;
   const department_code = req.body.department_code || req.body.deparment_code || null;
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
     const id = await generateSequentialId('department', client);
     await client.query(
-      `INSERT INTO department (department_id, department_name, manager_email, company_id, department_code)
-       VALUES ($1,$2,$3,$4,$5)`,
-      [id, department_name, manager_email, company_id, department_code]
+      `INSERT INTO department (department_id, department_name, manager_email, company_id, department_code, type)
+       VALUES ($1,$2,$3,$4,$5,$6)`,
+      [id, department_name, manager_email, company_id, department_code, type || null]
     );
     const viewRes = await client.query('SELECT * FROM v_department WHERE department_id = $1', [id]);
-    const finalRecord = viewRes.rows[0] || { department_id: id, department_name, manager_email, company_id, department_code };
+    const finalRecord = viewRes.rows[0] || { department_id: id, department_name, manager_email, company_id, department_code, type };
     await client.query('COMMIT');
     broadcastSSE('db_change', { action: 'insert', table: 'department', record: finalRecord });
     res.status(201).json(finalRecord);
@@ -107,19 +107,19 @@ router.post('/', async (req, res) => {
 
 // PUT update
 router.put('/:id', async (req, res) => {
-  const { department_name, manager_email, company_id } = req.body;
+  const { department_name, manager_email, company_id, type } = req.body;
   const department_code = req.body.department_code || req.body.deparment_code || null;
   const isSuperAdmin = req.user && req.user.role && req.user.role.toUpperCase() === 'SUPER ADMIN';
   try {
-    let query = `UPDATE department SET department_name=$1, manager_email=$2, company_id=$3, department_code=$4
-       WHERE department_id=$5`;
+    let query = `UPDATE department SET department_name=$1, manager_email=$2, company_id=$3, department_code=$4, type=$5
+       WHERE department_id=$6`;
     if (!isSuperAdmin) {
       query += ' AND deleted_at IS NULL';
     }
     query += ' RETURNING *';
     const result = await pool.query(
       query,
-      [department_name, manager_email, company_id, department_code, req.params.id]
+      [department_name, manager_email, company_id, department_code, type || null, req.params.id]
     );
     if (result.rows.length === 0) return res.status(404).json({ error: 'Not found' });
     const viewRes = await pool.query('SELECT * FROM v_department WHERE department_id = $1', [req.params.id]);

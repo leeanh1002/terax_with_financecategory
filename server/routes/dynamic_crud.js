@@ -13,6 +13,7 @@ const { triggerNotifications } = require('../helpers/notificationHelper');
 const { isAutomationActive, logAutomationRun } = require('../helpers/automationHelper');
 const { validateTableData } = require('../helpers/validation');
 const { generateSequentialId, tableConfigs } = require('../helpers/idGenerator');
+const hashidHelper = require('../helpers/hashidHelper');
 
 const { resolveStatusId, STATUS, enrichRecordWithStatusKeys, getStatusKey, enrichRecordWithStatusCatalog } = require('../helpers/statuses');
 
@@ -1705,9 +1706,11 @@ router.get('/:tableName', async (req, res) => {
 // GET /api/table/:tableName/:id
 router.get('/:tableName/:id', async (req, res) => {
   let { tableName, id } = req.params;
+  const rawId = String(id);
+  const decodedId = String(hashidHelper.decode(id));
   if (tableName === 'comment') {
     try {
-      const checkTbl = await getHelpdeskPool().query('SELECT 1 FROM ticket_comment WHERE comment_id = $1', [id]);
+      const checkTbl = await getHelpdeskPool().query('SELECT 1 FROM ticket_comment WHERE comment_id = $1 OR comment_id = $2', [rawId, decodedId]);
       if (checkTbl.rows.length > 0) {
         tableName = 'ticket_comment';
       }
@@ -1726,27 +1729,37 @@ router.get('/:tableName/:id', async (req, res) => {
     const isSuperAdmin = user && user.role && user.role.toUpperCase() === 'SUPER ADMIN';
     let query;
     if (tableName === 'assigned_task') {
-      query = `SELECT t.*, r.process_status AS request_status FROM "${tableName}" t LEFT JOIN "request" r ON t.request_id = r.request_id WHERE (t.${pk} = $1`;
+      query = `SELECT t.*, r.process_status AS request_status FROM "${tableName}" t LEFT JOIN "request" r ON t.request_id = r.request_id WHERE (t.${pk}::text = $1 OR t.${pk}::text = $2`;
       if (hasIdCol && pk !== 'id') {
-        query += ` OR t.id::text = $1`;
+        query += ` OR t.id::text = $1 OR t.id::text = $2`;
       }
       query += `)`;
       if (dbCols.includes('deleted_at') && !isSuperAdmin) {
         query += ` AND t.deleted_at IS NULL`;
       }
+      const result = await getPoolForTable(tableName).query(query, [rawId, decodedId]);
+      if (result.rows.length === 0) return res.status(404).json({ error: 'Record not found' });
+      let record = result.rows[0];
+      enrichRecordWithStatusCatalog(tableName, record);
+      return res.json(record);
     } else {
-      query = `SELECT * FROM "${tableName}" WHERE (${pk} = $1`;
+      query = `SELECT * FROM "${tableName}" WHERE (${pk}::text = $1 OR ${pk}::text = $2`;
       if (hasIdCol && pk !== 'id') {
-        query += ` OR id::text = $1`;
+        query += ` OR id::text = $1 OR id::text = $2`;
+      }
+      if (tableName === 'action_rules') {
+        query += ` OR action_id = $1 OR action_id = $2`;
       }
       query += `)`;
       if (dbCols.includes('deleted_at') && !isSuperAdmin) {
         query += ` AND deleted_at IS NULL`;
       }
+      const result = await getPoolForTable(tableName).query(query, [rawId, decodedId]);
+      if (result.rows.length === 0) return res.status(404).json({ error: 'Record not found' });
+      let record = result.rows[0];
+      enrichRecordWithStatusCatalog(tableName, record);
+      return res.json(record);
     }
-    const result = await getPoolForTable(tableName).query(query, [id]);
-    if (result.rows.length === 0) return res.status(404).json({ error: 'Record not found' });
-    let record = result.rows[0];
 
     // === SUBDOMAIN ISOLATION FOR MULTI-TENANCY ===
     const requestHost = (req.headers.host || '').split(':')[0].toLowerCase();
@@ -2398,18 +2411,23 @@ router.put('/:tableName/:id', async (req, res) => {
   // Fetch old record for logging and permission check
   let oldRecord = null;
   let oldLog = '';
+  const rawId = String(id);
+  const decodedId = String(hashidHelper.decode(id));
   const requestChildren = ['payment', 'invoice', 'mtr', 'service', 'asset', 'target_table'];
   if (colLog || colUpdatedBy || requestChildren.includes(tableName) || tableName === 'request' || tableName === 'assigned_task' || tableName === 'task_subtask') {
     try {
-      let query = `SELECT * FROM "${tableName}" WHERE (${pk} = $1`;
+      let query = `SELECT * FROM "${tableName}" WHERE (${pk}::text = $1 OR ${pk}::text = $2`;
       if (hasIdCol && pk !== 'id') {
-        query += ` OR id::text = $1`;
+        query += ` OR id::text = $1 OR id::text = $2`;
+      }
+      if (tableName === 'action_rules') {
+        query += ` OR action_id = $1 OR action_id = $2`;
       }
       query += `)`;
       if (dbCols.includes('deleted_at')) {
         query += ` AND deleted_at IS NULL`;
       }
-      const oldRes = await getPoolForTable(tableName).query(query, [id]);
+      const oldRes = await getPoolForTable(tableName).query(query, [rawId, decodedId]);
       if (oldRes.rows.length > 0) {
         oldRecord = oldRes.rows[0];
         enrichRecordWithStatusKeys(tableName, oldRecord);
@@ -2804,7 +2822,6 @@ router.put('/:tableName/:id', async (req, res) => {
   const values = keys.map(k => data[k]);
 
   const setString = keys.map((key, i) => `"${key}" = $${i + 1}`).join(', ');
-  values.push(id);
 
   try {
     if (tableName === 'payment' && (data.contract_id !== undefined || (oldRecord && oldRecord.contract_id))) {
@@ -2849,13 +2866,18 @@ router.put('/:tableName/:id', async (req, res) => {
       }
     }
 
-    let whereClause = `${pk} = $${values.length}`;
+    let whereClause = `(${pk}::text = $${values.length + 1} OR ${pk}::text = $${values.length + 2}`;
     if (hasIdCol && pk !== 'id') {
-      whereClause = `(${whereClause} OR id::text = $${values.length})`;
+      whereClause += ` OR id::text = $${values.length + 1} OR id::text = $${values.length + 2}`;
     }
+    if (tableName === 'action_rules') {
+      whereClause += ` OR action_id = $${values.length + 1} OR action_id = $${values.length + 2}`;
+    }
+    whereClause += `)`;
     if (dbCols.includes('deleted_at')) {
-      whereClause = `(${whereClause}) AND deleted_at IS NULL`;
+      whereClause += ` AND deleted_at IS NULL`;
     }
+    values.push(rawId, decodedId);
     const result = await getPoolForTable(tableName).query(
       `UPDATE "${tableName}" SET ${setString} WHERE ${whereClause} RETURNING *`,
       values
@@ -3132,9 +3154,12 @@ async function executeCascadeHardDelete(client, tableName, id) {
   const pk = getPrimaryKey(tableName);
   const dbCols = await getTableColumns(tableName);
   const hasIdCol = dbCols.includes('id');
-  let deleteQuery = `DELETE FROM "${tableName}" WHERE (${pk} = $1`;
+  let deleteQuery = `DELETE FROM "${tableName}" WHERE (${pk}::text = $1`;
   if (hasIdCol && pk !== 'id') {
     deleteQuery += ` OR id::text = $1`;
+  }
+  if (tableName === 'action_rules') {
+    deleteQuery += ` OR action_id = $1`;
   }
   deleteQuery += `) RETURNING *`;
   return await client.query(deleteQuery, [id]);
@@ -3416,7 +3441,7 @@ router.delete('/:tableName/:id', async (req, res) => {
 
     const requestChildren = ['payment', 'invoice', 'mtr', 'service', 'asset', 'target_table'];
     if (requestChildren.includes(tableName)) {
-      let selectQuery = `SELECT request FROM "${tableName}" WHERE (${pk} = $1`;
+      let selectQuery = `SELECT request FROM "${tableName}" WHERE (${pk}::text = $1`;
       if (hasIdCol && pk !== 'id') {
         selectQuery += ` OR id::text = $1`;
       }
@@ -3446,19 +3471,26 @@ router.delete('/:tableName/:id', async (req, res) => {
       else if (dbCols.includes('billing_status')) statusColToUpdate = 'billing_status';
 
       if (statusColToUpdate) {
-        query = `UPDATE "${tableName}" SET deleted_at = CURRENT_TIMESTAMP, "${statusColToUpdate}" = 'Deleted' WHERE (${pk} = $1`;
+        query = `UPDATE "${tableName}" SET deleted_at = CURRENT_TIMESTAMP, "${statusColToUpdate}" = 'Deleted' WHERE (${pk}::text = $1`;
       } else {
-        query = `UPDATE "${tableName}" SET deleted_at = CURRENT_TIMESTAMP WHERE (${pk} = $1`;
+        query = `UPDATE "${tableName}" SET deleted_at = CURRENT_TIMESTAMP WHERE (${pk}::text = $1`;
       }
       if (hasIdCol && pk !== 'id') {
         query += ` OR id::text = $1`;
       }
+      if (tableName === 'action_rules') {
+        query += ` OR action_id = $1`;
+      }
       query += `) AND deleted_at IS NULL RETURNING *`;
     } else {
-      query = `DELETE FROM "${tableName}" WHERE ${pk} = $1 RETURNING *`;
+      query = `DELETE FROM "${tableName}" WHERE (${pk}::text = $1`;
       if (hasIdCol && pk !== 'id') {
-        query = `DELETE FROM "${tableName}" WHERE ${pk} = $1 OR id::text = $1 RETURNING *`;
+        query += ` OR id::text = $1`;
       }
+      if (tableName === 'action_rules') {
+        query += ` OR action_id = $1`;
+      }
+      query += `) RETURNING *`;
     }
     const result = await getPoolForTable(tableName).query(query, [id]);
 
@@ -3757,12 +3789,15 @@ router.post('/:tableName/:id/restore', async (req, res) => {
     else if (dbCols.includes('billing_status')) { statusColToUpdate = 'billing_status'; restoreStatusVal = getRestoreStatusVal(tableName, 'billing_status', 'Active'); }
 
     if (statusColToUpdate) {
-      query = `UPDATE "${tableName}" SET deleted_at = NULL, "${statusColToUpdate}" = '${restoreStatusVal}' WHERE (${pk} = $1`;
+      query = `UPDATE "${tableName}" SET deleted_at = NULL, "${statusColToUpdate}" = '${restoreStatusVal}' WHERE (${pk}::text = $1`;
     } else {
-      query = `UPDATE "${tableName}" SET deleted_at = NULL WHERE (${pk} = $1`;
+      query = `UPDATE "${tableName}" SET deleted_at = NULL WHERE (${pk}::text = $1`;
     }
     if (hasIdCol && pk !== 'id') {
       query += ` OR id::text = $1`;
+    }
+    if (tableName === 'action_rules') {
+      query += ` OR action_id = $1`;
     }
     query += `) AND deleted_at IS NOT NULL RETURNING *`;
     const result = await pool.query(query, [id]);

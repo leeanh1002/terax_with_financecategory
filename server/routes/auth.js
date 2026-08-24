@@ -73,7 +73,7 @@ router.post('/login', async (req, res) => {
       const email = payload['email'];
 
       const result = await pool.query(
-        `SELECT employee_id, username, full_name, email, role, employee_level, position, department_id, company_id, password, app_user_enabled
+        `SELECT employee_id, username, full_name, nick_name, email, role, employee_level, position, department_id, company_id, password, app_user_enabled
          FROM EMPLOYEE 
          WHERE (LOWER(email) = LOWER($1) OR LOWER(username) = LOWER($1)) AND (status = 17 OR status IS NULL)`,
         [email]
@@ -106,6 +106,7 @@ router.post('/login', async (req, res) => {
           employee_id:    user.employee_id,
           username:       user.username,
           full_name:      user.full_name,
+          nick_name:      user.nick_name,
           email:          user.email,
           role:           user.role,
           employee_level: user.employee_level,
@@ -133,7 +134,7 @@ router.post('/login', async (req, res) => {
 
   try {
     const result = await pool.query(
-      `SELECT employee_id, username, full_name, email, role, employee_level, position, department_id, company_id, password, app_user_enabled
+      `SELECT employee_id, username, full_name, nick_name, email, role, employee_level, position, department_id, company_id, password, app_user_enabled
        FROM EMPLOYEE 
        WHERE (LOWER(email) = LOWER($1) OR LOWER(username) = LOWER($1) OR LOWER(employee_id) = LOWER($1)) AND (status = 17 OR status IS NULL)`,
       [targetId]
@@ -175,6 +176,7 @@ router.post('/login', async (req, res) => {
         employee_id:    user.employee_id,
         username:       user.username,
         full_name:      user.full_name,
+        nick_name:      user.nick_name,
         email:          user.email,
         role:           user.role,
         employee_level: user.employee_level,
@@ -225,7 +227,7 @@ router.post('/switch-user', async (req, res) => {
 
   try {
     const result = await pool.query(
-      `SELECT employee_id, username, full_name, email, role, employee_level, position, department_id, company_id, app_user_enabled
+      `SELECT employee_id, username, full_name, nick_name, email, role, employee_level, position, department_id, company_id, app_user_enabled
        FROM EMPLOYEE
        WHERE employee_id = $1
          AND (status = 17 OR status IS NULL)
@@ -249,6 +251,7 @@ router.post('/switch-user', async (req, res) => {
         employee_id: user.employee_id,
         username: user.username,
         full_name: user.full_name,
+        nick_name: user.nick_name,
         email: user.email,
         role: user.role,
         employee_level: user.employee_level,

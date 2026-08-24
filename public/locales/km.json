@@ -444,5 +444,9 @@
   "val.expired": "ផុតកំណត់",
   "val.failured": "ខូច",
   "val.in_used": "កំពុងប្រើ",
-  "val.no_used": "មិនប្រើ"
+  "val.no_used": "មិនប្រើ",
+  "section.finance_information": "4. ព័ត៌មានហិរញ្ញវត្ថុ",
+  "section.feedback": "5. មតិកែលម្អ",
+  "feedback.no_feedback": "មិនទាន់មានមតិកែលម្អសម្រាប់សំណើនេះទេ។",
+  "feedback.reviews_count": "ការវាយតម្លៃ"
 }

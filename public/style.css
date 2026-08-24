@@ -1966,8 +1966,18 @@ body .data-table tbody tr.hidden-by-group {
     padding: 6px 12px !important;
   }
   
-  .topbar-actions .btn-primary span {
-    font-size: 14px !important;
+  #topbar-greeting-name {
+    display: none !important;
+  }
+
+  #topbar-greeting-wrapper {
+    padding: 4px 6px !important;
+    gap: 2px !important;
+    font-size: 11.5px !important;
+  }
+
+  #topbar-tabs-container {
+    max-width: calc(100vw - 180px) !important;
   }
 
   /* 4. PREMIUM TABLE-TO-CARD RESPONSIVE TRANSFORMATION (Point 5) */
@@ -2114,11 +2124,11 @@ body .data-table tbody tr.hidden-by-group {
     width: 100% !important;
     height: auto !important;
     max-height: none !important; /* Fully expanded, no clipping */
-    padding: 12px !important;
+    padding: 0 !important;
     display: flex !important;
-    flex-wrap: wrap !important;
-    flex-direction: row !important;
-    gap: 10px !important;
+    flex-wrap: nowrap !important;
+    flex-direction: column !important;
+    gap: 0 !important;
     box-sizing: border-box !important;
   }
   
@@ -5471,12 +5481,35 @@ button[onclick*="openEditModal"].btn-custom-action {
 
 /* Compact first-column cell for the hamburger button */
 .request-row-menu-cell {
-  width: 45px !important;
-  min-width: 45px !important;
-  max-width: 45px !important;
-  padding: 4px 15px 4px 2px !important;
+  width: 40px !important;
+  min-width: 40px !important;
+  max-width: 40px !important;
+  padding: 0 !important;
   text-align: center !important;
   vertical-align: middle !important;
+  overflow: visible !important;
+  text-overflow: clip !important;
+  white-space: nowrap !important;
+}
+
+#view-my_request .data-table tbody td.request-row-menu-cell,
+#view-my_approval .data-table tbody td.request-row-menu-cell,
+#view-my_task .data-table tbody td.request-row-menu-cell,
+#view-my_team .data-table tbody td.request-row-menu-cell,
+#view-my_request .data-table thead th.request-row-menu-cell,
+#view-my_approval .data-table thead th.request-row-menu-cell,
+#view-my_task .data-table thead th.request-row-menu-cell,
+#view-my_team .data-table thead th.request-row-menu-cell,
+#view-my_request .data-table thead th:first-child,
+#view-my_approval .data-table thead th:first-child,
+#view-my_task .data-table thead th:first-child,
+#view-my_team .data-table thead th:first-child {
+  padding: 0 !important;
+  width: 40px !important;
+  min-width: 40px !important;
+  max-width: 40px !important;
+  overflow: visible !important;
+  text-overflow: clip !important;
 }
 
 #view-payment .data-table th:nth-child(2),
@@ -6596,4 +6629,208 @@ button.btn-custom-action:hover:not(:disabled),
 .data-table thead th.row-actions {
   z-index: 15 !important;
 }
+
+/* =========================================================================
+   MOBILE RESPONSIVE FILTER: 100% FULL-WIDTH & ULTRA-COMPACT SPACING
+   (Strictly Mobile <= 768px ONLY - Zero Impact on Desktop)
+   ========================================================================= */
+@media (max-width: 768px) {
+  .dv-main-layout {
+    flex-direction: column !important;
+    gap: 12px !important;
+    padding: 0 !important;
+    height: auto !important;
+    overflow: visible !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    display: flex !important;
+  }
+
+  .dv-filter-sidebar,
+  .fv-filter-sidebar,
+  div[id^="table-filter-sidebar-"],
+  div[id^="dashboard-filter-sidebar-"] {
+    width: 100% !important;
+    min-width: 100% !important;
+    max-width: 100% !important;
+    height: auto !important;
+    max-height: none !important;
+    flex: none !important;
+    display: flex !important;
+    flex-direction: column !important;
+    flex-wrap: nowrap !important;
+    flex-flow: column nowrap !important;
+    border-top: none !important;
+    border-left: none !important;
+    border-right: none !important;
+    border-bottom: 1px solid #E5E7EB !important;
+    border-radius: 8px !important;
+    background: #FFFFFF !important;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05) !important;
+    padding: 0 !important;
+    margin: 0 0 14px 0 !important;
+    box-sizing: border-box !important;
+    overflow: visible !important;
+  }
+
+  .dv-filter-sidebar.is-hidden,
+  .fv-filter-sidebar.is-hidden,
+  div[id^="table-filter-sidebar-"].is-hidden,
+  div[id^="dashboard-filter-sidebar-"].is-hidden {
+    display: none !important;
+  }
+
+  .dv-filter-header,
+  .fv-filter-header {
+    width: 100% !important;
+    height: 30px !important;
+    min-height: 30px !important;
+    max-height: 30px !important;
+    padding: 0 10px !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: flex-start !important;
+    background: #F8FAFC !important;
+    border-bottom: 1px solid #E5E7EB !important;
+    border-radius: 8px 8px 0 0 !important;
+    box-sizing: border-box !important;
+    cursor: pointer !important;
+    gap: 6px !important;
+  }
+
+  .dv-filter-header span,
+  .fv-filter-header span {
+    font-size: 11px !important;
+    font-weight: 600 !important;
+    color: #374151 !important;
+  }
+
+  .dv-filter-clear,
+  .fv-filter-clear {
+    font-size: 10px !important;
+    padding: 2px 6px !important;
+    margin-left: auto !important;
+    font-weight: 600 !important;
+    color: #FF6A00 !important;
+  }
+
+  .dv-filter-groups-container,
+  .fv-filter-groups-container {
+    width: 100% !important;
+    flex: 1 0 100% !important;
+    display: flex !important;
+    flex-direction: row !important;
+    flex-wrap: wrap !important;
+    gap: 4px 6px !important;
+    padding: 4px 8px 6px 8px !important;
+    overflow: visible !important;
+    box-sizing: border-box !important;
+  }
+
+  .dv-filter-sidebar.collapsed .dv-filter-groups-container,
+  .fv-filter-sidebar.collapsed .fv-filter-groups-container {
+    display: none !important;
+  }
+
+  .dv-filter-group,
+  .fv-filter-group {
+    flex: 1 1 calc(50% - 4px) !important;
+    min-width: 130px !important;
+    max-width: 100% !important;
+    padding: 4px 6px !important;
+    margin: 0 !important;
+    border: 1px solid #E5E7EB !important;
+    border-radius: 6px !important;
+    background: #F8FAFC !important;
+    box-sizing: border-box !important;
+  }
+
+  .dv-filter-group-title,
+  .fv-filter-group-title {
+    font-size: 9.5px !important;
+    font-weight: 700 !important;
+    color: #374151 !important;
+    text-transform: uppercase !important;
+    letter-spacing: 0.3px !important;
+    margin: 0 0 2px 0 !important;
+    padding: 0 !important;
+    line-height: 1.1 !important;
+  }
+
+  .dv-filter-option,
+  .fv-filter-option {
+    display: flex !important;
+    align-items: center !important;
+    gap: 5px !important;
+    padding: 1px 0 !important;
+    margin: 0 !important;
+    min-height: 18px !important;
+    font-size: 11px !important;
+    color: #374151 !important;
+    line-height: 1.2 !important;
+    cursor: pointer !important;
+  }
+
+  .dv-filter-checkbox {
+    width: 12px !important;
+    height: 12px !important;
+    min-width: 12px !important;
+    border-radius: 3px !important;
+  }
+
+  .dv-filter-text,
+  .fv-filter-text {
+    font-size: 11px !important;
+    color: #374151 !important;
+    line-height: 1.2 !important;
+    white-space: nowrap !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+  }
+
+  .dv-filter-count,
+  .fv-filter-count {
+    font-size: 9.5px !important;
+    font-weight: 600 !important;
+    padding: 0 5px !important;
+    height: 15px !important;
+    line-height: 15px !important;
+    border-radius: 8px !important;
+    margin-left: auto !important;
+    color: #6B7280 !important;
+    background-color: #F3F4F6 !important;
+  }
+
+  .dv-sidebar-resizer,
+  .table-filter-sidebar-resizer {
+    display: none !important;
+  }
+
+  /* Compact Search & Action Header on mobile */
+  .dv-search-header {
+    height: auto !important;
+    min-height: 40px !important;
+    padding: 6px 8px !important;
+    gap: 6px !important;
+    flex-wrap: wrap !important;
+    margin-bottom: 2px !important;
+  }
+
+  .table-actions-wrapper {
+    gap: 4px !important;
+  }
+
+  .table-filter-sidebar-toggle,
+  .dashboard-filter-toggle {
+    height: 32px !important;
+    padding: 0 8px !important;
+    font-size: 11px !important;
+  }
+
+  .table-wrapper,
+  .dv-cards-list {
+    margin-top: 2px !important;
+  }
+}
+
 

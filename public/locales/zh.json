@@ -443,5 +443,9 @@
   "val.expired": "已过期",
   "val.failured": "损坏",
   "val.in_used": "使用中",
-  "val.no_used": "未使用"
+  "val.no_used": "未使用",
+  "section.finance_information": "4. 财务信息",
+  "section.feedback": "5. 反馈",
+  "feedback.no_feedback": "此请求暂无反馈。",
+  "feedback.reviews_count": "条评价"
 }
