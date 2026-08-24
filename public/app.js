@@ -62,7 +62,8 @@ function isColumnPinned(moduleKey, columnKey) {
   if (!moduleKey || !columnKey) return false;
   if ((moduleKey === 'employee' || moduleKey === 'employee_active') && columnKey === 'full_name') return true;
   if (moduleKey === 'payment' && columnKey === 'payment_description') return true;
-  if (moduleKey === 'contract' && columnKey === 'contract_label') return true;
+  if (moduleKey === 'contract' && (columnKey === 'contract_label' || columnKey === 'contract_name_or_description')) return true;
+  if (moduleKey === 'invoice' && columnKey === 'invoice_no') return true;
   if (moduleKey === 'finance' && (columnKey === 'finance_account_number' || columnKey === 'finance_account_name')) return true;
   const leftPinnedColumns = {
     account: 'account_name',
@@ -82,17 +83,40 @@ function getStickyTableColumnStyle(moduleKey, columnKey, isHeader, mod = null) {
   }
   const background = isHeader ? '#F8FAFC' : '#ffffff';
   const zIndex = isHeader ? 15 : 10;
+  const topStyle = isHeader ? 'top: 0;' : '';
+
+  const hasCheckbox = ['permissions', 'exception_rules', 'action_rules', 'contract', 'request', 'payment', 'invoice', 'my_request', 'my_approval', 'my_task', 'my_team', 'finance_logs'].includes(moduleKey);
+  const hasQuickMenu = ['my_request', 'my_approval', 'my_task', 'my_team', 'contract', 'invoice', 'payment'].includes(moduleKey);
+  const hasRowActions = mod && mod.hasRowActions;
+
+  let leadingOffset = 0;
+  if (hasCheckbox) leadingOffset += 40;
+  if (hasQuickMenu) leadingOffset += 45;
+  if (hasRowActions && moduleKey === 'finance') leadingOffset += 70;
 
   if ((moduleKey === 'employee' || moduleKey === 'employee_active') && columnKey === 'full_name') {
-    return `position: sticky; left: 0; background: ${background}; z-index: ${zIndex}; border-right: 1px solid #E2E8F0; width: 240px; min-width: 240px; max-width: 240px;`;
+    return `position: sticky; ${topStyle} left: ${leadingOffset}px; background: ${background}; z-index: ${zIndex}; border-right: 1px solid #E2E8F0; width: 240px; min-width: 240px; max-width: 240px;`;
   }
 
   if (moduleKey === 'payment' && columnKey === 'payment_description') {
-    return `position: sticky; left: 60px; background: ${background}; z-index: ${zIndex}; border-right: 1px solid #E2E8F0; width: 395px; min-width: 395px; max-width: 395px;${isHeader ? '' : ' white-space: nowrap; overflow: hidden; text-overflow: ellipsis;'}`;
+    return `position: sticky; ${topStyle} left: ${leadingOffset}px; background: ${background}; z-index: ${zIndex}; border-right: 1px solid #E2E8F0; width: 395px; min-width: 395px; max-width: 395px;${isHeader ? '' : ' white-space: nowrap; overflow: hidden; text-overflow: ellipsis;'}`;
   }
 
-  if (moduleKey === 'contract' && columnKey === 'contract_label') {
-    return `position: sticky; left: 60px; background: ${background}; z-index: ${zIndex}; border-right: 1px solid #E2E8F0;`;
+  if (moduleKey === 'contract' && (columnKey === 'contract_label' || columnKey === 'contract_name_or_description')) {
+    return `position: sticky; ${topStyle} left: ${leadingOffset}px; background: ${background}; z-index: ${zIndex}; border-right: 1px solid #E2E8F0; width: 320px; min-width: 320px; max-width: 320px;${isHeader ? '' : ' white-space: nowrap; overflow: hidden; text-overflow: ellipsis;'}`;
+  }
+
+  if (moduleKey === 'invoice' && columnKey === 'invoice_no') {
+    return `position: sticky; ${topStyle} left: ${leadingOffset}px; background: ${background}; z-index: ${zIndex}; border-right: 1px solid #E2E8F0; width: 200px; min-width: 200px; max-width: 200px;`;
+  }
+
+  if (moduleKey === 'finance') {
+    if (columnKey === 'finance_account_number') {
+      return `position: sticky; ${topStyle} left: ${leadingOffset}px; background: ${background}; z-index: ${zIndex}; border-right: 1px solid #E2E8F0; width: 130px; min-width: 130px; max-width: 130px;`;
+    }
+    if (columnKey === 'finance_account_name') {
+      return `position: sticky; ${topStyle} left: ${leadingOffset + 130}px; background: ${background}; z-index: ${zIndex}; border-right: 1px solid #E2E8F0; width: 280px; min-width: 280px; max-width: 280px;${isHeader ? '' : ' white-space: nowrap; overflow: hidden; text-overflow: ellipsis;'}`;
+    }
   }
 
   const leftPinnedColumns = {
@@ -104,18 +128,7 @@ function getStickyTableColumnStyle(moduleKey, columnKey, isHeader, mod = null) {
     opportunity: 'project_label'
   };
   if (leftPinnedColumns[moduleKey] === columnKey) {
-    return `position: sticky; left: 0; background: ${background}; z-index: ${zIndex}; border-right: 1px solid #E2E8F0;`;
-  }
-
-  if (moduleKey === 'finance') {
-    if (columnKey === 'finance_account_number') {
-      const offsetLeft = mod && mod.hasRowActions ? 70 : 0;
-      return `position: sticky; left: ${offsetLeft}px; background: ${background}; z-index: ${zIndex}; border-right: 1px solid #E2E8F0; width: 110px; min-width: 110px; max-width: 110px;`;
-    }
-    if (columnKey === 'finance_account_name') {
-      const offsetLeft = mod && mod.hasRowActions ? 180 : 110;
-      return `position: sticky; left: ${offsetLeft}px; background: ${background}; z-index: ${zIndex}; border-right: 1px solid #E2E8F0; width: 280px; min-width: 280px; max-width: 280px;${isHeader ? '' : ' white-space: nowrap; overflow: hidden; text-overflow: ellipsis;'}`;
-    }
+    return `position: sticky; ${topStyle} left: ${leadingOffset}px; background: ${background}; z-index: ${zIndex}; border-right: 1px solid #E2E8F0;`;
   }
 
   return '';
@@ -326,17 +339,25 @@ document.addEventListener('click', function (e) {
 
       if (isCheckbox || isMenu || isAction || isExplicitPinned) {
         th.classList.add('col-pinned');
-        th.style.position = 'sticky';
-        th.style.top = '0px';
-        th.style.left = accumLeft + 'px';
-        th.style.zIndex = '15';
-        th.style.background = '#F8FAFC';
+        th.style.setProperty('position', 'sticky', 'important');
+        th.style.setProperty('top', '0px', 'important');
+        th.style.setProperty('left', accumLeft + 'px', 'important');
+        th.style.setProperty('z-index', '15', 'important');
+        th.style.setProperty('background', '#F8FAFC', 'important');
         pinnedColOffsets[idx] = accumLeft;
-        accumLeft += th.offsetWidth;
+
+        let cellW = th.offsetWidth;
+        if (!cellW || cellW === 0) {
+          if (isCheckbox) cellW = 40;
+          else if (isMenu) cellW = 45;
+          else if (isAction) cellW = 70;
+          else cellW = parseInt(th.style.width || th.style.minWidth || '150', 10) || 150;
+        }
+        accumLeft += cellW;
       } else {
         th.classList.remove('col-pinned');
         th.style.removeProperty('left');
-        th.style.zIndex = '11';
+        th.style.setProperty('z-index', '11', 'important');
       }
     });
 
@@ -346,10 +367,10 @@ document.addEventListener('click', function (e) {
       cells.forEach((cell, idx) => {
         if (pinnedColOffsets[idx] !== undefined) {
           cell.classList.add('col-pinned');
-          cell.style.position = 'sticky';
-          cell.style.left = pinnedColOffsets[idx] + 'px';
-          cell.style.zIndex = '10';
-          cell.style.background = '#ffffff';
+          cell.style.setProperty('position', 'sticky', 'important');
+          cell.style.setProperty('left', pinnedColOffsets[idx] + 'px', 'important');
+          cell.style.setProperty('z-index', '10', 'important');
+          cell.style.setProperty('background', '#FFFFFF', 'important');
         } else {
           cell.classList.remove('col-pinned');
           cell.style.removeProperty('left');
@@ -6123,7 +6144,7 @@ async function renderTableView(moduleKey, page = 1, skipFetch = false) {
 
       <!-- Right: Table Area -->
       <div style="flex:1; display:flex; flex-direction:column; overflow:hidden; background:#ffffff;">
-        <div class="table-wrapper" style="flex:1; overflow-y:auto;">
+        <div class="table-wrapper" style="flex:1; overflow:auto;">
           <table class="data-table">
             <thead>
               <tr class="header-row">
@@ -6181,7 +6202,7 @@ async function renderTableView(moduleKey, page = 1, skipFetch = false) {
          </div>
          ${dropdownFiltersHTML ? `<div class="table-filter-panel ${window.tableFilterPanelOpen[moduleKey] ? 'is-open' : ''}" id="table-filter-panel-${moduleKey}">${dropdownFiltersHTML}</div>` : ''}
       </div>
-      <div class="table-wrapper" style="flex:1; overflow-y:auto;">
+      <div class="table-wrapper" style="flex:1; overflow:auto;">
         <table class="data-table">
           <thead>
             <tr class="header-row">
@@ -7244,6 +7265,9 @@ function applyAllFilters(moduleKey) {
   requestAnimationFrame(() => {
     if (typeof initStickyOffsets === 'function') initStickyOffsets(moduleKey);
   });
+  setTimeout(() => {
+    if (typeof initStickyOffsets === 'function') initStickyOffsets(moduleKey);
+  }, 60);
 
   if (countEl) countEl.textContent = `${currentTableTotal || filteredData.length} ${t('table.records', 'records')}`;
 
