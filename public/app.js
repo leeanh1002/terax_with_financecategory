@@ -1155,7 +1155,7 @@ function shouldHideRequestEditDeleteActions(moduleKey) {
 }
 
 function shouldHideRequestDynamicAction(moduleKey, actionId) {
-  return (moduleKey === 'my_request' && actionId === 'ACT-REQUEST-02') ||
+  return (['my_request', 'my_approval'].includes(moduleKey) && actionId === 'ACT-REQUEST-02') ||
     (moduleKey === 'my_task' && actionId === 'ACT-REQUEST-04');
 }
 
@@ -1173,6 +1173,7 @@ function getAllowedDetailChildModules(moduleKey, record, childModules) {
 
   return childModules.filter(childKey =>
     childKey === 'target_table' ||
+    childKey === 'assigned_task' ||
     childKey === 'comment' ||
     childKey === 'ticket_comment' ||
     childKey === 'logs'
@@ -1187,19 +1188,18 @@ function canUserEditRecord(moduleKey, record) {
 
   if (moduleKey === 'assigned_task' && record) {
     if (authUser.role && authUser.role.toUpperCase() === 'SUPER ADMIN') return true;
-    const isAssignee = String(record.employee_id).toLowerCase() === (authUser.employee_id || '').toLowerCase();
-    if (isAssignee) return false; // Assignee cannot edit task
+    const userEmpId = (authUser.employee_id || '').toLowerCase();
+    const isAssignee = String(record.employee_id).toLowerCase() === userEmpId;
     if (currentRecord && String(currentRecord.request_id) === String(record.request_id)) {
-      const userEmpId = (authUser.employee_id || '').toLowerCase();
       const isLeadOrOwner = (
         userEmpId === (currentRecord.sr_creater || '').toLowerCase() ||
         userEmpId === (currentRecord.requester || '').toLowerCase() ||
         userEmpId === (currentRecord.policy_lead || '').toLowerCase() ||
         fieldContainsEmail(currentRecord.sr_owner, userEmpId)
       );
-      if (isLeadOrOwner) return true;
+      if (isLeadOrOwner || isAssignee) return true;
     }
-    return false;
+    return isAssignee;
   }
 
   const actualModule = ['my_request', 'my_approval', 'my_task', 'my_team', 'request'].includes(moduleKey) ? 'request' : moduleKey;
@@ -1305,10 +1305,17 @@ function canUserEditRecord(moduleKey, record) {
       if (parentId) {
         const parentRequest = selectCache['request']?.find(r => String(r.request_id) === String(parentId));
         if (parentRequest) {
-          const srStatus = Number(parentRequest.sr_status);
-          if (![1, 4].includes(srStatus) && !['draft', 'rejected'].includes(String(parentRequest.sr_status || '').toLowerCase())) return false;
+          const userEmpId = (authUser.employee_id || '').toLowerCase();
+          const requester = (parentRequest.requester || '').toLowerCase();
+          const creator = (parentRequest.sr_creater || '').toLowerCase();
+          const srOwnerArr = Array.isArray(parentRequest.sr_owner)
+            ? parentRequest.sr_owner.map(s => String(s).toLowerCase())
+            : (parentRequest.sr_owner ? [String(parentRequest.sr_owner).toLowerCase()] : []);
+          const policyLead = (parentRequest.policy_lead || '').toLowerCase();
+          return userEmpId === requester || userEmpId === creator || srOwnerArr.includes(userEmpId) || userEmpId === policyLead;
         }
       }
+      return true;
     }
 
     if (authUser.role && authUser.role.toUpperCase() === 'SUPER ADMIN') return true;
@@ -2266,35 +2273,37 @@ function resolveLookupValue(moduleKey, fieldKey, val) {
 
     if (parsed && typeof parsed === 'object' && parsed.type && parsed.id) {
       const typeVal = String(parsed.type).toLowerCase();
-      const idVal = parsed.id;
+      const idVal = String(parsed.id).trim();
+
+      if (!idVal) return '';
 
       if (typeVal === 'employee') {
         if (selectCache['employee']) {
           const match = selectCache['employee'].find(x =>
-            (x.employee_id && String(x.employee_id).trim().toLowerCase() === String(idVal).trim().toLowerCase()) ||
-            (x.email && String(x.email).trim().toLowerCase() === String(idVal).trim().toLowerCase()) ||
-            (x.username && String(x.username).trim().toLowerCase() === String(idVal).trim().toLowerCase()) ||
-            (x.full_name && String(x.full_name).trim().toLowerCase() === String(idVal).trim().toLowerCase())
+            (x.employee_id && String(x.employee_id).trim().toLowerCase() === idVal.toLowerCase()) ||
+            (x.email && String(x.email).trim().toLowerCase() === idVal.toLowerCase()) ||
+            (x.username && String(x.username).trim().toLowerCase() === idVal.toLowerCase()) ||
+            (x.full_name && String(x.full_name).trim().toLowerCase() === idVal.toLowerCase())
           );
           if (match) {
             return `Employee | ${match.full_name || match.email || idVal}`;
           }
         }
         return `Employee | ${idVal}`;
-      } else {
+      } else if (typeVal === 'company' || typeVal === 'partner') {
         let match = null;
         if (selectCache['company']) {
           match = selectCache['company'].find(x =>
-            (x.company_id && String(x.company_id).trim().toLowerCase() === String(idVal).trim().toLowerCase()) ||
-            (x.company_shortname && String(x.company_shortname).trim().toLowerCase() === String(idVal).trim().toLowerCase()) ||
-            (x.company_fullname && String(x.company_fullname).trim().toLowerCase() === String(idVal).trim().toLowerCase())
+            (x.company_id && String(x.company_id).trim().toLowerCase() === idVal.toLowerCase()) ||
+            (x.company_shortname && String(x.company_shortname).trim().toLowerCase() === idVal.toLowerCase()) ||
+            (x.company_fullname && String(x.company_fullname).trim().toLowerCase() === idVal.toLowerCase())
           );
         }
         if (!match && selectCache['my_company']) {
           match = selectCache['my_company'].find(x =>
-            (x.my_company_id && String(x.my_company_id).trim().toLowerCase() === String(idVal).trim().toLowerCase()) ||
-            (x.company_shortname && String(x.company_shortname).trim().toLowerCase() === String(idVal).trim().toLowerCase()) ||
-            (x.company_fullname && String(x.company_fullname).trim().toLowerCase() === String(idVal).trim().toLowerCase())
+            (x.my_company_id && String(x.my_company_id).trim().toLowerCase() === idVal.toLowerCase()) ||
+            (x.company_shortname && String(x.company_shortname).trim().toLowerCase() === idVal.toLowerCase()) ||
+            (x.company_fullname && String(x.company_fullname).trim().toLowerCase() === idVal.toLowerCase())
           );
         }
         if (match) {
@@ -2305,35 +2314,8 @@ function resolveLookupValue(moduleKey, fieldKey, val) {
       }
     }
 
-    if (typeof val === 'string' && val.trim()) {
-      const trimmed = val.trim();
-      if (selectCache['company']) {
-        const comp = selectCache['company'].find(c =>
-          String(c.company_id).toLowerCase() === trimmed.toLowerCase() ||
-          String(c.company_shortname).toLowerCase() === trimmed.toLowerCase() ||
-          String(c.company_fullname).toLowerCase() === trimmed.toLowerCase()
-        );
-        if (comp) return `Company | ${comp.company_shortname || comp.company_fullname || trimmed}`;
-      }
-      if (selectCache['my_company']) {
-        const comp = selectCache['my_company'].find(c =>
-          String(c.my_company_id).toLowerCase() === trimmed.toLowerCase() ||
-          String(c.company_shortname).toLowerCase() === trimmed.toLowerCase() ||
-          String(c.company_fullname).toLowerCase() === trimmed.toLowerCase()
-        );
-        if (comp) return `Company | ${comp.company_shortname || comp.company_fullname || trimmed}`;
-      }
-      if (selectCache['employee']) {
-        const emp = selectCache['employee'].find(e =>
-          String(e.employee_id).toLowerCase() === trimmed.toLowerCase() ||
-          String(e.email).toLowerCase() === trimmed.toLowerCase() ||
-          String(e.username).toLowerCase() === trimmed.toLowerCase() ||
-          String(e.full_name).toLowerCase() === trimmed.toLowerCase()
-        );
-        if (emp) return `Employee | ${emp.full_name || trimmed}`;
-      }
-    }
-    return val;
+    // If not a valid company or employee structure, clear it
+    return '';
   }
 
   if (fieldKey === 'finance_mappings') {
@@ -2734,8 +2716,12 @@ function resolveLookupValue(moduleKey, fieldKey, val) {
       }
       if (refMod && refMod.labelTemplate) {
         let str = refMod.labelTemplate;
+        const typeMap = { 69: 'Selling', 70: 'Buying', 71: 'Internal', '69': 'Selling', '70': 'Buying', '71': 'Internal' };
         for (const k in match) {
-          const mk = match[k] !== null && match[k] !== undefined ? String(match[k]) : '';
+          let mk = match[k] !== null && match[k] !== undefined ? String(match[k]) : '';
+          if (refModKey === 'contract' && k === 'type' && typeMap[mk]) {
+            mk = typeMap[mk];
+          }
           str = str.replace(new RegExp(`{{${k}}}`, 'gi'), mk);
         }
         return str;
@@ -6587,10 +6573,12 @@ window.resolveVirtualColumn = function (moduleKey, colKey, row) {
   }
   if (moduleKey === 'contract') {
     if (colKey === 'contract_label') {
-      const type = row.type || '';
+      const typeMap = { 69: 'Selling', 70: 'Buying', 71: 'Internal', '69': 'Selling', '70': 'Buying', '71': 'Internal' };
+      const rawType = row.type;
+      const typeLabel = typeMap[rawType] || (typeof rawType === 'string' && isNaN(rawType) ? rawType : '');
       const no = row.contractspood_no || '';
       const desc = row.contract_name_or_description || '';
-      return [type, no, desc].filter(Boolean).join(' | ');
+      return [typeLabel, no, desc].filter(Boolean).join(' | ');
     }
     if (colKey === 'value_before_vat_in_base_currency') {
       const val = parseFloat(row.value_before_vat) || 0;
@@ -7821,10 +7809,15 @@ async function openDetailInternal(moduleKey, pkVal, force = false, silent = fals
         const actionsContainer = content.querySelector('#detail-actions-container');
         if (actionsContainer) {
           let actHTML = '';
-          if (actions.length === 0) {
+          const validActions = Array.isArray(actions) ? actions.filter(act => {
+            const actionIdKey = act.action_id || act.id;
+            return !shouldHideRequestDynamicAction(viewParam, actionIdKey);
+          }) : [];
+
+          if (validActions.length === 0) {
             actHTML = '';
           } else {
-            actHTML = actions.map(act => {
+            actHTML = validActions.map(act => {
               let btnClass = 'btn btn-custom-action';
               const actionColor = (act.color || '').toLowerCase();
               if (actionColor.includes('red')) {
@@ -10429,7 +10422,7 @@ function buildDetailViewHTML(moduleKey, record) {
 
       childrenToPush = childrenToPush.filter(childKey => {
         if (childKey === 'logs') return true;
-        if (childKey !== 'target_table' && !canShowDetailChildren) return false;
+        if (childKey !== 'target_table' && childKey !== 'assigned_task' && !canShowDetailChildren) return false;
 
         const isRequest = ['request', 'my_request', 'my_approval', 'my_task', 'my_team'].includes(moduleKey);
         if (isRequest) {
@@ -10862,10 +10855,8 @@ function buildDetailViewHTML(moduleKey, record) {
             linkIcon = `<span class="material-symbols-rounded" style="cursor:pointer; color:#2563EB; font-size:16px; margin-left:6px; vertical-align:middle; transition: opacity 0.2s;" onmouseover="this.style.opacity=0.8" onmouseout="this.style.opacity=1" onclick="openDetailView('employee', '${cpObj.id}')" title="View Details">chevron_right</span>`;
           } else if (cpObj && typeof cpObj === 'object' && (cpObj.type === 'company' || cpObj.type === 'partner') && cpObj.id) {
             linkIcon = `<span class="material-symbols-rounded" style="cursor:pointer; color:#2563EB; font-size:16px; margin-left:6px; vertical-align:middle; transition: opacity 0.2s;" onmouseover="this.style.opacity=0.8" onmouseout="this.style.opacity=1" onclick="openDetailView('company', '${cpObj.id}')" title="View Details">chevron_right</span>`;
-          } else if (record.employee && record.employee !== '—') {
-            linkIcon = `<span class="material-symbols-rounded" style="cursor:pointer; color:#2563EB; font-size:16px; margin-left:6px; vertical-align:middle; transition: opacity 0.2s;" onmouseover="this.style.opacity=0.8" onmouseout="this.style.opacity=1" onclick="openDetailView('employee', '${record.employee}')" title="View Details">chevron_right</span>`;
-          } else if (record.company && record.company !== '—') {
-            linkIcon = `<span class="material-symbols-rounded" style="cursor:pointer; color:#2563EB; font-size:16px; margin-left:6px; vertical-align:middle; transition: opacity 0.2s;" onmouseover="this.style.opacity=0.8" onmouseout="this.style.opacity=1" onclick="openDetailView('company', '${record.company}')" title="View Details">chevron_right</span>`;
+          } else {
+            linkIcon = '';
           }
         }
 
@@ -11268,15 +11259,25 @@ function buildDetailViewHTML(moduleKey, record) {
         }
         const initialDataStr = encodeURI(JSON.stringify(initialObj));
         const displayStyle = childKey === allChildren[0] ? 'flex' : 'none';
-        const hideAddInMyApprovalChildren = moduleKey === 'my_approval'
-          && ['payment', 'invoice', 'mtr', 'service', 'asset', 'target_table'].includes(childKey);
+        const hashModule = window.location.hash.replace('#', '').split('/')[0];
+        const effectiveParentView = (['my_request', 'my_approval', 'my_task', 'my_team'].includes(hashModule))
+          ? hashModule
+          : (['my_request', 'my_approval', 'my_task', 'my_team'].includes(activeViewName) ? activeViewName : moduleKey);
+
+        const isRequestParent = ['request', 'my_request', 'my_approval', 'my_task', 'my_team'].includes(effectiveParentView)
+          || ['request', 'my_request', 'my_approval', 'my_task', 'my_team'].includes(moduleKey);
+        const isSpecialChild = ['target_table', 'assigned_task'].includes(childKey);
+        const hideAddInNonProcessRequestChildren = isRequestParent && (
+          effectiveParentView === 'my_approval' ||
+          (!['my_task', 'my_team'].includes(effectiveParentView) && !(isSpecialChild && ['my_request', 'request'].includes(effectiveParentView)))
+        );
         const hideAddInEmployeeChildren = (moduleKey === 'employee' || moduleKey === 'employee_active')
           && ['asset', 'service', 'payment', 'target_table'].includes(childKey);
         const hideAddInCompanyChildren = moduleKey === 'company' && childKey !== 'contact';
-        let showChildAddButton = !hideAddInMyApprovalChildren
+        let showChildAddButton = !hideAddInNonProcessRequestChildren
           && !hideAddInEmployeeChildren
           && !hideAddInCompanyChildren
-          && isChildTableActionAllowed(childKey, 'add', moduleKey);
+          && isChildTableActionAllowed(childKey, 'add', effectiveParentView);
         if (childKey === 'request_rating' || childKey === 'rating') {
           showChildAddButton = false;
         }
@@ -11437,10 +11438,8 @@ async function loadFeedbackSummary(parentModuleKey, pkVal, targetId) {
 
     const cardsHTML = ratings.map(r => {
       const pt = parseInt(r.point) || 0;
-      const fromName = r.from_user_name || r.from_user || 'Unknown';
       const toName = r.to_user_name || r.to_user || 'Unknown';
       const toRoleLabel = r.to_role_label ? `<span style="font-size:11px; font-weight:600; padding:2px 6px; border-radius:4px; background:#EFF6FF; color:#2563EB; margin-left:6px;">${escapeHTML(r.to_role_label)}</span>` : '';
-      const fromRoleLabel = r.from_role_label ? ` (${r.from_role_label})` : '';
       const comment = r.comment || '';
       const dateStr = r.created_at ? formatDateTime(r.created_at) : '';
 
@@ -11458,7 +11457,7 @@ async function loadFeedbackSummary(parentModuleKey, pkVal, targetId) {
           </div>
           ${comment ? `<div style="font-size:12.5px; color:#334155; line-height:1.4; background:#FFFFFF; border:1px solid #E2E8F0; border-left:3px solid #F59E0B; padding:6px 10px; border-radius:6px; margin-top:2px;">"${escapeHTML(comment)}"</div>` : ''}
           <div style="display:flex; justify-content:space-between; align-items:center; font-size:11px; color:#94A3B8; margin-top:2px;">
-            <span>By: <strong>${escapeHTML(fromName)}</strong>${escapeHTML(fromRoleLabel)}</span>
+            <span style="font-style:italic;">${typeof t === 'function' ? t('feedback.anonymous', 'Đánh giá ẩn danh') : 'Đánh giá ẩn danh'}</span>
             <span>${escapeHTML(dateStr)}</span>
           </div>
         </div>
@@ -12950,9 +12949,14 @@ async function loadChildTable(childKey, parentKey, parentPkVal, customData) {
         }
 
         if (isDetail2) {
-          const isReqParent = ['request', 'my_request', 'my_approval', 'my_task', 'my_team'].includes(parentKey);
+          const hashModule = window.location.hash.replace('#', '').split('/')[0];
+          const effectiveParentKey = (['my_request', 'my_approval', 'my_task', 'my_team'].includes(hashModule))
+            ? hashModule
+            : (['my_request', 'my_approval', 'my_task', 'my_team'].includes(parentKey) ? parentKey : (['my_request', 'my_approval', 'my_task', 'my_team'].includes(currentModule) ? currentModule : parentKey));
+          const isReqParent = ['request', 'my_request', 'my_approval', 'my_task', 'my_team'].includes(effectiveParentKey)
+            || ['request', 'my_request', 'my_approval', 'my_task', 'my_team'].includes(parentKey);
           const allowChildActions = isReqParent
-            ? isChildTableActionAllowed(childKey, 'edit', parentKey)
+            ? isChildTableActionAllowed(childKey, 'edit', effectiveParentKey)
             : (parentKey === 'contract' ? ['payment', 'invoice'].includes(childKey) : (parentKey === 'account' ? childKey === 'mtr' : (parentKey === 'my_company' ? true : (parentKey === 'company' ? (childKey === 'contact' && isChildTableActionAllowed(childKey, 'edit', parentKey)) : false))));
 
           html = `
@@ -14148,16 +14152,18 @@ async function renderFieldHTML(moduleKey, fieldOrig, record) {
     let currentId = '';
     try {
       if (val) {
-        const parsed = JSON.parse(val);
-        if (parsed && parsed.type) {
+        const parsed = typeof val === 'string' ? JSON.parse(val) : val;
+        if (parsed && (parsed.type === 'company' || parsed.type === 'employee') && parsed.id) {
           currentType = parsed.type;
           currentId = parsed.id;
         }
       }
     } catch (e) {
       currentType = 'company';
-      currentId = String(val || '');
+      currentId = '';
     }
+
+    const hiddenVal = currentId ? JSON.stringify({ type: currentType, id: currentId }) : '';
 
     // Render widget immediately with empty selects; options populated async after DOM insert
     html += `
@@ -14177,7 +14183,7 @@ async function renderFieldHTML(moduleKey, fieldOrig, record) {
           onchange="updateCounterPartyHiddenVal('${field.key}')" ${disabledAttr}>
           <option value="">— Loading... —</option>
         </select>
-        <input type="hidden" id="f-${field.key}" name="${field.key}" value="${escapeHTML(val || '')}" />
+        <input type="hidden" id="f-${field.key}" name="${field.key}" value="${escapeHTML(hiddenVal)}" />
       </div>
     `;
 
@@ -16855,10 +16861,18 @@ window.isChildTableActionAllowed = function (childKey, actionId, parentKey = cur
     return false;
   }
 
+  // Determine effective parent view (e.g. from hash #my_approval/REQ-xxx -> my_approval)
+  const effectiveView = (['my_request', 'my_approval', 'my_task', 'my_team'].includes(hashModule))
+    ? hashModule
+    : (['my_request', 'my_approval', 'my_task', 'my_team'].includes(normalizedParentKey)
+      ? normalizedParentKey
+      : (['my_request', 'my_approval', 'my_task', 'my_team'].includes(currentModule)
+        ? currentModule
+        : (normalizedParentKey || currentModule)));
+
   // Block adding payment or invoice if the parent view is a request view and the request has contract element
   if (actionId === 'add' && (childKey === 'payment' || childKey === 'invoice')) {
-    const parentModule = hashModule || normalizedParentKey || currentModule;
-    if (['request', 'my_request', 'my_approval', 'my_task', 'my_team'].includes(parentModule)) {
+    if (['request', 'my_request', 'my_approval', 'my_task', 'my_team'].includes(effectiveView)) {
       let elementsVal = activeRecord ? (activeRecord.elements || activeRecord.policy_elements) : null;
       if (!elementsVal && activeRecord && activeRecord.request_type) {
         try {
@@ -16900,22 +16914,28 @@ window.isChildTableActionAllowed = function (childKey, actionId, parentKey = cur
     return isActionAllowedWithContext(childKey, actionId, normalizedParentKey);
   }
 
-  const isRequestParent = ['request', 'my_request', 'my_approval', 'my_task', 'my_team'].includes(normalizedParentKey)
+  const isRequestParent = ['request', 'my_request', 'my_approval', 'my_task', 'my_team'].includes(effectiveView)
+    || ['request', 'my_request', 'my_approval', 'my_task', 'my_team'].includes(normalizedParentKey)
     || ['request', 'my_request', 'my_approval', 'my_task', 'my_team'].includes(hashModule)
     || ['request', 'my_request', 'my_approval', 'my_task', 'my_team'].includes(currentModule);
 
   if (isRequestParent) {
     const requestChildren = ['payment', 'invoice', 'mtr', 'service', 'asset', 'contract', 'target_table', 'assigned_task'];
     if (requestChildren.includes(childKey)) {
-      if (authUser && authUser.role && authUser.role.toUpperCase() === 'SUPER ADMIN') {
-        return isActionAllowedWithContext(childKey, actionId, normalizedParentKey);
+      // In my_approval (My Approvals), child table management is NEVER allowed.
+      if (effectiveView === 'my_approval') {
+        return false;
       }
 
-      // Restrict ALL child table actions of request to ONLY my_task (My Process) and my_team (My Process Owner)
-      const allowedViews = ['my_task', 'my_team'];
-      const effectiveView = hashModule || normalizedParentKey || currentModule;
+      // target_table & assigned_task are special: allowed in my_request, my_task, my_team, and request (New Request)
+      const isSpecialChild = ['target_table', 'assigned_task'].includes(childKey);
+      const allowedViews = isSpecialChild ? ['my_request', 'my_task', 'my_team', 'request'] : ['my_task', 'my_team'];
       if (!allowedViews.includes(effectiveView)) {
         return false;
+      }
+
+      if (authUser && authUser.role && authUser.role.toUpperCase() === 'SUPER ADMIN') {
+        return isActionAllowedWithContext(childKey, actionId, normalizedParentKey);
       }
 
       if (activeRecord) {
@@ -16928,8 +16948,18 @@ window.isChildTableActionAllowed = function (childKey, actionId, parentKey = cur
         const policyLead = (activeRecord.policy_lead || '').toLowerCase();
 
         const isUserOwnerOrLead = srOwnerArr.includes(userEmpId) || userEmpId === policyLead;
+        const isRequesterOrCreator = userEmpId === requester || userEmpId === creator;
 
-        // View-specific role validation:
+        if (isSpecialChild) {
+          // Special child tables: target_table and assigned_task
+          // Allowed for Requester, Creator, SR Owner, Policy Lead in my_request, my_task, my_team even when Not started yet / Draft
+          if (isRequesterOrCreator || isUserOwnerOrLead) {
+            return isActionAllowedWithContext(childKey, actionId, normalizedParentKey);
+          }
+          return false;
+        }
+
+        // For standard child tables (payment, invoice, mtr, service, asset, contract):
         if (effectiveView === 'my_task' && !srOwnerArr.includes(userEmpId) && userEmpId !== policyLead) {
           return false;
         }
@@ -16941,19 +16971,9 @@ window.isChildTableActionAllowed = function (childKey, actionId, parentKey = cur
         const isProcessing = processStatus === 8;
         const isCompleted = processStatus === 9;
 
-        // For assigned_task: only Processing (8)
-        // For other child tables: Processing (8) or Completed (9)
-        const isProcessHandler = childKey === 'assigned_task'
-          ? (isProcessing && isUserOwnerOrLead)
-          : ((isProcessing || isCompleted) && isUserOwnerOrLead);
+        const isProcessHandler = (isProcessing || isCompleted) && isUserOwnerOrLead;
 
-        // Draft / Pending Approval: allowed to configure target_table
-        const srStatus = Number(activeRecord.sr_status);
-        const isTargetTableConfigurePhase = childKey === 'target_table' &&
-          ([1, 2, 4].includes(srStatus) || ['draft', 'pending approval', 'rejected', 'pending'].includes(String(activeRecord.sr_status || '').toLowerCase())) &&
-          (userEmpId === requester || userEmpId === creator || isUserOwnerOrLead);
-
-        if (isProcessHandler || isTargetTableConfigurePhase) {
+        if (isProcessHandler) {
           return isActionAllowedWithContext(childKey, actionId, normalizedParentKey);
         } else {
           return false;
@@ -21611,31 +21631,39 @@ window.loadTargetTableActualRecords = async function (configRecord) {
         ? (typeof t === 'function' ? t('target_table.deleted_fallback', 'Bản ghi ID {id} (Đã xóa)').replace('{id}', rowId) : `Bản ghi ID ${rowId} (Đã xóa)`)
         : (row ? getRecordLabel(targetTable, row) : (typeof t === 'function' ? t('target_table.general_fallback', 'Bản ghi ID {id}').replace('{id}', rowId) : `Bản ghi ID ${rowId}`));
 
-      let actionBtn = '';
-      if (isProcessing) {
-        if (isDeletedState) {
-          actionBtn = `<span style="font-size:11px; color:#EF4444; font-style:italic;">${typeof t === 'function' ? t('target_table.status_deleted', 'Đã xóa') : 'Đã xóa'}</span>`;
-        } else {
-          if (actionType === 'Edit') {
-            actionBtn = `
+    const hashModule = window.location.hash.replace('#', '').split('/')[0];
+    const effectiveView = (['my_request', 'my_approval', 'my_task', 'my_team'].includes(hashModule))
+      ? hashModule
+      : (typeof currentModule !== 'undefined' && ['my_request', 'my_approval', 'my_task', 'my_team'].includes(currentModule) ? currentModule : 'request');
+    const canManageTargetRecords = ['my_task', 'my_team'].includes(effectiveView) && isChildTableActionAllowed('target_table', 'edit', effectiveView);
+
+    let actionBtn = '';
+    if (canManageTargetRecords && isProcessing) {
+      if (isDeletedState) {
+        actionBtn = `<span style="font-size:11px; color:#EF4444; font-style:italic;">${typeof t === 'function' ? t('target_table.status_deleted', 'Đã xóa') : 'Đã xóa'}</span>`;
+      } else {
+        if (actionType === 'Edit') {
+          actionBtn = `
                         <button class="btn" onclick="openEditModal('${targetTable}', '${rowId}')" style="background:#2563EB; color:#FFF; border:none; padding:4px 10px; font-size:11.5px; font-weight:600; border-radius:6px; height:28px; cursor:pointer; display:inline-flex; align-items:center; gap:4px;">
                           <span class="material-symbols-rounded" style="font-size:14px;">edit</span> Edit Record
                         </button>
                       `;
-          } else {
-            actionBtn = `
+        } else {
+          actionBtn = `
                         <button class="btn" onclick="confirmDelete('${targetTable}', '${rowId}', '${escapeHTML(rowLabel)}')" style="background:#DC2626; color:#FFF; border:none; padding:4px 10px; font-size:11.5px; font-weight:600; border-radius:6px; height:28px; cursor:pointer; display:inline-flex; align-items:center; gap:4px;">
                           <span class="material-symbols-rounded" style="font-size:14px;">delete</span> Delete Record
                         </button>
                       `;
-          }
         }
-      } else {
-        const lockedText = typeof t === 'function' ? t('target_table.locked_draft', 'Khóa (Chờ Processing)') : 'Khóa (Chờ Processing)';
-        actionBtn = `
-                    <span style="font-size:11px; color:#94A3B8; font-style:italic;">${lockedText}</span>
-                  `;
       }
+    } else if (!canManageTargetRecords) {
+      actionBtn = `<span style="font-size:11px; color:#94A3B8; font-style:italic;">${typeof t === 'function' ? t('target_table.read_only', 'Chỉ xem') : 'Chỉ xem'}</span>`;
+    } else {
+      const lockedText = typeof t === 'function' ? t('target_table.locked_draft', 'Khóa (Chờ Processing)') : 'Khóa (Chờ Processing)';
+      actionBtn = `
+                  <span style="font-size:11px; color:#94A3B8; font-style:italic;">${lockedText}</span>
+                `;
+    }
 
       return `
                   <tr style="border-bottom:1px solid #F1F5F9; transition:background 0.1s;" onmouseover="this.style.background='#F8FAFC'" onmouseout="this.style.background='none'">

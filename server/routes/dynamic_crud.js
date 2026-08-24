@@ -2242,22 +2242,22 @@ router.post('/:tableName', async (req, res) => {
           const reqId = data.request_id;
           if (!reqId) throw new Error('Yêu cầu ID Request để giao task.');
           const reqRes = await client.query(
-            `SELECT sr_owner, policy_lead, process_status FROM request WHERE request_id = $1`,
+            `SELECT sr_creater, requester, sr_owner, policy_lead, process_status FROM request WHERE request_id = $1`,
             [reqId]
           );
           if (reqRes.rows.length === 0) throw new Error('Không tìm thấy Request tương ứng.');
           const reqRow = reqRes.rows[0];
-          const isProcessing = Number(reqRow.process_status) === 8 || String(reqRow.process_status || '').toLowerCase() === 'processing';
-          if (!isProcessing) {
-            throw new Error('Chỉ có thể giao task khi Request đang ở trạng thái Processing.');
-          }
           const srOwnerArr = Array.isArray(reqRow.sr_owner)
             ? reqRow.sr_owner.map(s => s.toLowerCase())
             : (reqRow.sr_owner ? [reqRow.sr_owner.toLowerCase()] : []);
           const policyLead = (reqRow.policy_lead || '').toLowerCase();
           const callerEmpId = (userEmployeeId || '').toLowerCase();
-          if (!srOwnerArr.includes(callerEmpId) && callerEmpId !== policyLead) {
-            throw new Error('Chỉ SR Owner hoặc Policy Lead mới được phép giao task cho Request này.');
+          const creator = (reqRow.sr_creater || '').toLowerCase();
+          const requester = (reqRow.requester || '').toLowerCase();
+
+          const isAuthorized = srOwnerArr.includes(callerEmpId) || callerEmpId === policyLead || callerEmpId === creator || callerEmpId === requester;
+          if (!isAuthorized) {
+            throw new Error('Chỉ Người tạo (Requester), SR Owner hoặc Policy Lead mới được phép giao task cho Request này.');
           }
         }
       }
@@ -3826,21 +3826,24 @@ async function validateRequestChildPermissions(tableName, requestId, userEmploye
   const processStatus = req.process_status_key || String(req.process_status || '').toLowerCase();
   const email = (userEmployeeId || '').toLowerCase();
 
-  const isDraftOrRejected = [1, 4].includes(Number(req.sr_status)) || srStatus === 'draft' || srStatus === 'rejected';
-  const isProcessingOrCompleted = [8, 9].includes(Number(req.process_status)) || processStatus === 'processing' || processStatus === 'completed';
-
-  if (tableName === 'target_table') {
-    if (!isDraftOrRejected) {
-      throw new Error('Cấu hình Target Table chỉ được phép chỉnh sửa hoặc xóa khi Yêu cầu ở trạng thái Draft hoặc Rejected.');
-    }
-  }
-
   const srOwnerArr = Array.isArray(req.sr_owner)
     ? req.sr_owner.map(s => s.toLowerCase())
     : (req.sr_owner ? [req.sr_owner.toLowerCase()] : []);
   const policyLead = (req.policy_lead || '').toLowerCase();
   const creator = (req.sr_creater || '').toLowerCase();
   const requester = (req.requester || '').toLowerCase();
+
+  // For target_table: Allowed by Creator / Requester or SR Owner / Policy Lead at any stage
+  if (tableName === 'target_table') {
+    const isAuthorized = (email === creator || email === requester || srOwnerArr.includes(email) || email === policyLead);
+    if (!isAuthorized) {
+      throw new Error('Chỉ Người tạo (Requester), SR Owner hoặc Policy Lead mới được phép thao tác cấu hình Target Table.');
+    }
+    return;
+  }
+
+  const isDraftOrRejected = [1, 4].includes(Number(req.sr_status)) || srStatus === 'draft' || srStatus === 'rejected';
+  const isProcessingOrCompleted = [8, 9].includes(Number(req.process_status)) || processStatus === 'processing' || processStatus === 'completed';
 
   const isDraftOwner = isDraftOrRejected && (email === creator || email === requester);
   const isProcessHandler = isProcessingOrCompleted && (srOwnerArr.includes(email) || email === policyLead);

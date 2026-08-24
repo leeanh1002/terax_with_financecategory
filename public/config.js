@@ -687,7 +687,11 @@ const MODULES = {
       { key: 'project', label: 'PROJECT', full: true },
       { key: 'request', label: 'REQUEST', optionsFrom: 'request', full: true },
     ],
-    displayName: (r) => r.contract_name_or_description || r.contract_id,
+    displayName: (r) => {
+      const tm = { 69: 'Selling', 70: 'Buying', 71: 'Internal', '69': 'Selling', '70': 'Buying', '71': 'Internal' };
+      const t = tm[r.type] || (typeof r.type === 'string' && isNaN(r.type) ? r.type : '');
+      return [t, r.contractspood_no, r.contract_name_or_description || r.contract_id].filter(Boolean).join(' | ');
+    },
     children: ['invoice', 'payment', 'finance_splits']
   },
 
