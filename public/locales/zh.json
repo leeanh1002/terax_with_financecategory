@@ -447,6 +447,13 @@
   "val.no_used": "未使用",
   "section.finance_information": "4. 财务信息",
   "section.feedback": "5. 反馈",
+  "val.selling": "销售",
+  "val.buying": "采购",
+  "val.internal": "内部",
+  "val.operation": "运营",
+  "val.sale_and_mkt": "市场营销",
+  "val.finance": "财务",
+  "val.technical": "技术",
   "feedback.no_feedback": "此请求暂无反馈。",
   "feedback.reviews_count": "条评价"
 }

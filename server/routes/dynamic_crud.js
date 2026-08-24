@@ -1360,7 +1360,7 @@ router.get('/:tableName', async (req, res) => {
             COALESCE((SELECT SUM(fl.value) FROM finance_logs fl WHERE fl.finance_id = f.fcid AND fl.nature = 'Credit' AND fl.transaction_date >= $${fdIdx}::date AND fl.transaction_date <= $${tdIdx}::date AND fl.deleted_at IS NULL), 0)
           ) AS closing_balance
         FROM "finance" f
-        LEFT JOIN status_catalog sc ON (f.status ~ '^[0-9]+$' AND f.status::int = sc.id) OR LOWER(f.status) = LOWER(sc.status_key)
+        LEFT JOIN status_catalog sc ON (f.status::text ~ '^[0-9]+$' AND f.status::text::int = sc.id) OR LOWER(f.status::text) = LOWER(sc.status_key)
       ) as "${tableName}"`;
     } else if (tableName === 'finance_logs') {
       baseTableOrCTE = `(
@@ -1398,7 +1398,7 @@ router.get('/:tableName', async (req, res) => {
       baseTableOrCTE = `(
         SELECT ts.*, sc.status_key AS status_key, sc.color_code AS status_color
         FROM "task_subtask" ts
-        LEFT JOIN status_catalog sc ON (ts.status ~ '^[0-9]+$' AND ts.status::int = sc.id) OR LOWER(ts.status) = LOWER(sc.status_key)
+        LEFT JOIN status_catalog sc ON (ts.status::text ~ '^[0-9]+$' AND ts.status::text::int = sc.id) OR LOWER(ts.status::text) = LOWER(sc.status_key)
       ) as "${tableName}"`;
     } else if (tableName === 'ticket') {
       baseTableOrCTE = `(
@@ -1413,8 +1413,8 @@ router.get('/:tableName', async (req, res) => {
         SELECT ti.*, sc_bill.status_key AS billing_status_key, sc_bill.color_code AS billing_status_color,
                sc_sub.status_key AS subscription_status_key, sc_sub.color_code AS subscription_status_color
         FROM "cms_tenant_info" ti
-        LEFT JOIN status_catalog sc_bill ON (ti.billing_status ~ '^[0-9]+$' AND ti.billing_status::int = sc_bill.id) OR LOWER(ti.billing_status) = LOWER(sc_bill.status_key)
-        LEFT JOIN status_catalog sc_sub ON (ti.subscription_status ~ '^[0-9]+$' AND ti.subscription_status::int = sc_sub.id) OR LOWER(ti.subscription_status) = LOWER(sc_sub.status_key)
+        LEFT JOIN status_catalog sc_bill ON (ti.billing_status::text ~ '^[0-9]+$' AND ti.billing_status::text::int = sc_bill.id) OR LOWER(ti.billing_status::text) = LOWER(sc_bill.status_key)
+        LEFT JOIN status_catalog sc_sub ON (ti.subscription_status::text ~ '^[0-9]+$' AND ti.subscription_status::text::int = sc_sub.id) OR LOWER(ti.subscription_status::text) = LOWER(sc_sub.status_key)
       ) as "${tableName}"`;
     }
 
@@ -1500,6 +1500,8 @@ router.get('/:tableName', async (req, res) => {
         statusCol = 'transaction_type';
       } else if (tableName === 'account') {
         statusCol = 'account_status';
+      } else if (tableName === 'company') {
+        statusCol = 'type';
       }
 
       if (statusCol) {
@@ -1537,6 +1539,13 @@ router.get('/:tableName', async (req, res) => {
         faceted_summary.company_shortname = company_shortname;
         faceted_summary.department_name = department_name;
         faceted_summary.status = status;
+      } else if (tableName === 'company') {
+        const [type, country] = await Promise.all([
+          getFacetedCounts('type'),
+          getFacetedCounts('country')
+        ]);
+        faceted_summary.type = type;
+        faceted_summary.country = country;
       } else if (tableName === 'payment') {
         const getPaymentFyCounts = async () => {
           try {
@@ -1662,6 +1671,34 @@ router.get('/:tableName', async (req, res) => {
         faceted_summary.company_id = company_id;
         faceted_summary.account_status = account_status;
         faceted_summary.currency = currency;
+      } else if (tableName === 'account') {
+        const getAccountCurrencyBalances = async () => {
+          try {
+            const q = `
+              SELECT COALESCE(TRIM(UPPER("currency")), 'VND') as curr, COALESCE(SUM("balance"::numeric), 0) as total_balance
+              FROM ${baseTableOrCTE}
+              ${whereStr}
+              GROUP BY curr
+            `;
+            const res = await pool.query(q, values);
+            return res.rows.reduce((acc, row) => {
+              if (row.curr) acc[row.curr] = parseFloat(row.total_balance) || 0;
+              return acc;
+            }, {});
+          } catch (e) { console.log('Account Currency Balances Facet Error:', e.message); return {}; }
+        };
+        const [account_status, type, company_id, currency, currency_balances] = await Promise.all([
+          getFacetedCounts('account_status'),
+          getFacetedCounts('type'),
+          getFacetedCounts('company_entity'),
+          getFacetedCounts('currency'),
+          getAccountCurrencyBalances()
+        ]);
+        faceted_summary.account_status = account_status;
+        faceted_summary.type = type;
+        faceted_summary.company_id = company_id;
+        faceted_summary.currency = currency;
+        faceted_summary.currency_balances = currency_balances;
       } else if (tableName === 'finance') {
         const [finance_account_standard, operation_type, finance_type] = await Promise.all([
           getFacetedCounts('finance_account_standard'),
@@ -1684,18 +1721,44 @@ router.get('/:tableName', async (req, res) => {
             return res.rows.reduce((acc, row) => { if (row.name) acc[row.name] = row.count; return acc; }, {});
           } catch (e) { console.log('Contract FY Facet Error:', e.message); return {}; }
         };
-        const [type, operation_program_id, my_company, contract_owner, fy] = await Promise.all([
+        const getContractTypeFinancials = async () => {
+          try {
+            const q = `
+              SELECT COALESCE("type"::text, 'Unknown') as type_key,
+                     COALESCE(TRIM(UPPER("currency")), 'VND') as curr,
+                     COALESCE(SUM(COALESCE("value_before_vat"::numeric, 0) + COALESCE("vat_value"::numeric, 0)), 0) as total_val,
+                     COUNT(*)::int as count
+              FROM ${baseTableOrCTE}
+              ${whereStr}
+              GROUP BY "type", curr
+            `;
+            const res = await pool.query(q, values);
+            const result = {};
+            res.rows.forEach(r => {
+              const numType = Number(r.type_key);
+              const label = numType === 69 ? 'Selling' : (numType === 70 ? 'Buying' : (numType === 71 ? 'Internal' : r.type_key));
+              if (!result[label]) result[label] = { total: 0, currencies: {}, count: 0 };
+              result[label].total += parseFloat(r.total_val) || 0;
+              result[label].count += parseInt(r.count, 10) || 0;
+              result[label].currencies[r.curr] = (result[label].currencies[r.curr] || 0) + (parseFloat(r.total_val) || 0);
+            });
+            return result;
+          } catch (e) { console.log('Contract Type Financials Error:', e.message); return {}; }
+        };
+        const [type, operation_program_id, my_company, contract_owner, fy, type_financials] = await Promise.all([
           getFacetedCounts('type'),
           getFacetedCounts('operation_program_id'),
           getFacetedCounts('my_company'),
           getFacetedCounts('contract_owner'),
-          getContractFyCounts()
+          getContractFyCounts(),
+          getContractTypeFinancials()
         ]);
         faceted_summary.type = type;
         faceted_summary.operation_program_id = operation_program_id;
         faceted_summary.my_company = my_company;
         faceted_summary.contract_owner = contract_owner;
         faceted_summary.fy = fy;
+        faceted_summary.type_financials = type_financials;
       }
     }
 
