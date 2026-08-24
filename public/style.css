@@ -5250,7 +5250,7 @@ button[onclick*="openEditModal"].btn-custom-action {
 #view-invoice .data-table thead th {
   position: sticky !important;
   top: 0 !important;
-  z-index: 2 !important;
+  z-index: 11 !important;
 }
 
 #view-invoice .data-table tbody tr {
@@ -6625,9 +6625,30 @@ button.btn-custom-action:hover:not(:disabled),
 
 /* Pinned headers must have a higher z-index (15) than normal sticky headers (11) to prevent horizontal overlap */
 .data-table thead th[style*="left"],
+.data-table thead th.col-pinned,
 .data-table thead th.request-row-menu-cell,
-.data-table thead th.row-actions {
+.data-table thead th.row-actions,
+.data-table thead th.row-bulk-checkbox-cell {
   z-index: 15 !important;
+  background: #F8FAFC !important;
+}
+
+/* Pinned body cells stay above normal body cells (z-index: 10) but below headers */
+.data-table tbody td.col-pinned,
+.data-table tbody td[style*="left"],
+.data-table tbody td.request-row-menu-cell,
+.data-table tbody td.row-actions,
+.data-table tbody td.row-bulk-checkbox-cell {
+  z-index: 10 !important;
+  background: #FFFFFF;
+}
+
+.data-table tbody tr:hover td.col-pinned,
+.data-table tbody tr:hover td[style*="left"],
+.data-table tbody tr:hover td.request-row-menu-cell,
+.data-table tbody tr:hover td.row-actions,
+.data-table tbody tr:hover td.row-bulk-checkbox-cell {
+  background: #FFF7ED !important;
 }
 
 /* =========================================================================
@@ -6830,6 +6851,42 @@ button.btn-custom-action:hover:not(:disabled),
   .table-wrapper,
   .dv-cards-list {
     margin-top: 2px !important;
+  }
+
+  /* =========================================================================
+     MOBILE VIEW: DISABLE HORIZONTAL COLUMN PINNING ON SMALL SCREENS (<= 768px)
+     ========================================================================= */
+  .data-table thead th.col-pinned,
+  .data-table tbody td.col-pinned,
+  .data-table thead th[style*="left"],
+  .data-table tbody td[style*="left"],
+  .data-table thead th.request-row-menu-cell,
+  .data-table tbody td.request-row-menu-cell,
+  .data-table thead th.row-actions,
+  .data-table tbody td.row-actions,
+  .data-table thead th.row-bulk-checkbox-cell,
+  .data-table tbody td.row-bulk-checkbox-cell,
+  #view-payment .data-table th,
+  #view-payment .data-table td,
+  #view-invoice .data-table th,
+  #view-invoice .data-table td,
+  #view-contract .data-table th,
+  #view-contract .data-table td {
+    position: static !important;
+    left: auto !important;
+    right: auto !important;
+    z-index: auto !important;
+  }
+
+  /* Vertical sticky header only on mobile, no horizontal pinning */
+  .data-table thead th,
+  .data-table thead tr.header-row th,
+  .dv-table-container thead th {
+    position: sticky !important;
+    top: 0 !important;
+    left: auto !important;
+    z-index: 11 !important;
+    background: #F8FAFC !important;
   }
 }
 

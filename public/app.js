@@ -58,16 +58,37 @@ function sortFilterEntries(filterModuleKey, filterKey, entries) {
   });
 }
 
+function isColumnPinned(moduleKey, columnKey) {
+  if (!moduleKey || !columnKey) return false;
+  if ((moduleKey === 'employee' || moduleKey === 'employee_active') && columnKey === 'full_name') return true;
+  if (moduleKey === 'payment' && columnKey === 'payment_description') return true;
+  if (moduleKey === 'contract' && columnKey === 'contract_label') return true;
+  if (moduleKey === 'finance' && (columnKey === 'finance_account_number' || columnKey === 'finance_account_name')) return true;
+  const leftPinnedColumns = {
+    account: 'account_name',
+    service: 'service_name',
+    asset: 'asset_name',
+    policy: 'policy_name',
+    oppotunity: 'project_label',
+    opportunity: 'project_label'
+  };
+  return leftPinnedColumns[moduleKey] === columnKey;
+}
+
 function getStickyTableColumnStyle(moduleKey, columnKey, isHeader, mod = null) {
-  const background = isHeader ? '#f8fafc' : '#ffffff';
-  const zIndex = isHeader ? 12 : 8;
+  // Disable column pinning on mobile screens <= 768px
+  if (typeof window !== 'undefined' && window.innerWidth <= 768) {
+    return '';
+  }
+  const background = isHeader ? '#F8FAFC' : '#ffffff';
+  const zIndex = isHeader ? 15 : 10;
 
   if ((moduleKey === 'employee' || moduleKey === 'employee_active') && columnKey === 'full_name') {
     return `position: sticky; left: 0; background: ${background}; z-index: ${zIndex}; border-right: 1px solid #E2E8F0; width: 240px; min-width: 240px; max-width: 240px;`;
   }
 
   if (moduleKey === 'payment' && columnKey === 'payment_description') {
-    return `position: sticky; left: 60px; background: ${background}; z-index: ${isHeader ? 11 : 7}; border-right: 1px solid #E2E8F0; width: 395px; min-width: 395px; max-width: 395px;${isHeader ? '' : ' white-space: nowrap; overflow: hidden; text-overflow: ellipsis;'}`;
+    return `position: sticky; left: 60px; background: ${background}; z-index: ${zIndex}; border-right: 1px solid #E2E8F0; width: 395px; min-width: 395px; max-width: 395px;${isHeader ? '' : ' white-space: nowrap; overflow: hidden; text-overflow: ellipsis;'}`;
   }
 
   if (moduleKey === 'contract' && columnKey === 'contract_label') {
@@ -269,38 +290,82 @@ document.addEventListener('click', function (e) {
   window.initStickyOffsets = function(moduleKeyOrTable) {
     let table = null;
     if (typeof moduleKeyOrTable === 'string') {
-      table = document.querySelector(`#view-${moduleKeyOrTable} table.data-table`);
+      table = document.querySelector(`#view-${moduleKeyOrTable} table.data-table`) || document.querySelector(`#view-${moduleKeyOrTable} table`);
     } else if (moduleKeyOrTable instanceof HTMLElement) {
-      table = moduleKeyOrTable;
+      table = moduleKeyOrTable.tagName.toLowerCase() === 'table' ? moduleKeyOrTable : moduleKeyOrTable.querySelector('table');
     }
-    if (table) {
-      const rows = table.querySelectorAll('tr');
-      rows.forEach(row => {
-        let accumulatedLeft = 0;
-        const cells = Array.from(row.cells);
-        cells.forEach(cell => {
-          const isHeader = cell.tagName.toLowerCase() === 'th';
-          const style = cell.style.position || getComputedStyle(cell).position;
-          
-          const isSticky = style === 'sticky' || 
-                           cell.classList.contains('request-row-menu-cell') || 
-                           cell.classList.contains('row-actions') || 
-                           cell.querySelector('input[type="checkbox"]') !== null ||
-                           cell.classList.contains('row-bulk-checkbox');
+    if (!table) return;
 
-          if (isSticky) {
-            cell.style.position = 'sticky';
-            cell.style.left = accumulatedLeft + 'px';
-            cell.style.zIndex = isHeader ? '15' : '10';
-            cell.style.background = isHeader ? '#F8FAFC' : '#ffffff';
-            accumulatedLeft += cell.offsetWidth;
-          } else {
-            accumulatedLeft += cell.offsetWidth;
+    if (window.innerWidth <= 768) {
+      // Mobile view: Remove all horizontal sticky left offsets
+      const allCells = table.querySelectorAll('th, td');
+      allCells.forEach(cell => {
+        if (cell.classList.contains('col-pinned') || cell.classList.contains('request-row-menu-cell') || cell.classList.contains('row-actions') || cell.classList.contains('row-bulk-checkbox-cell')) {
+          cell.style.removeProperty('left');
+          if (cell.tagName.toLowerCase() === 'td') {
+            cell.style.removeProperty('position');
+            cell.style.removeProperty('z-index');
           }
-        });
+        }
       });
+      return;
     }
+
+    const headerRow = table.querySelector('thead tr.header-row') || table.querySelector('thead tr') || table.querySelector('tr');
+    if (!headerRow) return;
+
+    const headerCells = Array.from(headerRow.cells);
+    const pinnedColOffsets = {};
+    let accumLeft = 0;
+
+    headerCells.forEach((th, idx) => {
+      const isCheckbox = th.querySelector('input[type="checkbox"]') !== null || th.classList.contains('row-bulk-checkbox-cell');
+      const isMenu = th.classList.contains('request-row-menu-cell');
+      const isAction = th.classList.contains('row-actions') || th.classList.contains('col-row-actions');
+      const isExplicitPinned = th.classList.contains('col-pinned') || (th.style.position === 'sticky' && th.style.left !== '');
+
+      if (isCheckbox || isMenu || isAction || isExplicitPinned) {
+        th.classList.add('col-pinned');
+        th.style.position = 'sticky';
+        th.style.top = '0px';
+        th.style.left = accumLeft + 'px';
+        th.style.zIndex = '15';
+        th.style.background = '#F8FAFC';
+        pinnedColOffsets[idx] = accumLeft;
+        accumLeft += th.offsetWidth;
+      } else {
+        th.classList.remove('col-pinned');
+        th.style.removeProperty('left');
+        th.style.zIndex = '11';
+      }
+    });
+
+    const tbodyRows = table.querySelectorAll('tbody tr');
+    tbodyRows.forEach(row => {
+      const cells = Array.from(row.cells);
+      cells.forEach((cell, idx) => {
+        if (pinnedColOffsets[idx] !== undefined) {
+          cell.classList.add('col-pinned');
+          cell.style.position = 'sticky';
+          cell.style.left = pinnedColOffsets[idx] + 'px';
+          cell.style.zIndex = '10';
+          cell.style.background = '#ffffff';
+        } else {
+          cell.classList.remove('col-pinned');
+          cell.style.removeProperty('left');
+          cell.style.removeProperty('position');
+          cell.style.removeProperty('z-index');
+        }
+      });
+    });
   };
+
+  // Re-calculate sticky offsets on viewport resize
+  window.addEventListener('resize', debounce(() => {
+    if (typeof currentModule !== 'undefined' && currentModule) {
+      if (typeof initStickyOffsets === 'function') initStickyOffsets(currentModule);
+    }
+  }, 150));
 
   function onMouseMove(e) {
     if (!thEl) return;
@@ -6022,15 +6087,18 @@ async function renderTableView(moduleKey, page = 1, skipFetch = false) {
             <thead>
               <tr class="header-row">
                 ${['permissions', 'exception_rules', 'action_rules', 'contract', 'request', 'payment', 'invoice', 'my_request', 'my_approval', 'my_task', 'my_team', 'finance_logs'].includes(moduleKey) ? `
-                  <th style="width: 40px; text-align: center;">
+                  <th class="row-bulk-checkbox-cell col-pinned" style="width: 40px; min-width: 40px; max-width: 40px; text-align: center; position: sticky; left: 0; background: #F8FAFC; z-index: 15;">
                     <input type="checkbox" id="bulk-select-all" onclick="toggleSelectAllRows('${moduleKey}', this)">
                   </th>
                 ` : ''}
-                ${['my_request', 'my_approval', 'my_task', 'my_team', 'contract', 'invoice', 'payment'].includes(moduleKey) ? `<th style="width: 45px; min-width: 45px; max-width: 45px; padding: 0; text-align: center;"></th>` : ''}
-                ${mod.hasRowActions ? `<th style="width:70px; min-width:70px; max-width:70px; text-align:center; ${moduleKey === 'finance' ? 'position: sticky; left: 0; background: #f8fafc; z-index: 12; border-right: 1px solid #E2E8F0;' : ''}"></th>` : ''}
+                ${['my_request', 'my_approval', 'my_task', 'my_team', 'contract', 'invoice', 'payment'].includes(moduleKey) ? `<th class="request-row-menu-cell col-pinned" style="width: 45px; min-width: 45px; max-width: 45px; padding: 0; text-align: center; position: sticky; left: ${['permissions', 'exception_rules', 'action_rules', 'contract', 'request', 'payment', 'invoice', 'my_request', 'my_approval', 'my_task', 'my_team', 'finance_logs'].includes(moduleKey) ? '40px' : '0'}; background: #F8FAFC; z-index: 15;"></th>` : ''}
+                ${mod.hasRowActions ? `<th class="row-actions col-pinned" style="width:70px; min-width:70px; max-width:70px; text-align:center; ${moduleKey === 'finance' ? 'position: sticky; left: 0; background: #F8FAFC; z-index: 15; border-right: 1px solid #E2E8F0;' : ''}"></th>` : ''}
                 ${mod.columns.filter(c => !c.hidden && isColumnAllowed(moduleKey, c.key)).map(c => {
+        const isPinned = isColumnPinned(moduleKey, c.key);
         const extraStyle = getStickyTableColumnStyle(moduleKey, c.key, true, mod);
-        return `<th class="col-${c.key}" onclick="toggleTableSort('${moduleKey}', '${c.key}')" style="cursor:pointer; user-select:none; ${extraStyle} position: relative;">${t(c.labelKey || ('col.' + c.key), c.label)}${getSortIcon(moduleKey, c.key)}<div class="col-resizer" onclick="event.stopPropagation()"></div></th>`;
+        const pinnedClass = isPinned ? ' col-pinned' : '';
+        const posStyle = extraStyle ? extraStyle : 'position: relative;';
+        return `<th class="col-${c.key}${pinnedClass}" onclick="toggleTableSort('${moduleKey}', '${c.key}')" style="cursor:pointer; user-select:none; ${posStyle}">${t(c.labelKey || ('col.' + c.key), c.label)}${getSortIcon(moduleKey, c.key)}<div class="col-resizer" onclick="event.stopPropagation()"></div></th>`;
       }).join('')}
               </tr>
             </thead>
@@ -6077,15 +6145,18 @@ async function renderTableView(moduleKey, page = 1, skipFetch = false) {
           <thead>
             <tr class="header-row">
               ${['permissions', 'exception_rules', 'action_rules', 'contract', 'request', 'payment', 'invoice', 'my_request', 'my_approval', 'my_task', 'my_team', 'finance_logs'].includes(moduleKey) ? `
-                <th style="width: 40px; text-align: center;">
+                <th class="row-bulk-checkbox-cell col-pinned" style="width: 40px; min-width: 40px; max-width: 40px; text-align: center; position: sticky; left: 0; background: #F8FAFC; z-index: 15;">
                   <input type="checkbox" id="bulk-select-all" onclick="toggleSelectAllRows('${moduleKey}', this)">
                 </th>
               ` : ''}
-              ${['my_request', 'my_approval', 'my_task', 'my_team'].includes(moduleKey) ? `<th style="width: 45px; min-width: 45px; max-width: 45px; padding: 0; text-align: center;"></th>` : ''}
-              ${mod.hasRowActions ? `<th style="width:70px; min-width:70px; max-width:70px; text-align:center; ${moduleKey === 'finance' ? 'position: sticky; left: 0; background: #f8fafc; z-index: 12; border-right: 1px solid #E2E8F0;' : ''}"></th>` : ''}
+              ${['my_request', 'my_approval', 'my_task', 'my_team', 'contract', 'invoice', 'payment'].includes(moduleKey) ? `<th class="request-row-menu-cell col-pinned" style="width: 45px; min-width: 45px; max-width: 45px; padding: 0; text-align: center; position: sticky; left: ${['permissions', 'exception_rules', 'action_rules', 'contract', 'request', 'payment', 'invoice', 'my_request', 'my_approval', 'my_task', 'my_team', 'finance_logs'].includes(moduleKey) ? '40px' : '0'}; background: #F8FAFC; z-index: 15;"></th>` : ''}
+              ${mod.hasRowActions ? `<th class="row-actions col-pinned" style="width:70px; min-width:70px; max-width:70px; text-align:center; ${moduleKey === 'finance' ? 'position: sticky; left: 0; background: #F8FAFC; z-index: 15; border-right: 1px solid #E2E8F0;' : ''}"></th>` : ''}
               ${mod.columns.filter(c => !c.hidden && isColumnAllowed(moduleKey, c.key)).map(c => {
+        const isPinned = isColumnPinned(moduleKey, c.key);
         const extraStyle = getStickyTableColumnStyle(moduleKey, c.key, true, mod);
-        return `<th class="col-${c.key}" onclick="toggleTableSort('${moduleKey}', '${c.key}')" style="cursor:pointer; user-select:none; ${extraStyle} position: relative;">${t(c.labelKey || ('col.' + c.key), c.label)}${getSortIcon(moduleKey, c.key)}<div class="col-resizer" onclick="event.stopPropagation()"></div></th>`;
+        const pinnedClass = isPinned ? ' col-pinned' : '';
+        const posStyle = extraStyle ? extraStyle : 'position: relative;';
+        return `<th class="col-${c.key}${pinnedClass}" onclick="toggleTableSort('${moduleKey}', '${c.key}')" style="cursor:pointer; user-select:none; ${posStyle}">${t(c.labelKey || ('col.' + c.key), c.label)}${getSortIcon(moduleKey, c.key)}<div class="col-resizer" onclick="event.stopPropagation()"></div></th>`;
       }).join('')}
             </tr>
           </thead>
@@ -6451,6 +6522,9 @@ function buildSingleRowHTML(moduleKey, row, parentGroupId = '', visibleCols = nu
       val = 'Opportunity';
     }
 
+    const isPinned = isColumnPinned(moduleKey, col.key);
+    const pinnedClass = isPinned ? ' col-pinned' : '';
+
     // Formatting for specific columns
     const k = String(col.key).toLowerCase();
     const l = String(col.label).toLowerCase();
@@ -6464,7 +6538,7 @@ function buildSingleRowHTML(moduleKey, row, parentGroupId = '', visibleCols = nu
       }
       const displayStars = `${starsHTML} <span style="font-size:11px; color:var(--text-muted); font-weight:600; margin-left:4px; vertical-align:middle;">(${pointVal})</span>`;
       let tdStyle = getStickyTableColumnStyle(moduleKey, col.key, false, mod);
-      return `<td class="col-${col.key}" data-label="${escapeHTML(col.label)}" style="${tdStyle}">${displayStars}</td>`;
+      return `<td class="col-${col.key}${pinnedClass}" data-label="${escapeHTML(col.label)}" style="${tdStyle}">${displayStars}</td>`;
     }
 
     if (col.key === 'log_time') {
@@ -6490,24 +6564,24 @@ function buildSingleRowHTML(moduleKey, row, parentGroupId = '', visibleCols = nu
       } catch (e) {
         formattedChanges = escapeHTML(String(val));
       }
-      return `<td class="col-${col.key}" data-label="${escapeHTML(col.label)}" style="font-size:11px; line-height:1.4; vertical-align:middle; white-space:nowrap; max-width:250px; overflow:hidden; text-overflow:ellipsis;" title="${escapeHTML(formattedChanges.replace(/<[^>]*>/g, ''))}">${formattedChanges}</td>`;
+      return `<td class="col-${col.key}${pinnedClass}" data-label="${escapeHTML(col.label)}" style="font-size:11px; line-height:1.4; vertical-align:middle; white-space:nowrap; max-width:250px; overflow:hidden; text-overflow:ellipsis;" title="${escapeHTML(formattedChanges.replace(/<[^>]*>/g, ''))}">${formattedChanges}</td>`;
     }
 
     if (k === 'log' || k === 'logs' || l === 'log' || l === 'logs') {
       const formattedLog = formatLogEntry(val);
-      return `<td class="col-${col.key}" data-label="${escapeHTML(col.label)}" style="font-size:10px; line-height:1.5; max-width:250px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; vertical-align:middle;" title="${escapeHTML(formattedLog)}">${formattedLog}</td>`;
+      return `<td class="col-${col.key}${pinnedClass}" data-label="${escapeHTML(col.label)}" style="font-size:10px; line-height:1.5; max-width:250px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; vertical-align:middle;" title="${escapeHTML(formattedLog)}">${formattedLog}</td>`;
     }
 
     if (col.key === 'process_duration') {
       const slaInfo = calculateRequestSLA(row);
       let tdStyle = getStickyTableColumnStyle(moduleKey, col.key, false, mod);
-      return `<td class="col-${col.key}" data-label="${escapeHTML(col.label)}" style="${tdStyle} font-weight: 500; font-size: 12px; white-space: nowrap;">${escapeHTML(slaInfo.durationFormatted)}</td>`;
+      return `<td class="col-${col.key}${pinnedClass}" data-label="${escapeHTML(col.label)}" style="${tdStyle} font-weight: 500; font-size: 12px; white-space: nowrap;">${escapeHTML(slaInfo.durationFormatted)}</td>`;
     }
 
     if (col.key === 'sla_status') {
       const slaInfo = calculateRequestSLA(row);
       let tdStyle = getStickyTableColumnStyle(moduleKey, col.key, false, mod);
-      return `<td class="col-${col.key}" data-label="${escapeHTML(col.label)}" style="${tdStyle}"><span class="badge ${slaInfo.badgeClass}" style="${slaInfo.badgeStyle || ''} padding: 4px 8px; font-weight: 600; font-size: 11px; display: inline-flex; align-items: center;">${escapeHTML(slaInfo.badgeLabel)}</span></td>`;
+      return `<td class="col-${col.key}${pinnedClass}" data-label="${escapeHTML(col.label)}" style="${tdStyle}"><span class="badge ${slaInfo.badgeClass}" style="${slaInfo.badgeStyle || ''} padding: 4px 8px; font-weight: 600; font-size: 11px; display: inline-flex; align-items: center;">${escapeHTML(slaInfo.badgeLabel)}</span></td>`;
     }
 
     if (col.key === 'sla' || col.key === 'policy_sla') {
@@ -6516,10 +6590,10 @@ function buildSingleRowHTML(moduleKey, row, parentGroupId = '', visibleCols = nu
         const numVal = Number(val);
         const unitDay = typeof t === 'function' ? t('unit.days', 'd') : 'd';
         const disp = !isNaN(numVal) ? `${numVal.toFixed(2)} ${unitDay}` : String(val);
-        return `<td class="col-${col.key}" data-label="${escapeHTML(col.label)}" style="${tdStyle} font-weight: 600; font-size: 12px; white-space: nowrap;">${escapeHTML(disp)}</td>`;
+        return `<td class="col-${col.key}${pinnedClass}" data-label="${escapeHTML(col.label)}" style="${tdStyle} font-weight: 600; font-size: 12px; white-space: nowrap;">${escapeHTML(disp)}</td>`;
       } else {
         const naText = typeof t === 'function' ? t('badge.sla_na', 'Không áp dụng SLA') : 'Không áp dụng SLA';
-        return `<td class="col-${col.key}" data-label="${escapeHTML(col.label)}" style="${tdStyle} color: #94A3B8; font-size: 12px; white-space: nowrap;">${escapeHTML(naText)}</td>`;
+        return `<td class="col-${col.key}${pinnedClass}" data-label="${escapeHTML(col.label)}" style="${tdStyle} color: #94A3B8; font-size: 12px; white-space: nowrap;">${escapeHTML(naText)}</td>`;
       }
     }
 
@@ -6556,7 +6630,7 @@ function buildSingleRowHTML(moduleKey, row, parentGroupId = '', visibleCols = nu
           let style = customColor ? `background: ${customColor}15; color: ${customColor}; border: 1px solid ${customColor}33;` : '';
           return `<span class="badge ${cls}" style="${style} margin-right: 4px; display: inline-block;">${escapeHTML(translatedVal)}</span>`;
         }).join('');
-        return `<td class="col-${col.key}" data-label="${escapeHTML(col.label)}" style="${tdStyle}">${badgesHTML}</td>`;
+        return `<td class="col-${col.key}${pinnedClass}" data-label="${escapeHTML(col.label)}" style="${tdStyle}">${badgesHTML}</td>`;
       }
 
       const translatedVal = (typeof t_val === 'function') ? t_val(val) : String(val);
@@ -6569,16 +6643,16 @@ function buildSingleRowHTML(moduleKey, row, parentGroupId = '', visibleCols = nu
         cls = ['active', 'approved', 'completed', 'open', 'true', 'yes', 'hoạt động', 'đã duyệt', 'hoàn thành', 'đã thanh toán', 'đã phát hành', 'khoản thu', 'incoming', 'customer', 'khách hàng'].includes(valLower) ? 'badge-active' :
           ['inactive', 'resigned', 'rejected', 'cancelled', 'canceled', 'closed', 'false', 'no', 'void', 'ngừng hoạt động', 'từ chối', 'đã hủy', 'khoản chi', 'outgoing', 'supplier', 'nhà cung cấp'].includes(valLower) ? 'badge-inactive' : 'badge-blue';
       }
-      return `<td class="col-${col.key}" data-label="${escapeHTML(col.label)}" style="${tdStyle}"><span class="badge ${cls}" style="${style}">${escapeHTML(translatedVal)}</span></td>`;
+      return `<td class="col-${col.key}${pinnedClass}" data-label="${escapeHTML(col.label)}" style="${tdStyle}"><span class="badge ${cls}" style="${style}">${escapeHTML(translatedVal)}</span></td>`;
     }
 
     if (col.type === 'child_count') {
       const v = Number(val) || 0;
       const colLabel = col.label || '';
       if (col.display === 'number') {
-        return `<td class="col-${col.key} child-count-cell" data-label="${escapeHTML(colLabel)}" style="white-space:nowrap; text-align:left; padding-left:12px;">${formatNumber(v)}</td>`;
+        return `<td class="col-${col.key}${pinnedClass} child-count-cell" data-label="${escapeHTML(colLabel)}" style="white-space:nowrap; text-align:left; padding-left:12px;">${formatNumber(v)}</td>`;
       }
-      return `<td class="col-${col.key} child-count-cell" data-label="${escapeHTML(colLabel)}" style="white-space:nowrap;"><span style="font-size:13px; font-weight:500; color:var(--text-primary);">${escapeHTML(colLabel)} (${formatNumber(v)})</span></td>`;
+      return `<td class="col-${col.key}${pinnedClass} child-count-cell" data-label="${escapeHTML(colLabel)}" style="white-space:nowrap;"><span style="font-size:13px; font-weight:500; color:var(--text-primary);">${escapeHTML(colLabel)} (${formatNumber(v)})</span></td>`;
     }
 
 
@@ -6593,7 +6667,7 @@ function buildSingleRowHTML(moduleKey, row, parentGroupId = '', visibleCols = nu
         ? `<img src="${imgVal}" style="width:24px;height:24px;${isEmployeeName ? 'border-radius:50%;' : 'border-radius:4px;'}object-fit:cover;margin-right:8px;vertical-align:middle;" />`
         : '';
       const stickyStyle = isEmployeeName ? `${getStickyTableColumnStyle(moduleKey, col.key, false, mod)} white-space: nowrap; overflow: hidden; text-overflow: ellipsis;` : '';
-      return `<td class="col-${col.key}" data-label="${escapeHTML(col.label)}" title="${String(val).replace(/"/g, '&quot;')}" style="${stickyStyle}">${imgHTML}${val}</td>`;
+      return `<td class="col-${col.key}${pinnedClass}" data-label="${escapeHTML(col.label)}" title="${String(val).replace(/"/g, '&quot;')}" style="${stickyStyle}">${imgHTML}${val}</td>`;
     }
 
     if (typeof val === 'string' && val.trim().toLowerCase().includes('data:image') && val.trim().toLowerCase().includes('base64')) {
@@ -6602,10 +6676,10 @@ function buildSingleRowHTML(moduleKey, row, parentGroupId = '', visibleCols = nu
       const style = isMyCompanyLogo
         ? 'width:40px;height:40px;border-radius:4px;object-fit:contain;'
         : 'width:32px;height:32px;border-radius:50%;object-fit:cover;';
-      return `<td class="col-${col.key}" data-label="${escapeHTML(col.label)}"><img src="${val.trim()}" alt="Img" style="${style}vertical-align:middle;" /></td>`;
+      return `<td class="col-${col.key}${pinnedClass}" data-label="${escapeHTML(col.label)}"><img src="${val.trim()}" alt="Img" style="${style}vertical-align:middle;" /></td>`;
     }
     let tdStyle = getStickyTableColumnStyle(moduleKey, col.key, false, mod);
-    return `<td class="col-${col.key}" data-label="${escapeHTML(col.label)}" title="${escapeHTML(String(val))}" style="${tdStyle}">${escapeHTML(String(val))}</td>`;
+    return `<td class="col-${col.key}${pinnedClass}" data-label="${escapeHTML(col.label)}" title="${escapeHTML(String(val))}" style="${tdStyle}">${escapeHTML(String(val))}</td>`;
   });
 
   if (row.deleted_at && cellsArray.length > 0) {
@@ -6641,8 +6715,9 @@ function buildSingleRowHTML(moduleKey, row, parentGroupId = '', visibleCols = nu
     }
   }
 
-  const checkboxHTML = ['permissions', 'exception_rules', 'action_rules', 'contract', 'request', 'payment', 'invoice', 'my_request', 'my_approval', 'my_task', 'my_team', 'finance_logs'].includes(moduleKey) ? `
-    <td style="width: 40px; text-align: center;" onclick="event.stopPropagation()">
+  const hasCheckbox = ['permissions', 'exception_rules', 'action_rules', 'contract', 'request', 'payment', 'invoice', 'my_request', 'my_approval', 'my_task', 'my_team', 'finance_logs'].includes(moduleKey);
+  const checkboxHTML = hasCheckbox ? `
+    <td class="row-bulk-checkbox-cell col-pinned" style="width: 40px; min-width: 40px; max-width: 40px; text-align: center; position: sticky; left: 0; background: #ffffff; z-index: 10;" onclick="event.stopPropagation()">
       <input type="checkbox" class="row-bulk-checkbox" data-pk="${pkVal}" onchange="handleRowCheckboxChange('${moduleKey}')">
     </td>
   ` : '';
@@ -6650,7 +6725,7 @@ function buildSingleRowHTML(moduleKey, row, parentGroupId = '', visibleCols = nu
   // Hamburger quick-action menu for my_request / my_approval / my_task / my_team / contract / invoice / payment
   const hasQuickMenu = ['my_request', 'my_approval', 'my_task', 'my_team', 'contract', 'invoice', 'payment'].includes(moduleKey);
   const menuBtnHTML = hasQuickMenu ? `
-    <td class="request-row-menu-cell" onclick="event.stopPropagation()">
+    <td class="request-row-menu-cell col-pinned" style="width: 45px; min-width: 45px; max-width: 45px; padding: 0; text-align: center; position: sticky; left: ${hasCheckbox ? '40px' : '0'}; background: #ffffff; z-index: 10;" onclick="event.stopPropagation()">
       <button class="row-action-menu-btn" title="Quick actions"
         onclick="toggleRowActionMenu('${moduleKey}', '${pkVal}', this, event)">
         <span class="material-symbols-rounded" style="font-size:18px; pointer-events:none; color: #64748B;">more_vert</span>
@@ -6665,7 +6740,7 @@ function buildSingleRowHTML(moduleKey, row, parentGroupId = '', visibleCols = nu
       ${checkboxHTML}
       ${menuBtnHTML}
       ${mod.hasRowActions ? `
-      <td data-label="" class="row-actions" style="width:70px; min-width:70px; max-width:70px; text-align:center; ${moduleKey === 'finance' ? 'position: sticky; left: 0; background: #ffffff; z-index: 8; border-right: 1px solid #E2E8F0;' : ''}" onclick="event.stopPropagation()">
+      <td data-label="" class="row-actions col-pinned" style="width:70px; min-width:70px; max-width:70px; text-align:center; ${moduleKey === 'finance' ? 'position: sticky; left: 0; background: #ffffff; z-index: 10; border-right: 1px solid #E2E8F0;' : ''}" onclick="event.stopPropagation()">
         ${moduleKey === 'request_activity_log' ? `
           <button class="btn btn-sm" onclick="triggerRowRevert('${row.table_name}', '${row.request_id}', ${row.id})" style="background:#ea580c; color:white; border:none; padding:4px 8px; border-radius:4px; font-size:10px; font-weight:600; cursor:pointer;" title="Revert to this version">Revert</button>
         ` : ''}
