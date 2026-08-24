@@ -20,13 +20,14 @@ function encode(val) {
 }
 
 function decode(hash) {
-  if (typeof hash !== 'string') return hash;
-  
-  // Ignore UUIDs or email addresses or empty strings
+  if (typeof hash !== 'string' && typeof hash !== 'number') return hash;
+  if (typeof hash === 'number') return hash;
   if (hash.includes('@') || uuidRegex.test(hash) || hash.trim() === '') {
     return hash;
   }
-  
+  if (/^\d+$/.test(hash)) {
+    return parseInt(hash, 10);
+  }
   try {
     const decoded = hashids.decode(hash);
     if (decoded && decoded.length > 0) {

@@ -444,5 +444,9 @@
   "val.expired": "သက်တမ်းကုန်ပြီ",
   "val.failured": "ပျက်စီးနေသည်",
   "val.in_used": "အသုံးပြုနေသည်",
-  "val.no_used": "အသုံးမပြုပါ"
+  "val.no_used": "အသုံးမပြုပါ",
+  "section.finance_information": "4. ဘဏ္ဍာရေးအချက်အလက်",
+  "section.feedback": "5. အကြံပြုချက်",
+  "feedback.no_feedback": "ဤတောင်းဆိုမှုအတွက် အကြံပြုချက် မရှိသေးပါ။",
+  "feedback.reviews_count": "သုံးသပ်ချက်များ"
 }

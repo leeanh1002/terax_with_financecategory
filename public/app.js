@@ -861,20 +861,24 @@ function formatDateTime(val) {
 
 function formatDateMON(val) {
   if (!val || (typeof val === 'object' && !(val instanceof Date))) return '';
-  // If the date string does not have time or timezone, e.g. "2026-12-30", append T00:00:00Z to ensure it is parsed as UTC
-  let d;
-  if (val instanceof Date) {
-    d = val;
-  } else if (typeof val === 'string' && val.match(/^\d{4}-\d{2}-\d{2}$/)) {
-    d = new Date(val + 'T00:00:00Z');
-  } else {
-    d = new Date(val);
+  if (typeof val === 'string') {
+    const ymdMatch = val.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (ymdMatch) {
+      const year = ymdMatch[1];
+      const monthIdx = parseInt(ymdMatch[2], 10) - 1;
+      const day = ymdMatch[3];
+      const months = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+      const monthStr = months[monthIdx] || ymdMatch[2];
+      return `${day}-${monthStr}-${year}`;
+    }
   }
+  let d = (val instanceof Date) ? val : new Date(val);
   if (isNaN(d.getTime())) return '';
-  const day = String(d.getUTCDate()).padStart(2, '0');
+  const pad = (n) => String(n).padStart(2, '0');
+  const day = pad(d.getDate());
   const months = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
-  const monthStr = months[d.getUTCMonth()];
-  const year = d.getUTCFullYear();
+  const monthStr = months[d.getMonth()];
+  const year = d.getFullYear();
   return `${day}-${monthStr}-${year}`;
 }
 
@@ -5522,6 +5526,13 @@ window.initSidebarResizer = function (moduleOrViewKey, isDashboard = false) {
   const sidebar = document.getElementById(sidebarId);
   if (!sidebar) return;
 
+  if (window.innerWidth <= 768) {
+    sidebar.style.removeProperty('width');
+    sidebar.style.removeProperty('min-width');
+    sidebar.style.removeProperty('max-width');
+    return;
+  }
+
   const savedWidth = localStorage.getItem('crc-filter-sidebar-width');
   if (savedWidth) {
     sidebar.style.setProperty('width', savedWidth, 'important');
@@ -6498,9 +6509,9 @@ function buildSingleRowHTML(moduleKey, row, parentGroupId = '', visibleCols = nu
       }
     }
 
-    if (['due_date', 'payment_date', 'start_date', 'end_date', 'purchase_date', 'contract_signed_date', 'transaction_date', 'invoice_date', 'close_date', 'create_date'].includes(col.key)) {
+    if (['date', 'due_date', 'payment_date', 'start_date', 'end_date', 'purchase_date', 'contract_signed_date', 'transaction_date', 'invoice_date', 'close_date', 'create_date', 'request_date'].includes(col.key) || col.type === 'date' || l === 'date' || l === 'transaction date' || (l.includes('date') && !['log_time', 'created_date', 'updated_date'].includes(col.key))) {
       val = formatDateMON(val);
-    } else if (k.endsWith('_date') || l.includes('date') || (typeof val === 'string' && val.match(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/))) {
+    } else if (col.key === 'log_time' || col.key === 'created_date' || col.key === 'updated_date' || k.endsWith('_date') || l.includes('date') || (typeof val === 'string' && val.match(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/))) {
       val = formatDateTime(val);
     } else if (isNumericFieldKey(col.key, col.type)) {
       if (k.includes('rate')) {
@@ -7404,10 +7415,14 @@ async function openDetailInternal(moduleKey, pkVal, force = false, silent = fals
           }
         });
 
-        // Re-load inline finance summary if present
+        // Re-load inline finance & feedback summary if present
         const inlineSummary = content.querySelector('#inline-finance-summary');
         if (inlineSummary) {
           loadFinanceSummary(moduleKey, pkVal, inlineSummary);
+        }
+        const inlineFeedback = content.querySelector('#inline-feedback-summary');
+        if (inlineFeedback) {
+          loadFeedbackSummary(moduleKey, pkVal, inlineFeedback);
         }
 
         const newScrollEl = content.querySelector('.detail-scroll');
@@ -7552,11 +7567,15 @@ async function openDetailInternal(moduleKey, pkVal, force = false, silent = fals
       const activeChild = activeChildKey || childModules[0];
       loadChildTable(activeChild, moduleKey, pkVal);
     }
-    // Auto-load inline Finance summary for request modules
+    // Auto-load inline Finance and Feedback summary for request modules
     const isRequestModule = ['request', 'my_request', 'my_approval', 'my_task', 'my_team'].includes(moduleKey);
     const inlineSummary = content.querySelector('#inline-finance-summary');
     if (isRequestModule && inlineSummary) {
       loadFinanceSummary(moduleKey, pkVal, inlineSummary);
+    }
+    const inlineFeedback = content.querySelector('#inline-feedback-summary');
+    if (isRequestModule && inlineFeedback) {
+      loadFeedbackSummary(moduleKey, pkVal, inlineFeedback);
     }
   } catch (err) {
     if (!silent) {
@@ -8030,7 +8049,7 @@ function showMultiRatingModal(title, participants, existingRatings = []) {
         <div class="modal-header" style="border-bottom:1px solid var(--border); padding:20px 24px; display:flex; justify-content:space-between; align-items:center;">
           <div>
             <h3 style="margin:0;font-size:18px;font-weight:700;color:var(--text-primary);display:flex;align-items:center;gap:8px;">
-              <span class="material-symbols-rounded" style="color:#eab308;">star</span>
+              <span class="material-symbols-rounded" style="color:#eab308;">rate_review</span>
               <span id="mrm-title">${escapeHTML(title)}</span>
             </h3>
             <p style="margin:4px 0 0;font-size:12px;color:var(--text-muted);">${t('rating.description', 'Chọn và đánh giá các nhân viên tham gia yêu cầu này.')}</p>
@@ -8076,9 +8095,12 @@ function showMultiRatingModal(title, participants, existingRatings = []) {
 
     const resolvedOptions = participants.map(emp => {
       const displayTag = emp.username || emp.email || emp.employee_id;
+      const roleStr = emp.role_label || (emp.roles && emp.roles.length ? emp.roles.join(', ') : '');
+      const roleBadge = roleStr ? ` - [${roleStr}]` : '';
       return {
         value: String(emp.employee_id),
-        label: `${emp.full_name} (${displayTag})`
+        label: `${emp.full_name} (${displayTag})${roleBadge}`,
+        role_label: roleStr
       };
     });
 
@@ -8100,7 +8122,7 @@ function showMultiRatingModal(title, participants, existingRatings = []) {
 
         const pill = document.createElement('span');
         pill.className = 'multiselect-pill';
-        pill.style.cssText = 'display:inline-flex;align-items:center;gap:4px;background:#EFF6FF;color:#1D4ED8;border:1px solid #BFDBFE;padding:2px 8px;border-radius:4px;font-size:12px;font-weight:500;max-width:180px;white-space:nowrap;overflow:hidden;';
+        pill.style.cssText = 'display:inline-flex;align-items:center;gap:4px;background:#EFF6FF;color:#1D4ED8;border:1px solid #BFDBFE;padding:2px 8px;border-radius:4px;font-size:12px;font-weight:500;max-width:240px;white-space:nowrap;overflow:hidden;';
         pill.innerHTML = `
           <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:1;">${escapeHTML(label)}</span>
           <span class="remove-pill-btn" style="cursor:pointer;font-weight:700;margin-left:4px;opacity:0.6;flex-shrink:0;" onmouseover="this.style.opacity=1" onmouseout="this.style.opacity=0.6">✕</span>
@@ -8123,6 +8145,8 @@ function showMultiRatingModal(title, participants, existingRatings = []) {
       const existingRating = existingRatings.find(r => r.to_user === empId) || {};
       const initialPoint = existingRating.point || 0;
       const initialComment = existingRating.comment || '';
+      const opt = resolvedOptions.find(o => o.value === empId);
+      const roleBadgeHTML = opt && opt.role_label ? `<span style="font-size:11px; font-weight:600; padding:2px 8px; border-radius:4px; background:#EFF6FF; color:#2563EB; border:1px solid #BFDBFE;">${escapeHTML(opt.role_label)}</span>` : '';
 
       const card = document.createElement('div');
       card.className = 'rating-card';
@@ -8130,8 +8154,11 @@ function showMultiRatingModal(title, participants, existingRatings = []) {
       card.style.cssText = 'border:1px solid var(--border); border-radius:8px; padding:16px; display:flex; flex-direction:column; gap:12px; background:var(--bg-primary);';
 
       card.innerHTML = `
-        <div style="display:flex; justify-content:space-between; align-items:center;">
-          <strong style="font-size:14px; color:var(--text-primary);">${escapeHTML(label)}</strong>
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+            <strong style="font-size:14px; color:var(--text-primary);">${escapeHTML(label)}</strong>
+            ${roleBadgeHTML}
+          </div>
           <span class="remove-card-btn" style="cursor:pointer; font-size:14px; color:var(--text-muted);" onmouseover="this.style.color='var(--accent-red)'" onmouseout="this.style.color='var(--text-muted)'">${t('rating.remove', '✕ Remove')}</span>
         </div>
         <div style="display:flex; align-items:center; gap:12px;">
@@ -9351,7 +9378,7 @@ window.executeAction = async function (actionId, moduleKey, pkVal) {
     }
 
     const result = await showMultiRatingModal(
-      actionId === 'ACT-REQUEST-03' ? t('rating.title', "Đánh giá yêu cầu") : t('rating.rate_again', "Chỉnh sửa Đánh giá"),
+      actionId === 'ACT-REQUEST-03' ? t('rating.title', "FeedBack yêu cầu") : t('rating.rate_again', "Chỉnh sửa FeedBack"),
       participants,
       existingRatings
     );
@@ -10262,7 +10289,7 @@ function buildDetailViewHTML(moduleKey, record) {
         val = slaInfo.durationFormatted;
       } else if (row.key === 'sla_status') {
         const slaInfo = calculateRequestSLA(record);
-        val = `<span class="badge ${slaInfo.badgeClass}" style="${slaInfo.badgeStyle || ''} padding: 4px 10px; font-weight: 600; font-size: 12px; display: inline-flex; align-items: center;">${escapeHTML(slaInfo.badgeLabel)}</span>`;
+        val = slaInfo.badgeLabel;
       } else if (row.key === 'policy_sla' || (row.key === 'sla' && moduleKey === 'policy')) {
         let slaRaw = record.policy_sla !== undefined ? record.policy_sla : record.sla;
         if (slaRaw !== undefined && slaRaw !== null && slaRaw !== '') {
@@ -10332,6 +10359,9 @@ function buildDetailViewHTML(moduleKey, record) {
       let valHTML = '';
       if (val === null || val === undefined || val === '' || (typeof val === 'object' && Object.keys(val).length === 0 && !(val instanceof Date))) {
         valHTML = `<span style="color: #94A3B8; font-style: italic;">—</span>`;
+      } else if (row.key === 'sla_status') {
+        const slaInfo = calculateRequestSLA(record);
+        valHTML = `<span class="badge ${slaInfo.badgeClass}" style="${slaInfo.badgeStyle || ''} padding: 4px 10px; font-weight: 600; font-size: 12px; display: inline-flex; align-items: center;">${escapeHTML(slaInfo.badgeLabel)}</span>`;
       } else if (row.key === 'rating') {
         let ratingObj = null;
         try {
@@ -10635,13 +10665,21 @@ function buildDetailViewHTML(moduleKey, record) {
     const isReqMod = ['request', 'my_request', 'my_approval', 'my_task', 'my_team'].includes(moduleKey) && !(record && record.is_support);
     if (isReqMod) {
       html += `
-        <!-- SECTION TITLE ABOVE CARD -->
+        <!-- SECTION 4: FINANCE INFORMATION -->
         <div style="font-size: 14px; font-weight: 600; color: #374151; margin: 0 0 12px 0; display: flex; align-items: center; gap: 6px; text-transform: uppercase; letter-spacing: 0.3px;">
           <span>${typeof t === 'function' ? t('section.finance_information', '4. THÔNG TIN TÀI CHÍNH') : '4. FINANCE INFORMATION'}</span>
         </div>
         <!-- SECTION VALUE CARD CONTAINER -->
         <div class="section-card" style="border: 1px solid #E5E7EB; border-radius: 8px; padding: 16px; background: #FFFFFF; display: flex; flex-direction: column; width: 100%; box-sizing: border-box; margin-bottom: 24px; box-shadow: 0 1px 3px rgba(0,0,0,0.02);">
           <div id="inline-finance-summary"><div style="color:#9CA3AF; font-size:12px;">Loading...</div></div>
+        </div>
+
+        <!-- SECTION 5: FEEDBACK -->
+        <div style="font-size: 14px; font-weight: 600; color: #374151; margin: 0 0 12px 0; display: flex; align-items: center; gap: 6px; text-transform: uppercase; letter-spacing: 0.3px;">
+          <span>${typeof t === 'function' ? t('section.feedback', '5. FEEDBACK') : '5. FEEDBACK'}</span>
+        </div>
+        <div class="section-card" style="border: 1px solid #E5E7EB; border-radius: 8px; padding: 16px; background: #FFFFFF; display: flex; flex-direction: column; width: 100%; box-sizing: border-box; margin-bottom: 24px; box-shadow: 0 1px 3px rgba(0,0,0,0.02);">
+          <div id="inline-feedback-summary"><div style="color:#9CA3AF; font-size:12px;">Loading...</div></div>
         </div>
         </div> <!-- Close detail-left -->
       `;
@@ -10978,6 +11016,103 @@ window.switchTab = function (btnOrKey, childKey) {
     }
   }
 };
+
+// ============================================================
+// FEEDBACK SUMMARY
+// ============================================================
+async function loadFeedbackSummary(parentModuleKey, pkVal, targetId) {
+  let container;
+  if (targetId && typeof targetId !== 'string') {
+    container = targetId;
+  } else {
+    const contentPane = document.getElementById('content');
+    const tid = targetId || 'inline-feedback-summary';
+    container = contentPane ? contentPane.querySelector('#' + tid) : document.getElementById(tid);
+  }
+  if (!container) return;
+
+  container.innerHTML = `<div style="color:#9CA3AF; font-size:12px; padding:8px 0;">${typeof t === 'function' ? t('detail.loading', 'Loading...') : 'Loading...'}</div>`;
+
+  try {
+    const res = await apiGet(`/actions/request/${pkVal}/all-ratings`);
+    const ratings = (res && res.data) ? res.data : [];
+    const summary = (res && res.summary) || null;
+
+    if (ratings.length === 0) {
+      container.innerHTML = `
+        <div style="color:#94A3B8; font-style:italic; font-size:13px; padding:6px 0; display:flex; align-items:center; gap:6px;">
+          <span class="material-symbols-rounded" style="font-size:18px; color:#CBD5E1;">rate_review</span>
+          <span>${typeof t === 'function' ? t('feedback.no_feedback', 'Chưa có feedback nào cho yêu cầu này') : 'Chưa có feedback nào cho yêu cầu này'}</span>
+        </div>
+      `;
+      return;
+    }
+
+    let avgPoint = 0;
+    if (summary && summary.point) {
+      avgPoint = parseFloat(summary.point);
+    } else {
+      const sum = ratings.reduce((acc, r) => acc + (parseFloat(r.point) || 0), 0);
+      avgPoint = parseFloat((sum / ratings.length).toFixed(1));
+    }
+
+    const roundedAvg = Math.round(avgPoint);
+    const starsSummaryHTML = `
+      <div style="display:flex; align-items:center; justify-content:space-between; padding-bottom:12px; border-bottom:1px solid #F1F5F9; margin-bottom:12px;">
+        <div style="display:flex; align-items:center; gap:6px;">
+          <div style="display:flex; align-items:center; gap:2px;">
+            ${[1, 2, 3, 4, 5].map(i => `<span class="material-symbols-rounded" style="font-size:18px; color:${i <= roundedAvg ? '#F59E0B' : '#D1D5DB'}">${i <= roundedAvg ? 'star' : 'star_border'}</span>`).join('')}
+          </div>
+          <span style="font-size:14px; font-weight:700; color:#1E293B;">${avgPoint.toFixed(1)}/5</span>
+        </div>
+        <span style="font-size:12px; font-weight:500; color:#64748B;">${ratings.length} ${typeof t === 'function' ? t('feedback.reviews_count', 'lượt đánh giá') : 'lượt đánh giá'}</span>
+      </div>
+    `;
+
+    const cardsHTML = ratings.map(r => {
+      const pt = parseInt(r.point) || 0;
+      const fromName = r.from_user_name || r.from_user || 'Unknown';
+      const toName = r.to_user_name || r.to_user || 'Unknown';
+      const toRoleLabel = r.to_role_label ? `<span style="font-size:11px; font-weight:600; padding:2px 6px; border-radius:4px; background:#EFF6FF; color:#2563EB; margin-left:6px;">${escapeHTML(r.to_role_label)}</span>` : '';
+      const fromRoleLabel = r.from_role_label ? ` (${r.from_role_label})` : '';
+      const comment = r.comment || '';
+      const dateStr = r.created_at ? formatDateTime(r.created_at) : '';
+
+      return `
+        <div style="background:#F8FAFC; border:1px solid #E2E8F0; border-radius:8px; padding:12px 14px; margin-bottom:8px; display:flex; flex-direction:column; gap:6px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:4px;">
+            <div style="display:flex; align-items:center; gap:4px; font-size:13px; font-weight:600; color:#1E293B;">
+              <span>${escapeHTML(toName)}</span>
+              ${toRoleLabel}
+            </div>
+            <div style="display:flex; align-items:center; gap:2px;">
+              ${[1, 2, 3, 4, 5].map(i => `<span class="material-symbols-rounded" style="font-size:14px; color:${i <= pt ? '#F59E0B' : '#D1D5DB'}">${i <= pt ? 'star' : 'star_border'}</span>`).join('')}
+              <span style="font-size:12px; font-weight:700; color:#4B5563; margin-left:4px;">${pt}/5</span>
+            </div>
+          </div>
+          ${comment ? `<div style="font-size:12.5px; color:#334155; line-height:1.4; background:#FFFFFF; border:1px solid #E2E8F0; border-left:3px solid #F59E0B; padding:6px 10px; border-radius:6px; margin-top:2px;">"${escapeHTML(comment)}"</div>` : ''}
+          <div style="display:flex; justify-content:space-between; align-items:center; font-size:11px; color:#94A3B8; margin-top:2px;">
+            <span>By: <strong>${escapeHTML(fromName)}</strong>${escapeHTML(fromRoleLabel)}</span>
+            <span>${escapeHTML(dateStr)}</span>
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    container.innerHTML = `
+      <div style="width:100%;">
+        ${starsSummaryHTML}
+        <div style="display:flex; flex-direction:column; gap:6px; max-height:400px; overflow-y:auto;">
+          ${cardsHTML}
+        </div>
+      </div>
+    `;
+  } catch (err) {
+    console.error('Failed to load feedback summary:', err);
+    container.innerHTML = `<div style="color:#EF4444; font-size:12px;">Failed to load feedback.</div>`;
+  }
+}
+window.loadFeedbackSummary = loadFeedbackSummary;
 
 // ============================================================
 // FINANCE SUMMARY TAB
@@ -11528,7 +11663,7 @@ async function loadChildTable(childKey, parentKey, parentPkVal, customData) {
             ? '<span style="color:#047857; background:#D1FAE5; padding:2px 8px; border-radius:4px; font-weight:600; font-size:11px;">Debit</span>'
             : '<span style="color:#B91C1C; background:#FEE2E2; padding:2px 8px; border-radius:4px; font-weight:600; font-size:11px;">Credit</span>';
           const valStr = Number(s.value || 0).toLocaleString();
-          const txDateStr = s.transaction_date ? new Date(s.transaction_date).toLocaleDateString() : '';
+          const txDateStr = s.transaction_date ? formatDateMON(s.transaction_date) : '';
           const linkHTML = s.finance_log_id
             ? `<a href="#finance_logs/${s.finance_log_id}" class="finance-account-link-${s.finance_log_id}" style="color: var(--primary); font-weight: 600; text-decoration: none; hover: text-decoration: underline;">${escapeHTML(accText)}</a>`
             : `<span class="finance-account-link-${s.finance_log_id}">${escapeHTML(accText)}</span>`;
@@ -12509,7 +12644,7 @@ async function loadChildTable(childKey, parentKey, parentPkVal, customData) {
                 const l = String(c.label).toLowerCase();
                 let displayVal = String(val);
 
-                if (['due_date', 'payment_date', 'start_date', 'end_date', 'purchase_date', 'contract_signed_date', 'transaction_date', 'invoice_date', 'close_date', 'create_date'].includes(c.key)) {
+                if (['date', 'due_date', 'payment_date', 'start_date', 'end_date', 'purchase_date', 'contract_signed_date', 'transaction_date', 'invoice_date', 'close_date', 'create_date', 'request_date'].includes(c.key) || c.type === 'date' || l === 'date' || l === 'transaction date' || (l.includes('date') && !['log_time', 'created_date', 'updated_date'].includes(c.key))) {
                   displayVal = formatDateMON(val);
                 } else if (c.key === 'log_time' || c.key === 'created_date' || c.key === 'updated_date') {
                   displayVal = formatDateTime(val);
@@ -12606,7 +12741,9 @@ async function loadChildTable(childKey, parentKey, parentPkVal, customData) {
               const l = String(c.label).toLowerCase();
               let displayVal = String(val);
 
-              if (c.key === 'log_time' || c.key === 'created_date' || c.key === 'updated_date') {
+              if (['date', 'due_date', 'payment_date', 'start_date', 'end_date', 'purchase_date', 'contract_signed_date', 'transaction_date', 'invoice_date', 'close_date', 'create_date', 'request_date'].includes(c.key) || c.type === 'date' || l === 'date' || l === 'transaction date' || (l.includes('date') && !['log_time', 'created_date', 'updated_date'].includes(c.key))) {
+                displayVal = formatDateMON(val);
+              } else if (c.key === 'log_time' || c.key === 'created_date' || c.key === 'updated_date') {
                 displayVal = formatDateTime(val);
               } else if (k.endsWith('_date') || l.includes('date') || (typeof val === 'string' && val.match(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/))) {
                 displayVal = formatDateTime(val);
@@ -16600,15 +16737,11 @@ window.addEventListener('DOMContentLoaded', async () => {
   const timeEl = document.getElementById('topbar-greeting-time');
   const nameEl = document.getElementById('topbar-greeting-name');
   if (wrapperEl && authUser) {
-    const hour = new Date().getHours();
-    let greeting = 'Good evening,';
-    if (hour < 12) greeting = 'Good morning,';
-    else if (hour < 18) greeting = 'Good afternoon,';
-    const name = authUser.full_name || authUser.email || 'User';
+    const displayName = authUser.nick_name || authUser.nickname || authUser.full_name || authUser.full_name_employee || authUser.employee_name || authUser.email || 'User';
 
-    if (timeEl) timeEl.textContent = greeting;
-    if (nameEl) nameEl.textContent = name;
-    wrapperEl.title = `${greeting} ${name}`;
+    if (timeEl) timeEl.textContent = 'Hi,';
+    if (nameEl) nameEl.textContent = ` ${displayName}`;
+    wrapperEl.title = `Hi, ${displayName}`;
   }
 
   // Render language selector in sidebar
@@ -18137,15 +18270,10 @@ function buildRequestCards(viewKey, data) {
         </div>
       `;
       const showRatingCell = !['my_team', 'my_task', 'my_approval'].includes(viewKey);
-      const ratingCellHTML = showRatingCell ? `<td style="padding: 12px 16px; font-size: 13px; font-family: 'Inter', sans-serif; white-space: nowrap;">${ratingHTML}</td>` : '';
+      const ratingCellHTML = showRatingCell ? `<td class="col-rating" style="padding: 12px 16px; font-size: 13px; font-family: 'Inter', sans-serif; white-space: nowrap;">${ratingHTML}</td>` : '';
 
       const isDeleted = !!r.deleted_at;
-      const rowMenuCellHTML = showDashboardActions ? `
-          <td class="request-row-menu-cell" onclick="event.stopPropagation();">
-            <button class="row-action-menu-btn" title="Quick actions" onclick="toggleRowActionMenu('${viewKey}', '${requestId}', this, event)">
-              <span class="material-symbols-rounded" style="font-size:18px; pointer-events:none; color: #64748B;">more_vert</span>
-            </button>
-          </td>` : '';
+      const rowMenuCellHTML = showDashboardActions ? `<td class="request-row-menu-cell col-menu" onclick="event.stopPropagation();"><button class="row-action-menu-btn" title="Quick actions" onclick="toggleRowActionMenu('${viewKey}', '${requestId}', this, event)"><span class="material-symbols-rounded" style="font-size:18px; pointer-events:none; color: #64748B;">more_vert</span></button></td>` : '';
       const actionCellHTML = showDashboardActions && !['my_request', 'my_approval', 'my_task', 'my_team'].includes(viewKey) ? `
           <td style="padding: 12px 16px; text-align: center; white-space: nowrap;" onclick="event.stopPropagation();">
             <button class="btn-table-action" onclick="event.stopPropagation(); duplicateRecord('request', '${requestId}')" title="Duplicate" style="margin-right: 4px;">
@@ -18155,24 +18283,24 @@ function buildRequestCards(viewKey, data) {
       return `
         <tr onclick="window.location.hash='${viewKey}/${requestId}'" class="${isDeleted ? 'soft-deleted-row' : ''}" style="height: 56px; border-bottom: 1px solid #F1F5F9; cursor: pointer; transition: background 0.2s ease;" onmouseover="this.style.background='#F8FAFC'" onmouseout="this.style.background='transparent'">
           ${rowMenuCellHTML}
-          <td style="padding: 12px 16px; font-size: 13px; font-weight: 400; color: #111827; font-family: 'Inter', sans-serif; max-width: 250px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="${escapeHTML(desc)}">
+          <td class="col-description" style="padding: 12px 16px; font-size: 13px; font-weight: 400; color: #111827; font-family: 'Inter', sans-serif; max-width: 250px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="${escapeHTML(desc)}">
             ${isDeleted ? `<span class="material-symbols-rounded" style="font-size:16px; color:#EF4444; margin-right:6px; vertical-align:middle;" title="Soft Deleted">block</span>` : ''}${escapeHTML(desc)}
           </td>
-          <td style="padding: 12px 16px; font-size: 13px; font-weight: 400; color: #111827; font-family: 'Inter', sans-serif; white-space: nowrap;">
+          <td class="col-type" style="padding: 12px 16px; font-size: 13px; font-weight: 400; color: #111827; font-family: 'Inter', sans-serif; white-space: nowrap;">
             <div style="display:flex; align-items:center; gap:6px;">
               <span class="material-symbols-rounded" style="font-size:14px; color:#FF6A00;">label</span>
               <span>${escapeHTML(policyName)}</span>
             </div>
           </td>
           <!-- <td style="padding: 12px 16px; font-size: 13px; font-weight: 400; color: #6B7280; font-family: 'Inter', sans-serif; white-space: nowrap;">${escapeHTML(requesterName || '-')}</td> -->
-          <td style="padding: 12px 16px; font-size: 13px; font-family: 'Inter', sans-serif; white-space: nowrap;">
+          <td class="col-process_status" style="padding: 12px 16px; font-size: 13px; font-family: 'Inter', sans-serif; white-space: nowrap;">
             <span style="display:inline-flex; align-items:center; padding:4px 8px; border-radius:6px; font-size:12px; font-weight:500; ${getBadgeStyles(processStatus, r.process_status_color)}">${escapeHTML(t_val(processStatus))}</span>
           </td>
-          <td style="padding: 12px 16px; font-size: 13px; font-family: 'Inter', sans-serif; white-space: nowrap;">
+          <td class="col-sr_status" style="padding: 12px 16px; font-size: 13px; font-family: 'Inter', sans-serif; white-space: nowrap;">
             <span style="display:inline-flex; align-items:center; padding:4px 8px; border-radius:6px; font-size:12px; font-weight:500; ${getBadgeStyles(approvalDisplay)}">${escapeHTML(t_val(approvalDisplay))}</span>
           </td>
           ${ratingCellHTML}
-          <td style="padding: 12px 16px; font-size: 13px; font-weight: 400; color: #6B7280; font-family: 'Inter', sans-serif; white-space: nowrap;">${escapeHTML(createdDateOnly)}</td>
+          <td class="col-created_date" style="padding: 12px 16px; font-size: 13px; font-weight: 400; color: #6B7280; font-family: 'Inter', sans-serif; white-space: nowrap;">${escapeHTML(createdDateOnly)}</td>
         </tr>
       `;
     }
@@ -18227,7 +18355,7 @@ function applyDashboardFilters(viewKey) {
     const showRatingHeader = !['my_team', 'my_task', 'my_approval'].includes(viewKey);
     const colspanVal = showRatingHeader ? 7 : 6;
     const ratingHeaderHTML = showRatingHeader ? `<th style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: left; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">${typeof t === 'function' ? t('col.rating', 'Rating') : 'Rating'}</th>` : '';
-    const actionMenuHeaderHTML = showDashboardActions ? `<th style="width: 45px; min-width: 45px; max-width: 45px; padding: 12px 15px 12px 2px; text-align: center; border-bottom: 1px solid #E5E7EB;"></th>` : '';
+    const actionMenuHeaderHTML = showDashboardActions ? `<th class="request-row-menu-cell" style="width: 40px; min-width: 40px; max-width: 40px; padding: 0; text-align: center; border-bottom: 1px solid #E5E7EB;"></th>` : '';
     const actionHeaderHTML = showDashboardActions ? `<th style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: center; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">${t('col.actions', 'Actions')}</th>` : '';
     const dateHeaderLabel = ['my_task', 'my_approval'].includes(viewKey) ? (typeof t === 'function' ? t('col.submit_date', 'Submit Date') : 'Submit Date') : (typeof t === 'function' ? t('col.created_date', 'Created Date') : 'Created Date');
 
@@ -18239,13 +18367,13 @@ function applyDashboardFilters(viewKey) {
           <thead>
             <tr style="height: 48px; border-bottom: 1px solid #E5E7EB; background: #F8FAFC;">
               ${actionMenuHeaderHTML}
-              <th style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: left; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">${t('col.description', 'Description')}</th>
-              <th style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: left; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">${t('col.type', 'Type')}</th>
+              <th class="col-description" style="position: relative; padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: left; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">${t('col.description', 'Description')}<div class="col-resizer" onclick="event.stopPropagation()"></div></th>
+              <th class="col-type" style="position: relative; padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: left; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">${t('col.type', 'Type')}<div class="col-resizer" onclick="event.stopPropagation()"></div></th>
               <!-- <th style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: left; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">Requester</th> -->
-              <th style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: left; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">${t('col.process_status', 'Process Status')}</th>
-              <th style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: left; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">${t('col.sr_status', 'SR Status')}</th>
-              ${ratingHeaderHTML}
-              <th style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: left; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">${dateHeaderLabel}</th>
+              <th class="col-process_status" style="position: relative; padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: left; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">${t('col.process_status', 'Process Status')}<div class="col-resizer" onclick="event.stopPropagation()"></div></th>
+              <th class="col-sr_status" style="position: relative; padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: left; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">${t('col.sr_status', 'SR Status')}<div class="col-resizer" onclick="event.stopPropagation()"></div></th>
+              ${showRatingHeader ? `<th class="col-rating" style="position: relative; padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: left; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">${typeof t === 'function' ? t('col.rating', 'FeedBack') : 'FeedBack'}<div class="col-resizer" onclick="event.stopPropagation()"></div></th>` : ''}
+              <th class="col-created_date" style="position: relative; padding: 12px 16px; font-size: 13px; font-weight: 600; color: #6B7280; text-align: left; font-family: 'Inter', sans-serif; border-bottom: 1px solid #E5E7EB;">${dateHeaderLabel}<div class="col-resizer" onclick="event.stopPropagation()"></div></th>
             </tr>
           </thead>
           <tbody>

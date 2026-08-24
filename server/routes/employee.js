@@ -159,7 +159,7 @@ router.get('/', async (req, res) => {
       const totalCount = parseInt(countResult.rows[0].count);
 
       const queryStr = `
-        SELECT e.employee_id, e.username, e.full_name, e.nick_name, e.email, e.gen, e.phone, e.position, e.employee_level, e.role, e.status, e.location_base, e.direct_manager, e.department_id, e.company_id, e.app_user_enabled, e.avatar, e.deleted_at, e.full_name || ' (' || e.username || ' - ' || e.email || ')' AS display_label, d.department_name, mc.company_shortname,
+        SELECT e.employee_id, e.employee_code, e.username, e.full_name, e.nick_name, e.email, e.gen, e.phone, e.position, e.employee_level, e.role, e.status, e.location_base, e.direct_manager, e.head_manager, e.department_id, e.company_id, e.app_user_enabled, e.avatar, e.deleted_at, e.full_name || ' (' || e.username || ' - ' || e.email || ')' AS display_label, d.department_name, mc.company_shortname,
                (CASE WHEN m.status = 18 OR LOWER(CAST(m.status AS text)) = 'inactive' THEN COALESCE(m.email, m.username, m.full_name) ELSE CASE WHEN m.email IS NOT NULL AND m.email <> '' THEN m.full_name || ' (' || m.email || ')' ELSE m.full_name END END) AS manager_name
         FROM EMPLOYEE e
         LEFT JOIN DEPARTMENT d ON e.department_id = d.department_id
@@ -228,7 +228,7 @@ router.get('/', async (req, res) => {
     }
 
     const queryStr = `
-      SELECT e.employee_id, e.username, e.full_name, e.nick_name, e.email, e.gen, e.phone, e.position, e.employee_level, e.role, e.status, e.location_base, e.direct_manager, e.department_id, e.company_id, e.app_user_enabled, e.avatar, e.deleted_at, e.full_name || ' (' || e.username || ' - ' || e.email || ')' AS display_label, d.department_name, mc.company_shortname,
+      SELECT e.employee_id, e.employee_code, e.username, e.full_name, e.nick_name, e.email, e.gen, e.phone, e.position, e.employee_level, e.role, e.status, e.location_base, e.direct_manager, e.head_manager, e.department_id, e.company_id, e.app_user_enabled, e.avatar, e.deleted_at, e.full_name || ' (' || e.username || ' - ' || e.email || ')' AS display_label, d.department_name, mc.company_shortname,
              (CASE WHEN m.status = 18 OR LOWER(CAST(m.status AS text)) = 'inactive' THEN COALESCE(m.email, m.username, m.full_name) ELSE CASE WHEN m.email IS NOT NULL AND m.email <> '' THEN m.full_name || ' (' || m.email || ')' ELSE m.full_name END END) AS manager_name
       FROM EMPLOYEE e
       LEFT JOIN DEPARTMENT d ON e.department_id = d.department_id
@@ -310,7 +310,7 @@ router.post('/', async (req, res) => {
 
   let {
     employee_id, employee_code, username, password, full_name, nick_name, avatar, gen, position, employee_level, company_id, department_id,
-    status, direct_manager, role, location_base, email, phone, address,
+    status, direct_manager, head_manager, role, location_base, email, phone, address,
     emergency_contact_name, emergency_contact_phone, social_insurance_code,
     pit_code, start_date, end_date, bank_account, bank_name, bank_city, sow,
     app_user_enabled
@@ -411,15 +411,15 @@ router.post('/', async (req, res) => {
   try {
     const insertQuery = `INSERT INTO EMPLOYEE (
         employee_id, employee_code, username, password, full_name, nick_name, avatar, gen, position, employee_level, company_id, department_id,
-        status, direct_manager, role, location_base, email, phone, address,
+        status, direct_manager, head_manager, role, location_base, email, phone, address,
         emergency_contact_name, emergency_contact_phone, social_insurance_code,
         pit_code, start_date, end_date, bank_account, bank_name, bank_city, sow,
         created_by, log, app_user_enabled
-      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31::jsonb,$32)
+      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32::jsonb,$33)
       RETURNING *`;
     const insertParams = [
       employee_id, employee_code, username, passwordHash, full_name, nick_name, avatar, gen, position, employee_level, company_id, department_id,
-      status, direct_manager, resolvedRole, location_base, email, phone, address,
+      status, direct_manager, head_manager, resolvedRole, location_base, email, phone, address,
       emergency_contact_name, emergency_contact_phone, social_insurance_code,
       pit_code, start_date, end_date, bank_account, bank_name, bank_city, sow,
       userEmail, JSON.stringify([logEntry]), enabledVal
@@ -472,7 +472,7 @@ router.put('/:id', async (req, res) => {
 
   let {
     employee_id, employee_code, username, password, full_name, nick_name, avatar, gen, position, employee_level, company_id, department_id,
-    status, direct_manager, role, location_base, email, phone, address,
+    status, direct_manager, head_manager, role, location_base, email, phone, address,
     emergency_contact_name, emergency_contact_phone, social_insurance_code,
     pit_code, start_date, end_date, bank_account, bank_name, bank_city, sow,
     app_user_enabled
@@ -527,7 +527,7 @@ router.put('/:id', async (req, res) => {
         username=COALESCE($2, username),
         password=COALESCE($3, password),
         full_name=$4, nick_name=$5, avatar=$6, gen=$7, position=$8, employee_level=$9, company_id=$10, department_id=$11,
-        status=$12, direct_manager=$13, role=$14, location_base=$15, email=$16, phone=$17, address=$18,
+        status=$12, direct_manager=$13, head_manager=$33, role=$14, location_base=$15, email=$16, phone=$17, address=$18,
         emergency_contact_name=$19, emergency_contact_phone=$20, social_insurance_code=$21, pit_code=$22, start_date=$23, end_date=$24, bank_account=$25, bank_name=$26, bank_city=$27, sow=$28,
         log=COALESCE(log, '[]'::jsonb) || $29::jsonb,
         app_user_enabled=COALESCE($31, app_user_enabled),
@@ -542,7 +542,8 @@ router.put('/:id', async (req, res) => {
       status, direct_manager, resolvedRole, location_base, email, phone, address,
       emergency_contact_name, emergency_contact_phone, social_insurance_code,
       pit_code, start_date, end_date, bank_account, bank_name, bank_city, sow,
-      JSON.stringify([logEntry]), req.params.id, enabledVal !== undefined ? enabledVal : null, employee_code
+      JSON.stringify([logEntry]), req.params.id, enabledVal !== undefined ? enabledVal : null, employee_code,
+      head_manager
     ];
 
     let result;

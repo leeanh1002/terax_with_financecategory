@@ -196,13 +196,16 @@ pool.query(`
       END;
     END IF;
 
-    -- Add department_code to department table
+    -- Add department_code and type to department table
     IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'department' AND column_name = 'department_code') THEN
       IF EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'department' AND column_name = 'deparment_code') THEN
         EXECUTE 'ALTER TABLE "department" RENAME COLUMN deparment_code TO department_code';
       ELSE
         EXECUTE 'ALTER TABLE "department" ADD COLUMN department_code TEXT';
       END IF;
+    END IF;
+    IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'department' AND column_name = 'type') THEN
+      EXECUTE 'ALTER TABLE "department" ADD COLUMN type TEXT';
     END IF;
 
     -- Add city, state, province, base_currency, and currency_list to my_company table
@@ -759,6 +762,7 @@ pool.query(`
         d.department_id,
         d.department_name,
         d.department_code,
+        d.type,
         d.manager_email,
         d.company_id,
         d.log,
@@ -819,8 +823,8 @@ pool.query(`
   VALUES
     ('change_sr_owner', 'my_team', '[POLICY LEAD]', 'Change SR Owner', 'Cho phép Policy Lead / Super Admin gán/thay đổi người sở hữu yêu cầu. Điều kiện hiển thị: Status khác Closed, Cancelled VÀ Người dùng là Policy Lead của yêu cầu / Super Admin.'),
     ('ACT-REQUEST-02', 'my_request,my_task,my_team,my_approval,request', '[POLICY LEAD],[sr_owner]', 'Elements', 'Cập nhật các thành phần liên kết của yêu cầu. Điều kiện hiển thị: Status khác ''Draft'' VÀ Process Status = ''Processing'' hoặc ''Completed''.'),
-    ('ACT-REQUEST-03', 'my_request,my_approval,my_task,my_team', '[sr_creater],[requester]', 'Rating', 'Đánh giá yêu cầu đã hoàn thành. Điều kiện hiển thị: Process Status = ''Completed'' VÀ Rating chưa được thiết lập (NULL).'),
-    ('ACT-REQUEST-03-RE', 'my_request,my_approval,my_task,my_team', '[sr_creater],[requester]', 'Rate again', 'Thay đổi đánh giá của yêu cầu. Điều kiện hiển thị: Process Status = ''Completed'' VÀ Rating đã được thiết lập VÀ Status = Closed.'),
+    ('ACT-REQUEST-03', 'my_request,my_approval,my_task,my_team', '[sr_creater],[requester]', 'FeedBack', 'Đánh giá yêu cầu đã hoàn thành. Điều kiện hiển thị: Process Status = ''Completed'' VÀ Rating chưa được thiết lập (NULL).'),
+    ('ACT-REQUEST-03-RE', 'my_request,my_approval,my_task,my_team', '[sr_creater],[requester]', 'FeedBack again', 'Thay đổi đánh giá của yêu cầu. Điều kiện hiển thị: Process Status = ''Completed'' VÀ Rating đã được thiết lập VÀ Status = Closed.'),
     ('ACT-SUPPORT-03', 'support', '[sr_creater],[requester]', 'Rating', 'Đánh giá ticket đã hoàn thành. Điều kiện hiển thị: Process Status = ''Completed'' VÀ Rating chưa được thiết lập (NULL) VÀ Status khác Closed.'),
     ('ACT-SUPPORT-03-RE', 'support', '[sr_creater],[requester]', 'Rate again', 'Thay đổi đánh giá của ticket. Điều kiện hiển thị: Process Status = ''Completed'' VÀ Rating đã được thiết lập VÀ Status = Closed.'),
     ('ACT-REQUEST-04', 'my_task,my_team', '[POLICY LEAD]', 'Re-update Process Status', 'Sửa đổi trạng thái xử lý của yêu cầu. Điều kiện hiển thị: Status = ''Approved'' VÀ Process Status = ''Completed''.'),

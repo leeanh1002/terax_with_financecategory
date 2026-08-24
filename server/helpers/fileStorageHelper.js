@@ -71,9 +71,12 @@ async function checkRecordAccess(tableName, recordId, req) {
   const hasIdCol = dbCols.includes('id');
 
   // Query the record
-  let query = `SELECT * FROM "${tableName}" WHERE (${pk} = $1`;
+  let query = `SELECT * FROM "${tableName}" WHERE (${pk}::text = $1`;
   if (hasIdCol && pk !== 'id') {
-    query += ` OR id = $1`;
+    query += ` OR id::text = $1`;
+  }
+  if (tableName === 'action_rules') {
+    query += ` OR action_id = $1`;
   }
   query += `)`;
   if (dbCols.includes('deleted_at') && !isSuperAdmin) {

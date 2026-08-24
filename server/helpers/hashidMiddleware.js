@@ -7,7 +7,7 @@ function decodeObj(obj) {
   }
   const newObj = {};
   for (const [key, val] of Object.entries(obj)) {
-    if (typeof val === 'string' && (key === 'id' || key.endsWith('_id') || key.endsWith('Id'))) {
+    if (typeof val === 'string' && (key === 'id' || key.endsWith('_id') || key.endsWith('Id') || key === 'recordId' || key === 'record_id' || key === 'pkVal')) {
       newObj[key] = hashidHelper.decode(val);
     } else if (val && typeof val === 'object' && !(val instanceof Date) && !Buffer.isBuffer(val)) {
       newObj[key] = decodeObj(val);
@@ -25,7 +25,7 @@ function encodeObj(obj) {
   }
   const newObj = {};
   for (const [key, val] of Object.entries(obj)) {
-    if (typeof val === 'number' && (key === 'id' || key.endsWith('_id') || key.endsWith('Id'))) {
+    if (typeof val === 'number' && (key === 'id' || key.endsWith('_id') || key.endsWith('Id') || key === 'recordId' || key === 'record_id')) {
       newObj[key] = hashidHelper.encode(val);
     } else if (val && typeof val === 'object' && !(val instanceof Date) && !Buffer.isBuffer(val)) {
       newObj[key] = encodeObj(val);
