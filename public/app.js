@@ -2081,7 +2081,7 @@ async function prefetchLookups(moduleKey, dataArr = typeof currentData !== 'unde
     }
   }
 
-  const smallTables = ['employee', 'department', 'my_company', 'policy', 'operation_program', 'account'];
+  const smallTables = ['employee', 'department', 'my_company', 'policy', 'operation_program', 'account', 'company'];
 
   const isTableListPrefetch = dataArr && Array.isArray(dataArr) && dataArr.length > 1;
   const allFields = isTableListPrefetch ? (mod.columns || []) : [...(mod.fields || []), ...(mod.columns || [])];
@@ -2091,6 +2091,18 @@ async function prefetchLookups(moduleKey, dataArr = typeof currentData !== 'unde
     if (f.key && !seenKeys.has(f.key)) {
       seenKeys.add(f.key);
       uniqueFields.push(f);
+    }
+  }
+
+  if (moduleKey === 'payment' || uniqueFields.some(f => f.key === 'counter_party' || f.type === 'counter_party' || f.key === 'pay_to')) {
+    if (!selectCache['company'] || !selectCache['company'].isFullList) {
+      promises.push(getSelectOptions('company').catch(() => {}));
+    }
+    if (!selectCache['employee'] || !selectCache['employee'].isFullList) {
+      promises.push(getSelectOptions('employee').catch(() => {}));
+    }
+    if (!selectCache['my_company'] || !selectCache['my_company'].isFullList) {
+      promises.push(getSelectOptions('my_company').catch(() => {}));
     }
   }
 
@@ -2647,9 +2659,18 @@ function resolveLookupValue(moduleKey, fieldKey, val) {
     }
   }
 
-  // 1. Solve static options
-  if (fieldDef && fieldDef.staticOptions && Array.isArray(fieldDef.staticOptions)) {
-    const sMatch = fieldDef.staticOptions.find(o =>
+  // --- CONTRACT TYPE RESOLVER ---
+  if ((moduleKey === 'contract' || moduleKey === 'v_contract') && fieldKey === 'type') {
+    const num = Number(val);
+    if (num === 69 || String(val).toLowerCase() === 'selling') return 'Selling';
+    if (num === 70 || String(val).toLowerCase() === 'buying') return 'Buying';
+    if (num === 71 || String(val).toLowerCase() === 'internal') return 'Internal';
+  }
+
+  // 1. Solve static options / options array
+  const optList = (fieldDef && fieldDef.staticOptions) || (fieldDef && fieldDef.options);
+  if (optList && Array.isArray(optList)) {
+    const sMatch = optList.find(o =>
       (typeof o === 'object' && String(o.value) === String(val)) || (String(o) === String(val))
     );
     if (sMatch) return (typeof sMatch === 'object') ? (sMatch.label || sMatch.value) : sMatch;
@@ -4044,25 +4065,32 @@ function buildTableStatusCards(moduleKey, data) {
     let totalContracts = typeof currentTableTotal !== 'undefined' ? currentTableTotal : data.length;
 
     let typeSums = {};
-    data.forEach(r => {
-      const typeKey = r.type_key || (Number(r.type) === 69 ? 'selling' : (Number(r.type) === 70 ? 'buying' : (Number(r.type) === 71 ? 'internal' : String(r.type || 'unknown').toLowerCase())));
-      const type = typeKey.charAt(0).toUpperCase() + typeKey.slice(1).toLowerCase();
-      const val = parseFloat(r.value_before_vat) || 0;
-      const vat = parseFloat(r.vat_value) || 0;
-      const curr = (r.currency || 'VND').trim().toUpperCase();
-      const totalVal = val + vat;
+    const tf = currentFacetedSummary?.type_financials || originalFacetedSummary[moduleKey]?.type_financials;
+    if (tf && Object.keys(tf).length > 0) {
+      Object.entries(tf).forEach(([type, info]) => {
+        typeSums[type] = info.currencies || {};
+      });
+    } else {
+      data.forEach(r => {
+        const typeKey = r.type_key || (Number(r.type) === 69 ? 'selling' : (Number(r.type) === 70 ? 'buying' : (Number(r.type) === 71 ? 'internal' : String(r.type || 'unknown').toLowerCase())));
+        const type = typeKey.charAt(0).toUpperCase() + typeKey.slice(1).toLowerCase();
+        const val = parseFloat(r.value_before_vat) || 0;
+        const vat = parseFloat(r.vat_value) || 0;
+        const curr = (r.currency || 'VND').trim().toUpperCase();
+        const totalVal = val + vat;
 
-      if (!typeSums[type]) {
-        typeSums[type] = {};
-      }
-      typeSums[type][curr] = (typeSums[type][curr] || 0) + totalVal;
-    });
+        if (!typeSums[type]) {
+          typeSums[type] = {};
+        }
+        typeSums[type][curr] = (typeSums[type][curr] || 0) + totalVal;
+      });
+    }
 
     const typeCounts = {};
     if (currentFacetedSummary && currentFacetedSummary.type) {
       Object.entries(currentFacetedSummary.type).forEach(([k, v]) => {
         const typeKey = String(k).trim().toLowerCase();
-        const type = typeKey.charAt(0).toUpperCase() + typeKey.slice(1).toLowerCase();
+        const type = (typeKey === '69' || typeKey === 'selling') ? 'Selling' : ((typeKey === '70' || typeKey === 'buying') ? 'Buying' : ((typeKey === '71' || typeKey === 'internal') ? 'Internal' : (typeKey.charAt(0).toUpperCase() + typeKey.slice(1))));
         typeCounts[type] = (typeCounts[type] || 0) + v;
       });
     } else {
@@ -4137,18 +4165,25 @@ function buildTableStatusCards(moduleKey, data) {
   }
 
   if (moduleKey === 'company') {
-    const selectedTypes = activeDropdownFilters.company?.type;
-    const currentTypeFilter = selectedTypes instanceof Set && selectedTypes.size === 1 ? [...selectedTypes][0] : '';
     const iconByType = { customer: 'person', partner: 'handshake', supplier: 'local_shipping' };
     const orderedTypes = ['Customer', 'Partner', 'Supplier'];
 
+    const typeSource = currentFacetedSummary?.type || originalFacetedSummary[moduleKey]?.type || {};
     const activeCounts = {};
     orderedTypes.forEach(t => { activeCounts[t] = 0; });
 
-    data.forEach(r => {
-      const typeVal = r.type || 'Unassigned';
-      activeCounts[typeVal] = (activeCounts[typeVal] || 0) + 1;
-    });
+    if (Object.keys(typeSource).length > 0) {
+      Object.entries(typeSource).forEach(([k, count]) => {
+        const keyLc = String(k).trim().toLowerCase();
+        const matchType = orderedTypes.find(t => t.toLowerCase() === keyLc) || (k.charAt(0).toUpperCase() + k.slice(1).toLowerCase());
+        activeCounts[matchType] = (activeCounts[matchType] || 0) + (count || 0);
+      });
+    } else {
+      data.forEach(r => {
+        const typeVal = r.type || 'Unassigned';
+        activeCounts[typeVal] = (activeCounts[typeVal] || 0) + 1;
+      });
+    }
 
     const cardConfig = {
       '': { label: 'Total Companies', color: '#f97316', bg: '#fff1e8', icon: 'domain' },
@@ -4157,8 +4192,10 @@ function buildTableStatusCards(moduleKey, data) {
       'supplier': { label: 'Suppliers', color: '#10b981', bg: '#ecfdf5', icon: 'local_shipping' }
     };
 
+    const totalCount = typeof currentTableTotal !== 'undefined' && currentTableTotal !== null ? currentTableTotal : Object.values(activeCounts).reduce((total, count) => total + Number(count || 0), 0);
+
     const cards = [
-      { key: '', count: Object.values(activeCounts).reduce((total, count) => total + Number(count || 0), 0) },
+      { key: '', count: totalCount },
       ...orderedTypes.map(type => ({ key: type, count: Number(activeCounts[type] || 0) }))
     ];
 
@@ -4243,11 +4280,18 @@ function buildTableStatusCards(moduleKey, data) {
   }
   if (moduleKey === 'account') {
     const currencySums = {};
-    (data || []).forEach(r => {
-      const curr = (r.currency || 'VND').trim().toUpperCase();
-      const bal = parseFloat(r.balance) || 0;
-      currencySums[curr] = (currencySums[curr] || 0) + bal;
-    });
+    const cb = currentFacetedSummary?.currency_balances || originalFacetedSummary[moduleKey]?.currency_balances;
+    if (cb && Object.keys(cb).length > 0) {
+      Object.entries(cb).forEach(([curr, sum]) => {
+        currencySums[curr] = sum || 0;
+      });
+    } else {
+      (data || []).forEach(r => {
+        const curr = (r.currency || 'VND').trim().toUpperCase();
+        const bal = parseFloat(r.balance) || 0;
+        currencySums[curr] = (currencySums[curr] || 0) + bal;
+      });
+    }
 
     const palette = [
       { color: '#10b981', bg: '#ecfdf5', icon: 'account_balance_wallet' },
@@ -6732,6 +6776,20 @@ function buildSingleRowHTML(moduleKey, row, parentGroupId = '', visibleCols = nu
       let style = '';
       if (customColor) {
         style = `background: ${customColor}15; color: ${customColor}; border: 1px solid ${customColor}33;`;
+      } else if (['selling', 'bán ra'].includes(valLower)) {
+        style = `background: #10B98115; color: #10B981; border: 1px solid #10B98133;`;
+      } else if (['buying', 'mua vào'].includes(valLower)) {
+        style = `background: #EF444415; color: #EF4444; border: 1px solid #EF444433;`;
+      } else if (['internal', 'nội bộ'].includes(valLower)) {
+        style = `background: #6366F115; color: #6366F1; border: 1px solid #6366F133;`;
+      } else if (['operation', 'vận hành'].includes(valLower)) {
+        style = `background: #0284C715; color: #0284C7; border: 1px solid #0284C733;`;
+      } else if (['sale and mkt', 'kinh doanh & mkt', 'sale & mkt'].includes(valLower)) {
+        style = `background: #8B5CF615; color: #8B5CF6; border: 1px solid #8B5CF633;`;
+      } else if (['finance', 'tài chính'].includes(valLower)) {
+        style = `background: #10B98115; color: #10B981; border: 1px solid #10B98133;`;
+      } else if (['technical', 'kỹ thuật'].includes(valLower)) {
+        style = `background: #F59E0B15; color: #F59E0B; border: 1px solid #F59E0B33;`;
       } else {
         cls = ['active', 'approved', 'completed', 'open', 'true', 'yes', 'hoạt động', 'đã duyệt', 'hoàn thành', 'đã thanh toán', 'đã phát hành', 'khoản thu', 'incoming', 'customer', 'khách hàng'].includes(valLower) ? 'badge-active' :
           ['inactive', 'resigned', 'rejected', 'cancelled', 'canceled', 'closed', 'false', 'no', 'void', 'ngừng hoạt động', 'từ chối', 'đã hủy', 'khoản chi', 'outgoing', 'supplier', 'nhà cung cấp'].includes(valLower) ? 'badge-inactive' : 'badge-blue';
@@ -7543,7 +7601,7 @@ async function openDetailInternal(moduleKey, pkVal, force = false, silent = fals
         if (dIdx > -1) dashboardData[dIdx] = record;
       }
 
-      // Non-blocking prefetch for lookups: Do not delay the UI!
+      // Prefetch for lookups including counter_party, company, employee
       prefetchLookups(moduleKey, [record]).then(() => {
         // Silently re-render the detail view to resolve lookups
         const scrollEl = content.querySelector('.detail-scroll');
@@ -12968,6 +13026,20 @@ async function loadChildTable(childKey, parentKey, parentPkVal, customData) {
                   let style = '';
                   if (customColor) {
                     style = `background: ${customColor}15; color: ${customColor}; border: 1px solid ${customColor}33;`;
+                  } else if (['selling', 'bán ra'].includes(valLower)) {
+                    style = `background: #10B98115; color: #10B981; border: 1px solid #10B98133;`;
+                  } else if (['buying', 'mua vào'].includes(valLower)) {
+                    style = `background: #EF444415; color: #EF4444; border: 1px solid #EF444433;`;
+                  } else if (['internal', 'nội bộ'].includes(valLower)) {
+                    style = `background: #6366F115; color: #6366F1; border: 1px solid #6366F133;`;
+                  } else if (['operation', 'vận hành'].includes(valLower)) {
+                    style = `background: #0284C715; color: #0284C7; border: 1px solid #0284C733;`;
+                  } else if (['sale and mkt', 'kinh doanh & mkt', 'sale & mkt'].includes(valLower)) {
+                    style = `background: #8B5CF615; color: #8B5CF6; border: 1px solid #8B5CF633;`;
+                  } else if (['finance', 'tài chính'].includes(valLower)) {
+                    style = `background: #10B98115; color: #10B981; border: 1px solid #10B98133;`;
+                  } else if (['technical', 'kỹ thuật'].includes(valLower)) {
+                    style = `background: #F59E0B15; color: #F59E0B; border: 1px solid #F59E0B33;`;
                   } else {
                     cls = ['active', 'approved', 'completed', 'open', 'true', 'yes', 'hoạt động', 'đã duyệt', 'hoàn thành', 'đã thanh toán', 'đã phát hành', 'khoản thu', 'incoming'].includes(valLower) ? 'badge-active' :
                       ['inactive', 'resigned', 'rejected', 'cancelled', 'canceled', 'closed', 'false', 'no', 'void', 'ngừng hoạt động', 'từ chối', 'đã hủy', 'khoản chi', 'outgoing'].includes(valLower) ? 'badge-inactive' : 'badge-blue';
