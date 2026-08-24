@@ -1366,16 +1366,16 @@ router.get('/:tableName', async (req, res) => {
               WHEN LOWER(COALESCE(fl.source, '')) = 'payment' THEN COALESCE(p.payment_description, p.payment_id)
               WHEN LOWER(COALESCE(fl.source, '')) = 'invoice' THEN COALESCE(i.invoice_no, i.description, i.invoice_id)
               WHEN LOWER(COALESCE(fl.source, '')) = 'mtr' THEN COALESCE(m.description, m.transaction_id)
-              WHEN LOWER(COALESCE(fl.source, '')) = 'request' THEN r.request_id
+              WHEN LOWER(COALESCE(fl.source, '')) = 'request' THEN COALESCE(r.description, r.request_id)
             END,
             fl.reference_id
           ) AS reference_label
         FROM "finance_logs" fl
-        LEFT JOIN "contract" c ON LOWER(COALESCE(fl.source, '')) = 'contract' AND (fl.reference_id = c.contract_id OR fl.reference_id = c.id::text)
-        LEFT JOIN "payment" p ON LOWER(COALESCE(fl.source, '')) = 'payment' AND (fl.reference_id = p.payment_id OR fl.reference_id = p.id::text)
-        LEFT JOIN "invoice" i ON LOWER(COALESCE(fl.source, '')) = 'invoice' AND (fl.reference_id = i.invoice_id OR fl.reference_id = i.id::text)
-        LEFT JOIN "mtr" m ON LOWER(COALESCE(fl.source, '')) = 'mtr' AND (fl.reference_id = m.transaction_id OR fl.reference_id = m.id::text)
-        LEFT JOIN "request" r ON LOWER(COALESCE(fl.source, '')) = 'request' AND (fl.reference_id = r.request_id OR fl.reference_id = r.id::text)
+        LEFT JOIN "contract" c ON LOWER(COALESCE(fl.source, '')) = 'contract' AND fl.reference_id = c.contract_id
+        LEFT JOIN "payment" p ON LOWER(COALESCE(fl.source, '')) = 'payment' AND fl.reference_id = p.payment_id
+        LEFT JOIN "invoice" i ON LOWER(COALESCE(fl.source, '')) = 'invoice' AND fl.reference_id = i.invoice_id
+        LEFT JOIN "mtr" m ON LOWER(COALESCE(fl.source, '')) = 'mtr' AND fl.reference_id = m.transaction_id
+        LEFT JOIN "request" r ON LOWER(COALESCE(fl.source, '')) = 'request' AND fl.reference_id = r.request_id
       ) as "${tableName}"`;
     } else if (tableName === 'oppotunity') {
       baseTableOrCTE = `(
