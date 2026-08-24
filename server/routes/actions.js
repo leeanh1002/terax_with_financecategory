@@ -1046,21 +1046,12 @@ router.get('/request/:id/all-ratings', async (req, res) => {
         ...(roleMap.get(toUsername) || [])
       ]));
 
-      const fromId = (item.from_user || '').toLowerCase();
-      const fromEmail = (item.from_user_email || '').toLowerCase();
-      const fromUsername = (item.from_user_username || '').toLowerCase();
-      const fromRoles = Array.from(new Set([
-        ...(roleMap.get(fromId) || []),
-        ...(roleMap.get(fromEmail) || []),
-        ...(roleMap.get(fromUsername) || [])
-      ]));
+      const { from_user, from_user_name, from_user_email, from_user_username, ...safeItem } = item;
 
       return {
-        ...item,
+        ...safeItem,
         to_roles: toRoles,
-        to_role_label: toRoles.length > 0 ? toRoles.join(', ') : 'Participant',
-        from_roles: fromRoles,
-        from_role_label: fromRoles.length > 0 ? fromRoles.join(', ') : 'Participant'
+        to_role_label: toRoles.length > 0 ? toRoles.join(', ') : 'Participant'
       };
     });
 

@@ -833,7 +833,7 @@ pool.query(`
   INSERT INTO action_rules (action_id, view_name, roles, display_name, description)
   VALUES
     ('change_sr_owner', 'my_team', '[POLICY LEAD]', 'Change SR Owner', 'Cho phép Policy Lead / Super Admin gán/thay đổi người sở hữu yêu cầu. Điều kiện hiển thị: Status khác Closed, Cancelled VÀ Người dùng là Policy Lead của yêu cầu / Super Admin.'),
-    ('ACT-REQUEST-02', 'my_request,my_task,my_team,my_approval,request', '[POLICY LEAD],[sr_owner]', 'Elements', 'Cập nhật các thành phần liên kết của yêu cầu. Điều kiện hiển thị: Status khác ''Draft'' VÀ Process Status = ''Processing'' hoặc ''Completed''.'),
+    ('ACT-REQUEST-02', 'my_task,my_team', '[POLICY LEAD],[sr_owner]', 'Elements', 'Cập nhật các thành phần liên kết của yêu cầu. Điều kiện hiển thị: Status khác ''Draft'' VÀ Process Status = ''Processing'' hoặc ''Completed''.'),
     ('ACT-REQUEST-03', 'my_request,my_approval,my_task,my_team', '[sr_creater],[requester]', 'FeedBack', 'Đánh giá yêu cầu đã hoàn thành. Điều kiện hiển thị: Process Status = ''Completed'' VÀ Rating chưa được thiết lập (NULL).'),
     ('ACT-REQUEST-03-RE', 'my_request,my_approval,my_task,my_team', '[sr_creater],[requester]', 'FeedBack again', 'Thay đổi đánh giá của yêu cầu. Điều kiện hiển thị: Process Status = ''Completed'' VÀ Rating đã được thiết lập VÀ Status = Closed.'),
     ('ACT-SUPPORT-03', 'support', '[sr_creater],[requester]', 'Rating', 'Đánh giá ticket đã hoàn thành. Điều kiện hiển thị: Process Status = ''Completed'' VÀ Rating chưa được thiết lập (NULL) VÀ Status khác Closed.'),
@@ -876,6 +876,10 @@ pool.query(`
   UPDATE action_rules
   SET description = 'Cho phép Policy Lead / Super Admin gán/thay đổi người sở hữu yêu cầu. Điều kiện hiển thị: Status khác Closed VÀ Người dùng là Policy Lead của yêu cầu / Super Admin.'
   WHERE action_id = 'change_sr_owner';
+
+  UPDATE action_rules
+  SET view_name = 'my_task,my_team'
+  WHERE action_id = 'ACT-REQUEST-02';
 
   UPDATE action_rules
   SET view_name = 'my_request,my_approval,my_task,my_team'
