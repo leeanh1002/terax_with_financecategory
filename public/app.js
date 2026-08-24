@@ -2019,6 +2019,47 @@ async function prefetchLookups(moduleKey, dataArr = typeof currentData !== 'unde
     }
   }
 
+  if (moduleKey === 'finance_logs' && dataArr && Array.isArray(dataArr)) {
+    const sourceGroups = {};
+    dataArr.forEach(row => {
+      let src = String(row.source || 'Payment').toLowerCase().trim();
+      if (src === 'contract') src = 'contract';
+      else if (src === 'payment') src = 'payment';
+      else if (src === 'invoice') src = 'invoice';
+      else if (src === 'mtr') src = 'mtr';
+      else if (src === 'request') src = 'request';
+
+      const refId = row.reference_id;
+      if (!refId) return;
+      if (!sourceGroups[src]) sourceGroups[src] = new Set();
+      sourceGroups[src].add(String(refId));
+    });
+
+    for (const [targetTable, idSet] of Object.entries(sourceGroups)) {
+      const refMod = MODULES[targetTable];
+      if (!refMod) continue;
+      const pk = refMod.pk;
+      if (!pk) continue;
+
+      if (!selectCache[targetTable]) selectCache[targetTable] = [];
+      const existingVals = new Set(selectCache[targetTable].map(x => String(x[pk]).toLowerCase()));
+      const missingVals = Array.from(idSet).filter(id => !existingVals.has(String(id).toLowerCase()));
+
+      if (missingVals.length > 0) {
+        const endpoint = `/table/${targetTable}`;
+        const p = apiGet(`${endpoint}?${pk}=${missingVals.join(',')}&limit=500`).then(res => {
+          const records = res.data && Array.isArray(res.data) ? res.data : (Array.isArray(res) ? res : []);
+          records.forEach(r => {
+            if (!selectCache[targetTable].some(cached => String(cached[pk]) === String(r[pk]))) {
+              selectCache[targetTable].push(r);
+            }
+          });
+        }).catch(e => console.error(`Prefetch finance_logs reference error for ${targetTable}`, e));
+        promises.push(p);
+      }
+    }
+  }
+
   const smallTables = ['employee', 'department', 'my_company', 'policy', 'operation_program', 'account'];
 
   const isTableListPrefetch = dataArr && Array.isArray(dataArr) && dataArr.length > 1;
@@ -6483,29 +6524,32 @@ function buildSingleRowHTML(moduleKey, row, parentGroupId = '', visibleCols = nu
     const virtualVal = resolveVirtualColumn(moduleKey, col.key, row);
     if (virtualVal !== undefined) val = virtualVal;
     if (moduleKey === 'finance_logs' && col.key === 'reference_id') {
-      const source = row.source || 'Payment';
-      const refId = row.reference_id || '';
-      let display = refId;
+      const srcRaw = String(row.source || 'Payment').toLowerCase().trim();
       let targetModule = '';
-      if (source === 'Contract') targetModule = 'contract';
-      else if (source === 'Payment') targetModule = 'payment';
-      else if (source === 'Invoice') targetModule = 'invoice';
+      if (srcRaw === 'contract') targetModule = 'contract';
+      else if (srcRaw === 'payment') targetModule = 'payment';
+      else if (srcRaw === 'invoice') targetModule = 'invoice';
+      else if (srcRaw === 'mtr') targetModule = 'mtr';
+      else if (srcRaw === 'request') targetModule = 'request';
 
+      const refId = row.reference_id || '';
+      let display = row.reference_label || refId;
       let linkIcon = '';
       if (targetModule && refId) {
         linkIcon = `<span class="material-symbols-rounded" style="cursor:pointer; color:#2563EB; font-size:16px; margin-left:6px; vertical-align:middle; transition: opacity 0.2s;" onmouseover="this.style.opacity=0.8" onmouseout="this.style.opacity=1" onclick="openDetailView('${targetModule}', '${refId}')" title="View Details">chevron_right</span>`;
         if (typeof selectCache !== 'undefined' && selectCache[targetModule]) {
           const match = selectCache[targetModule].find(x => {
-            const pk = MODULES[targetModule].pk;
-            return String(x[pk]) === String(refId);
+            const pk = MODULES[targetModule] ? MODULES[targetModule].pk : 'id';
+            return String(x[pk]) === String(refId) || (x.id && String(x.id) === String(refId));
           });
-          if (match) {
-            display = MODULES[targetModule].displayName ? MODULES[targetModule].displayName(match) : refId;
+          if (match && MODULES[targetModule]?.displayName) {
+            display = MODULES[targetModule].displayName(match);
           }
         }
       }
       resolvedSearchVals.push(String(display));
-      return `<td class="col-${col.key}" data-label="${escapeHTML(col.label)}">${escapeHTML(display)}${linkIcon}</td>`;
+      let tdStyle = getStickyTableColumnStyle(moduleKey, col.key, false, mod);
+      return `<td class="col-${col.key}${pinnedClass}" data-label="${escapeHTML(col.label)}" style="${tdStyle}">${escapeHTML(display)}${linkIcon}</td>`;
     }
     if (col.key === 'total_value' && moduleKey === 'contract') {
       val = (parseFloat(row.value_before_vat) || 0) + (parseFloat(row.vat_value) || 0);
@@ -10565,21 +10609,27 @@ function buildDetailViewHTML(moduleKey, record) {
 
         let linkIcon = '';
         if (moduleKey === 'finance_logs' && row.key === 'reference_id') {
-          const source = record.source || 'Payment';
-          const refId = record.reference_id || '';
+          const srcRaw = String(record.source || 'Payment').toLowerCase().trim();
           let targetModule = '';
-          if (source === 'Contract') targetModule = 'contract';
-          else if (source === 'Payment') targetModule = 'payment';
-          else if (source === 'Invoice') targetModule = 'invoice';
+          if (srcRaw === 'contract') targetModule = 'contract';
+          else if (srcRaw === 'payment') targetModule = 'payment';
+          else if (srcRaw === 'invoice') targetModule = 'invoice';
+          else if (srcRaw === 'mtr') targetModule = 'mtr';
+          else if (srcRaw === 'request') targetModule = 'request';
+
+          const refId = record.reference_id || '';
+          if (record.reference_label) {
+            displayVal = record.reference_label;
+          }
           if (targetModule && refId) {
             linkIcon = `<span class="material-symbols-rounded" style="cursor:pointer; color:#2563EB; font-size:16px; margin-left:6px; vertical-align:middle; transition: opacity 0.2s;" onmouseover="this.style.opacity=0.8" onmouseout="this.style.opacity=1" onclick="openDetailView('${targetModule}', '${refId}')" title="View Details">chevron_right</span>`;
             if (typeof selectCache !== 'undefined' && selectCache[targetModule]) {
               const match = selectCache[targetModule].find(x => {
-                const pk = MODULES[targetModule].pk;
-                return String(x[pk]) === String(refId);
+                const pk = MODULES[targetModule] ? MODULES[targetModule].pk : 'id';
+                return String(x[pk]) === String(refId) || (x.id && String(x.id) === String(refId));
               });
-              if (match) {
-                displayVal = MODULES[targetModule].displayName ? MODULES[targetModule].displayName(match) : refId;
+              if (match && MODULES[targetModule]?.displayName) {
+                displayVal = MODULES[targetModule].displayName(match);
               }
             }
           }
