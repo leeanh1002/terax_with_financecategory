@@ -1028,6 +1028,8 @@ CREATE TABLE public.finance_logs (
     finance_log_id character varying(50) NOT NULL,
     reference_id character varying(50),
     source character varying(50),
+    request character varying(50),
+    request_type character varying(100),
     finance_id character varying(50),
     nature character varying(50),
     value numeric,

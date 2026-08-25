@@ -2190,14 +2190,21 @@ window.formatRequestLabel = function (r) {
   let pName = r.request_type || '';
   try {
     if (typeof selectCache !== 'undefined' && selectCache['policy']) {
-      const p = selectCache['policy'].find(x => x.policy_id === r.request_type);
+      const p = selectCache['policy'].find(x => String(x.policy_id) === String(r.request_type) || x.policy_name === r.request_type);
       if (p) pName = p.policy_name || r.request_type;
     }
   } catch (e) { }
-  const reqId = (window.getFormattedRequestCode ? window.getFormattedRequestCode(r) : r.request_id) || '';
   const desc = r.description || '';
-  const procStatus = r.process_status || '';
-  return [pName, desc, procStatus, reqId].filter(x => x !== null && x !== undefined && x !== '').join(' | ');
+  let procStatus = r.process_status_key || r.process_status || '';
+  if (typeof procStatus === 'number' && typeof selectCache !== 'undefined' && selectCache['status_catalog']) {
+    const sc = selectCache['status_catalog'].find(s => s.id === procStatus);
+    if (sc) procStatus = sc.status_key || procStatus;
+  }
+  const labelParts = [pName, desc, procStatus].filter(x => x !== null && x !== undefined && String(x).trim() !== '');
+  if (labelParts.length > 0) {
+    return labelParts.join(' | ');
+  }
+  return r.request_label || (window.getFormattedRequestCode ? window.getFormattedRequestCode(r) : r.request_id) || '';
 };
 
 window.formatCompanyLabel = function (r) {
@@ -2210,12 +2217,14 @@ window.formatCompanyLabel = function (r) {
 
 window.formatProcessLabel = function (r) {
   if (!r) return '';
-  const id = r.policy_id || r.ticket_type_id || '';
-  let name = r.policy_name || r.ticket_name || '';
+  let name = r.policy_name || r.ticket_name || r.name || '';
   if (name.toUpperCase().startsWith('OPPORTUNITY')) {
     name = 'Opportunity';
   }
-  return [id, name].filter(Boolean).join(' | ');
+  if (name) return name;
+  const contractTypeMap = { '69': 'Selling', '70': 'Buying', '71': 'Internal' };
+  const rawId = r.policy_id || r.ticket_type_id || '';
+  return contractTypeMap[rawId] || rawId;
 };
 
 window.resolveSelectDisplayVal = function (optionsFrom, val) {
@@ -5988,6 +5997,9 @@ async function renderTableView(moduleKey, page = 1, skipFetch = false) {
     getSelectOptions('contract').catch(() => { });
     getSelectOptions('payment').catch(() => { });
     getSelectOptions('invoice').catch(() => { });
+    getSelectOptions('policy').catch(() => { });
+    getSelectOptions('request').catch(() => { });
+    getSelectOptions('finance').catch(() => { });
   }
 
   try {
@@ -6650,6 +6662,58 @@ function buildSingleRowHTML(moduleKey, row, parentGroupId = '', visibleCols = nu
       resolvedSearchVals.push(String(display));
       let tdStyle = getStickyTableColumnStyle(moduleKey, col.key, false, mod);
       return `<td class="col-${col.key}${pinnedClass}" data-label="${escapeHTML(col.label)}" style="${tdStyle}">${escapeHTML(display)}${linkIcon}</td>`;
+    }
+    if (moduleKey === 'finance_logs' && col.key === 'request') {
+      const reqId = row.request || '';
+      let display = '';
+      if (typeof selectCache !== 'undefined' && selectCache['request']) {
+        const match = selectCache['request'].find(x => String(x.request_id) === String(reqId));
+        if (match) {
+          display = window.formatRequestLabel(match);
+        }
+      }
+      if (!display || display === reqId) {
+        display = row.request_label || (reqId ? `Request #${reqId}` : '—');
+      }
+
+      const srcRaw = String(row.source || 'Payment').toLowerCase().trim();
+      let targetModule = 'request';
+      let targetId = reqId;
+      if (typeof selectCache !== 'undefined' && selectCache['request'] && selectCache['request'].some(x => String(x.request_id) === String(reqId))) {
+        targetModule = 'request';
+        targetId = reqId;
+      } else if (srcRaw === 'contract' || srcRaw === 'payment' || srcRaw === 'invoice' || srcRaw === 'mtr') {
+        targetModule = srcRaw;
+        targetId = row.reference_id;
+      }
+
+      let linkIcon = '';
+      if (targetId) {
+        linkIcon = `<span class="material-symbols-rounded" style="cursor:pointer; color:#2563EB; font-size:16px; margin-left:6px; vertical-align:middle; transition: opacity 0.2s;" onmouseover="this.style.opacity=0.8" onmouseout="this.style.opacity=1" onclick="openDetailView('${targetModule}', '${targetId}')" title="View Request Details">chevron_right</span>`;
+      }
+      resolvedSearchVals.push(String(display));
+      let tdStyle = getStickyTableColumnStyle(moduleKey, col.key, false, mod);
+      return `<td class="col-${col.key}${pinnedClass}" data-label="${escapeHTML(col.label)}" style="${tdStyle}">${escapeHTML(String(display))}${linkIcon}</td>`;
+    }
+    if (moduleKey === 'finance_logs' && col.key === 'request_type') {
+      const reqType = row.request_type || '';
+      let display = row.request_type_label || '';
+      if (typeof selectCache !== 'undefined' && selectCache['policy']) {
+        const match = selectCache['policy'].find(x => String(x.policy_id) === String(reqType) || x.policy_name === reqType);
+        if (match) {
+          display = match.policy_name || window.formatProcessLabel(match);
+        }
+      }
+      if (!display) {
+        display = reqType || '—';
+      }
+      let linkIcon = '';
+      if (reqType) {
+        linkIcon = `<span class="material-symbols-rounded" style="cursor:pointer; color:#2563EB; font-size:16px; margin-left:6px; vertical-align:middle; transition: opacity 0.2s;" onmouseover="this.style.opacity=0.8" onmouseout="this.style.opacity=1" onclick="openDetailView('policy', '${reqType}')" title="View Process Details">chevron_right</span>`;
+      }
+      resolvedSearchVals.push(String(display));
+      let tdStyle = getStickyTableColumnStyle(moduleKey, col.key, false, mod);
+      return `<td class="col-${col.key}${pinnedClass}" data-label="${escapeHTML(col.label)}" style="${tdStyle}">${escapeHTML(String(display))}${linkIcon}</td>`;
     }
     if (col.key === 'total_value' && moduleKey === 'contract') {
       val = (parseFloat(row.value_before_vat) || 0) + (parseFloat(row.vat_value) || 0);
@@ -10815,7 +10879,51 @@ function buildDetailViewHTML(moduleKey, record) {
         }
 
         let linkIcon = '';
-        if (moduleKey === 'finance_logs' && row.key === 'reference_id') {
+        if (moduleKey === 'finance_logs' && row.key === 'request') {
+          const reqId = record.request || '';
+          let d = '';
+          if (typeof selectCache !== 'undefined' && selectCache['request']) {
+            const match = selectCache['request'].find(x => String(x.request_id) === String(reqId));
+            if (match) {
+              d = window.formatRequestLabel(match);
+            }
+          }
+          if (!d || d === reqId) {
+            d = record.request_label || (reqId ? `Request #${reqId}` : '—');
+          }
+          displayVal = d;
+
+          const srcRaw = String(record.source || 'Payment').toLowerCase().trim();
+          let targetModule = 'request';
+          let targetId = reqId;
+          if (typeof selectCache !== 'undefined' && selectCache['request'] && selectCache['request'].some(x => String(x.request_id) === String(reqId))) {
+            targetModule = 'request';
+            targetId = reqId;
+          } else if (srcRaw === 'contract' || srcRaw === 'payment' || srcRaw === 'invoice' || srcRaw === 'mtr') {
+            targetModule = srcRaw;
+            targetId = record.reference_id;
+          }
+
+          if (targetId) {
+            linkIcon = `<span class="material-symbols-rounded" style="cursor:pointer; color:#2563EB; font-size:16px; margin-left:6px; vertical-align:middle; transition: opacity 0.2s;" onmouseover="this.style.opacity=0.8" onmouseout="this.style.opacity=1" onclick="openDetailView('${targetModule}', '${targetId}')" title="View Request Details">chevron_right</span>`;
+          }
+        } else if (moduleKey === 'finance_logs' && row.key === 'request_type') {
+          const reqType = record.request_type || '';
+          let d = record.request_type_label || '';
+          if (typeof selectCache !== 'undefined' && selectCache['policy']) {
+            const match = selectCache['policy'].find(x => String(x.policy_id) === String(reqType) || x.policy_name === reqType);
+            if (match) {
+              d = match.policy_name || window.formatProcessLabel(match);
+            }
+          }
+          if (!d) {
+            d = reqType || '—';
+          }
+          displayVal = d;
+          if (reqType) {
+            linkIcon = `<span class="material-symbols-rounded" style="cursor:pointer; color:#2563EB; font-size:16px; margin-left:6px; vertical-align:middle; transition: opacity 0.2s;" onmouseover="this.style.opacity=0.8" onmouseout="this.style.opacity=1" onclick="openDetailView('policy', '${reqType}')" title="View Process Details">chevron_right</span>`;
+          }
+        } else if (moduleKey === 'finance_logs' && row.key === 'reference_id') {
           const srcRaw = String(record.source || 'Payment').toLowerCase().trim();
           let targetModule = '';
           if (srcRaw === 'contract') targetModule = 'contract';

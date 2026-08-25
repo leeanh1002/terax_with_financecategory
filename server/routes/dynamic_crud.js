@@ -146,6 +146,58 @@ function getPoolForTable(tableName) {
   return HELPDESK_TABLES.includes(tableName) ? getHelpdeskPool() : pool;
 }
 
+async function resolveRequestAndTypeForSource(source, referenceId, dbClient) {
+  let reqId = null;
+  let reqType = null;
+  const src = String(source || '').toLowerCase().trim();
+
+  try {
+    if (src === 'contract') {
+      const res = await dbClient.query('SELECT request, id__request, type FROM contract WHERE contract_id = $1', [referenceId]);
+      if (res.rows.length > 0) {
+        reqId = res.rows[0].request || res.rows[0].id__request || null;
+        if (res.rows[0].type === '69') reqType = '6'; // Quy trình tạo hợp đồng bán ra
+        else if (res.rows[0].type === '70') reqType = '5'; // Quy trình tạo hợp đồng mua vào
+        else reqType = '4';
+      }
+    } else if (src === 'payment') {
+      const res = await dbClient.query('SELECT p.request, c.request as contract_req FROM payment p LEFT JOIN contract c ON p.contract_id = c.contract_id WHERE p.payment_id = $1', [referenceId]);
+      if (res.rows.length > 0) {
+        reqId = res.rows[0].request || res.rows[0].contract_req || null;
+        reqType = '4';
+      }
+    } else if (src === 'invoice') {
+      const res = await dbClient.query('SELECT i.request, c.request as contract_req FROM invoice i LEFT JOIN contract c ON i.contract_id = c.contract_id WHERE i.invoice_id = $1', [referenceId]);
+      if (res.rows.length > 0) {
+        reqId = res.rows[0].request || res.rows[0].contract_req || null;
+        reqType = '4';
+      }
+    } else if (src === 'mtr') {
+      const res = await dbClient.query('SELECT request FROM mtr WHERE transaction_id = $1', [referenceId]);
+      if (res.rows.length > 0) {
+        reqId = res.rows[0].request || null;
+        reqType = '4';
+      }
+    } else if (src === 'request') {
+      reqId = referenceId;
+    }
+
+    if (reqId) {
+      const reqRes = await dbClient.query('SELECT request_type FROM request WHERE request_id = $1', [reqId]);
+      if (reqRes.rows.length > 0 && reqRes.rows[0].request_type) {
+        reqType = reqRes.rows[0].request_type;
+      }
+    }
+  } catch (err) {
+    console.error('Error resolving request and type:', err);
+  }
+
+  if (!reqId) reqId = referenceId;
+  if (!reqType) reqType = '4';
+
+  return { reqId, reqType };
+}
+
 async function syncFinanceLogsForSource(source, referenceId, splits, txDate, dbClient) {
   // Soft delete old logs
   await dbClient.query(
@@ -153,17 +205,19 @@ async function syncFinanceLogsForSource(source, referenceId, splits, txDate, dbC
     [referenceId, source]
   );
 
+  const { reqId, reqType } = await resolveRequestAndTypeForSource(source, referenceId, dbClient);
+
   // Insert new splits
   if (splits && splits.length > 0) {
     for (const s of splits) {
       const logId = await generateSequentialId('finance_logs', dbClient);
       await dbClient.query(
         `INSERT INTO finance_logs (
-          finance_log_id, reference_id, source, finance_id, nature, value, 
+          finance_log_id, reference_id, source, request, request_type, finance_id, nature, value, 
           transaction_date
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
         [
-          logId, referenceId, source, s.finance_account || s.finance_id || s.finance_category_id, s.nature || 'Debit', Number(s.value || 0),
+          logId, referenceId, source, reqId, reqType, s.finance_account || s.finance_id || s.finance_category_id, s.nature || 'Debit', Number(s.value || 0),
           txDate || new Date()
         ]
       );
@@ -284,17 +338,19 @@ async function autoResolveFinanceLogsForSource(source, referenceId, dbClient) {
     [referenceId, source]
   );
 
+  const { reqId, reqType } = await resolveRequestAndTypeForSource(source, referenceId, dbClient);
+
   // Insert new splits
   if (splits.length > 0) {
     for (const s of splits) {
       const logId = await generateSequentialId('finance_logs', dbClient);
       await dbClient.query(
         `INSERT INTO finance_logs (
-          finance_log_id, reference_id, source, finance_id, nature, value, 
+          finance_log_id, reference_id, source, request, request_type, finance_id, nature, value, 
           transaction_date
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
         [
-          logId, referenceId, source, s.finance_account || s.finance_id, s.nature, Number(s.value || 0),
+          logId, referenceId, source, reqId, reqType, s.finance_account || s.finance_id, s.nature, Number(s.value || 0),
           txDate
         ]
       );
@@ -1282,6 +1338,40 @@ router.get('/:tableName', async (req, res) => {
         LEFT JOIN "employee" e ON r.requester = e.employee_id
         LEFT JOIN "my_company" mc ON e.company_id = mc.my_company_id
         LEFT JOIN status_catalog sc ON p.payment_status = sc.id
+      ) as "${tableName}"`;
+    } else if (tableName === 'finance_logs') {
+      baseTableOrCTE = `(
+        SELECT fl.*,
+          COALESCE(
+            CASE 
+              WHEN LOWER(COALESCE(fl.source, '')) = 'contract' THEN COALESCE(c.contract_name_or_description, c.contract_id)
+              WHEN LOWER(COALESCE(fl.source, '')) = 'payment' THEN COALESCE(p.payment_description, p.payment_id)
+              WHEN LOWER(COALESCE(fl.source, '')) = 'invoice' THEN COALESCE(i.invoice_no, i.description, i.invoice_id)
+              WHEN LOWER(COALESCE(fl.source, '')) = 'mtr' THEN COALESCE(m.description, m.transaction_id)
+              WHEN LOWER(COALESCE(fl.source, '')) = 'request' THEN COALESCE(r.description, r.request_id)
+            END,
+            fl.reference_id
+          ) AS reference_label,
+          COALESCE(
+            CASE WHEN r_fl.description IS NOT NULL AND r_fl.description != '' THEN r_fl.description ELSE NULL END,
+            CASE WHEN LOWER(COALESCE(fl.source, '')) = 'contract' AND c.contract_name_or_description IS NOT NULL AND c.contract_name_or_description != '' THEN c.contract_name_or_description ELSE NULL END,
+            CASE WHEN LOWER(COALESCE(fl.source, '')) = 'payment' AND p.payment_description IS NOT NULL AND p.payment_description != '' THEN p.payment_description ELSE NULL END,
+            CASE WHEN LOWER(COALESCE(fl.source, '')) = 'invoice' AND i.description IS NOT NULL AND i.description != '' THEN i.description ELSE NULL END,
+            CASE WHEN LOWER(COALESCE(fl.source, '')) = 'mtr' AND m.description IS NOT NULL AND m.description != '' THEN m.description ELSE NULL END,
+            CASE WHEN fl.request IS NOT NULL AND fl.request != '' THEN 'Request #' || fl.request ELSE NULL END
+          ) AS request_label,
+          COALESCE(
+            pol.policy_name,
+            fl.request_type
+          ) AS request_type_label
+        FROM "finance_logs" fl
+        LEFT JOIN "contract" c ON LOWER(COALESCE(fl.source, '')) = 'contract' AND fl.reference_id = c.contract_id
+        LEFT JOIN "payment" p ON LOWER(COALESCE(fl.source, '')) = 'payment' AND fl.reference_id = p.payment_id
+        LEFT JOIN "invoice" i ON LOWER(COALESCE(fl.source, '')) = 'invoice' AND fl.reference_id = i.invoice_id
+        LEFT JOIN "mtr" m ON LOWER(COALESCE(fl.source, '')) = 'mtr' AND fl.reference_id = m.transaction_id
+        LEFT JOIN "request" r ON LOWER(COALESCE(fl.source, '')) = 'request' AND fl.reference_id = r.request_id
+        LEFT JOIN "request" r_fl ON fl.request = r_fl.request_id
+        LEFT JOIN "policy_and_program" pol ON (fl.request_type = pol.policy_id::text OR fl.request_type = pol.policy_name)
       ) as "${tableName}"`;
     } else if (tableName === 'assigned_task') {
       baseTableOrCTE = `(
@@ -2272,6 +2362,14 @@ router.post('/:tableName', async (req, res) => {
     const colUpdatedDate = findCol('updated_date');
     const colLog = findCol('logs') || findCol('log');
 
+    if (tableName === 'finance_logs') {
+      if ((!data.request || !data.request_type) && data.source && data.reference_id) {
+        const { reqId, reqType } = await resolveRequestAndTypeForSource(data.source, data.reference_id, client);
+        if (!data.request) data.request = reqId;
+        if (!data.request_type) data.request_type = reqType;
+      }
+    }
+
     if (tableName === 'comment' || tableName === 'ticket_comment') {
       if (!data.comment_by) data.comment_by = userEmployeeId;
       if (!data.comment_date) data.comment_date = new Date().toISOString();
@@ -2894,6 +2992,16 @@ router.put('/:tableName/:id', async (req, res) => {
       }
     }
   }
+  if (tableName === 'finance_logs') {
+    const src = data.source || (oldRecord && oldRecord.source);
+    const refId = data.reference_id || (oldRecord && oldRecord.reference_id);
+    if ((!data.request || !data.request_type) && src && refId) {
+      const { reqId, reqType } = await resolveRequestAndTypeForSource(src, refId, pool);
+      if (!data.request && (!oldRecord || !oldRecord.request)) data.request = reqId;
+      if (!data.request_type && (!oldRecord || !oldRecord.request_type)) data.request_type = reqType;
+    }
+  }
+
   // Prevent overriding creation fields
   if (colCreatedBy) delete data[colCreatedBy];
   if (colCreatedDate) delete data[colCreatedDate];

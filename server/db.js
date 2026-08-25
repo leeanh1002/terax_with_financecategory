@@ -1663,6 +1663,14 @@ pool.query(`
     IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'finance_logs' AND column_name = 'source') THEN
       ALTER TABLE "finance_logs" ADD COLUMN "source" varchar(50);
     END IF;
+
+    -- Add request and request_type columns to finance_logs if not exists
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'finance_logs' AND column_name = 'request') THEN
+      ALTER TABLE "finance_logs" ADD COLUMN "request" varchar(50);
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'finance_logs' AND column_name = 'request_type') THEN
+      ALTER TABLE "finance_logs" ADD COLUMN "request_type" varchar(100);
+    END IF;
   END $$;
 
   -- Drop temporary tables if they exist (Option 2 cleanup)
@@ -2152,6 +2160,55 @@ async function migrateCompanyData() {
     // Migrate finance_logs source field to 'Payment' if currently null
     const flRes = await pool.query('UPDATE "finance_logs" SET source = \'Payment\' WHERE source IS NULL');
     console.log(`✅ Set source='Payment' on ${flRes.rowCount} legacy finance logs.`);
+
+    // Migrate finance_logs request and request_type fields if currently null
+    const flMigrateRes = await pool.query(`
+      UPDATE finance_logs fl
+      SET 
+        request = COALESCE(
+          fl.request,
+          CASE 
+            WHEN LOWER(COALESCE(fl.source, '')) = 'contract' THEN COALESCE(c.request, c.id__request)
+            WHEN LOWER(COALESCE(fl.source, '')) = 'payment' THEN COALESCE(p.request, pc.request)
+            WHEN LOWER(COALESCE(fl.source, '')) = 'invoice' THEN COALESCE(i.request, ic.request, ip.request)
+            WHEN LOWER(COALESCE(fl.source, '')) = 'mtr' THEN m.request
+            WHEN LOWER(COALESCE(fl.source, '')) = 'request' THEN fl.reference_id
+          END,
+          fl.reference_id
+        ),
+        request_type = COALESCE(
+          fl.request_type,
+          r.request_type,
+          CASE 
+            WHEN LOWER(COALESCE(fl.source, '')) = 'contract' THEN (CASE WHEN c.type IS NOT NULL THEN c.type::text ELSE NULL END)
+            WHEN LOWER(COALESCE(fl.source, '')) = 'payment' THEN (CASE WHEN p.payment_type IS NOT NULL THEN p.payment_type::text ELSE '5' END)
+            WHEN LOWER(COALESCE(fl.source, '')) = 'invoice' THEN (CASE WHEN i.invoice_type IS NOT NULL THEN i.invoice_type::text ELSE '12' END)
+          END
+        )
+      FROM finance_logs fl_orig
+      LEFT JOIN contract c ON LOWER(COALESCE(fl_orig.source, '')) = 'contract' AND fl_orig.reference_id = c.contract_id
+      LEFT JOIN payment p ON LOWER(COALESCE(fl_orig.source, '')) = 'payment' AND fl_orig.reference_id = p.payment_id
+      LEFT JOIN contract pc ON p.contract_id = pc.contract_id
+      LEFT JOIN invoice i ON LOWER(COALESCE(fl_orig.source, '')) = 'invoice' AND fl_orig.reference_id = i.invoice_id
+      LEFT JOIN contract ic ON i.contract_id = ic.contract_id
+      LEFT JOIN payment ip ON i.payment_id = ip.payment_id
+      LEFT JOIN mtr m ON LOWER(COALESCE(fl_orig.source, '')) = 'mtr' AND fl_orig.reference_id = m.transaction_id
+      LEFT JOIN request r ON r.request_id = COALESCE(
+          CASE 
+            WHEN LOWER(COALESCE(fl_orig.source, '')) = 'contract' THEN COALESCE(c.request, c.id__request)
+            WHEN LOWER(COALESCE(fl_orig.source, '')) = 'payment' THEN COALESCE(p.request, pc.request)
+            WHEN LOWER(COALESCE(fl_orig.source, '')) = 'invoice' THEN COALESCE(i.request, ic.request, ip.request)
+            WHEN LOWER(COALESCE(fl_orig.source, '')) = 'mtr' THEN m.request
+            WHEN LOWER(COALESCE(fl_orig.source, '')) = 'request' THEN fl_orig.reference_id
+          END,
+          fl_orig.reference_id
+      )
+      WHERE fl.finance_log_id = fl_orig.finance_log_id
+        AND (fl.request IS NULL OR fl.request_type IS NULL)
+    `);
+    if (flMigrateRes.rowCount > 0) {
+      console.log(`✅ Backfilled request and request_type on ${flMigrateRes.rowCount} finance logs.`);
+    }
   } catch (err) {
     console.error('Failed to run company data migration:', err);
   }
