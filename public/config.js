@@ -547,7 +547,7 @@ const MODULES = {
     endpoint: '/table/request',
     pk: 'request_id',
     icon: '🛠️',
-    children: ['comment', 'payment', 'invoice', 'mtr', 'service', 'asset', 'contract', 'target_table', 'assigned_task', 'request_rating', 'logs'],
+    children: ['comment', 'payment', 'expense', 'invoice', 'mtr', 'service', 'asset', 'contract', 'target_table', 'assigned_task', 'request_rating', 'logs'],
     columns: [
       { key: 'request_id', label: 'ID', hidden: true },
       { key: 'description', label: 'Description' },
@@ -804,6 +804,46 @@ const MODULES = {
   },
 
 
+
+  expense: {
+    label: 'Expenses',
+    subtitle: 'Manage expense records',
+    endpoint: '/table/expense',
+    pk: 'id',
+    icon: 'receipt_long',
+    columns: [
+      { key: 'description', label: 'Description' },
+      { key: 'id__request', label: 'Request', optionsFrom: 'request', optionValue: 'request_id', optionLabel: 'description' },
+      { key: 'id__employee', label: 'Employee', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name' },
+      { key: 'id__my_company', label: 'My Company', labelKey: 'col.my_company', optionsFrom: 'my_company', optionValue: 'my_company_id', optionLabel: 'company_shortname' },
+      { key: 'value_before_vat', label: 'Value Before VAT' },
+      { key: 'vat_value', label: 'VAT Value' },
+      { key: 'id__currency', label: 'Currency' },
+      { key: 'exchange_rate', label: 'Exchange Rate' },
+      { key: 'id__expense_type', label: 'Expense Type' },
+      { key: 'id__expense_cost', label: 'Expense Cost' },
+      { key: 'id__finance_category', label: 'Finance Category', optionsFrom: 'finance', optionValue: 'finance_id', optionLabel: 'finance_account_name' },
+      { key: 'fy', label: 'Fiscal Year' }
+    ],
+    fields: [
+      { section: 'expense details' },
+      { key: 'description', label: 'DESCRIPTION', type: 'textarea', full: true, required: true },
+      { key: 'id__request', label: 'REQUEST', type: 'select', optionsFrom: 'request', optionValue: 'request_id', optionLabel: 'description', full: true },
+      { key: 'id__employee', label: 'EMPLOYEE', type: 'select', optionsFrom: 'employee', optionValue: 'employee_id', optionLabel: 'full_name' },
+      { key: 'id__my_company', label: 'MY COMPANY', labelKey: 'col.my_company', type: 'select', optionsFrom: 'my_company', optionValue: 'my_company_id', optionLabel: 'company_shortname' },
+      { section: 'financial values' },
+      { key: 'value_before_vat', label: 'VALUE BEFORE VAT', type: 'text', required: true },
+      { key: 'vat_value', label: 'VAT VALUE', type: 'text', defaultValue: '0' },
+      { key: 'id__currency', label: 'CURRENCY', type: 'select', optionsFrom: 'account_currency', optionValue: 'code', optionLabel: 'label' },
+      { key: 'exchange_rate', label: 'EXCHANGE RATE', type: 'text', defaultValue: '1' },
+      { section: 'classification' },
+      { key: 'id__expense_type', label: 'EXPENSE TYPE', type: 'text' },
+      { key: 'id__expense_cost', label: 'EXPENSE COST', type: 'text' },
+      { key: 'id__finance_category', label: 'FINANCE CATEGORY', type: 'select', optionsFrom: 'finance', optionValue: 'finance_id', optionLabel: 'finance_account_name' },
+      { key: 'fy', label: 'FISCAL YEAR', type: 'text' }
+    ],
+    displayName: (r) => r.description || r.id__expense_type || `Expense #${r.id}`
+  },
 
   payment: {
     label: 'Payments',
@@ -1128,6 +1168,7 @@ const MODULES = {
     endpoint: '/table/finance_logs',
     pk: 'finance_log_id',
     icon: 'history',
+    groupBy: ['request', 'source', 'request_type', 'nature', 'finance_id'],
     columns: [
       { key: 'finance_log_id', label: 'Log ID' },
       { key: 'source', label: 'Source', badge: true },

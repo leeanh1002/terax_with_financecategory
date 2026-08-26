@@ -22,7 +22,7 @@ const ALLOWED_TABLES = [
   'contact',               'permission_exceptions',
   'my_location',           'cms_tenant_info',
   'ticket',                'ticket_comment',        'ticket_type',
-  'assigned_task',         'task_subtask'
+  'assigned_task',         'task_subtask',          'expense'
 ];
 
 // Helper to determine primary key from table name

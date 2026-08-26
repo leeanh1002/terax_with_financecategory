@@ -153,7 +153,7 @@ const ALLOWED_TABLES = [
   'ticket_type', 'ticket_comment',
   'v_finance', 'finance', 'finance_logs',
   'v_department', 'v_department_select', 'target_table',
-  'assigned_task', 'task_subtask', 'request_rating'
+  'assigned_task', 'task_subtask', 'request_rating', 'expense'
 ];
 
 function isValidTable(tableName) {
@@ -527,7 +527,7 @@ router.get('/:tableName/:recordId', async (req, res) => {
     if (tableName === 'operation_program') pkColumn = 'oper_id';
     if (tableName === 'assigned_task') pkColumn = 'task_id';
     if (tableName === 'task_subtask') pkColumn = 'subtask_id';
-    if (['column_permissions', 'exception_rules', 'action_rules', 'uploaded_files', 'permission_positions', 'permission_roles', 'permission_exceptions'].includes(tableName)) pkColumn = 'id';
+    if (['expense', 'column_permissions', 'exception_rules', 'action_rules', 'uploaded_files', 'permission_positions', 'permission_roles', 'permission_exceptions'].includes(tableName)) pkColumn = 'id';
 
     // Fetch the record
     const rawRecordId = String(recordId);
@@ -1109,7 +1109,7 @@ router.post('/execute', async (req, res) => {
     if (table_name === 'asset') pkColumn = 'office_asset_id';
     if (table_name === 'my_company') pkColumn = 'my_company_id';
     if (table_name === 'operation_program') pkColumn = 'oper_id';
-    if (['column_permissions', 'exception_rules', 'action_rules', 'uploaded_files', 'permission_positions', 'permission_roles', 'permission_exceptions'].includes(table_name)) pkColumn = 'id';
+    if (['expense', 'column_permissions', 'exception_rules', 'action_rules', 'uploaded_files', 'permission_positions', 'permission_roles', 'permission_exceptions'].includes(table_name)) pkColumn = 'id';
 
     // Verify record exists
     const rawRecordId = String(record_id);

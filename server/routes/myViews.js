@@ -21,7 +21,7 @@ router.get('/request-activity-log', async (req, res) => {
   const monthFilter = req.query.month;
   const yearFilter = req.query.year;
 
-  const ALLOWED_TABLES = ['employee', 'payment', 'request', 'service', 'asset', 'mtr', 'account'];
+  const ALLOWED_TABLES = ['employee', 'payment', 'expense', 'request', 'service', 'asset', 'mtr', 'account'];
   const allowedLogsTables = ALLOWED_TABLES.map(t => `'${t}'`).join(',');
 
   try {

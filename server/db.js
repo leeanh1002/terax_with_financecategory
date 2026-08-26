@@ -389,12 +389,6 @@ pool.query(`
 
       INSERT INTO system_setup (key, value, updated_at) VALUES ('migration_tier_dates_utc', 'done', CURRENT_TIMESTAMP);
     END IF;
-
-    -- Drop expense table, view, elements options
-    DROP TABLE IF EXISTS "expense" CASCADE;
-    DELETE FROM exception_rules WHERE name = 'expense';
-    DELETE FROM action_rules WHERE action_id IN ('add_expense', 'edit_expense', 'delete_expense') OR view_name = 'expense';
-    DELETE FROM column_permissions WHERE table_name = 'expense';
   END $$;
 
   -- Dynamic check for tier columns presence

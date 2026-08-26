@@ -29,7 +29,7 @@ function debounce(func, wait) {
   };
 }
 
-const SERVER_SEARCH_MODULES = new Set(['employee', 'employee_active', 'payment', 'invoice', 'request', 'service', 'asset', 'mtr', 'account', 'request_activity_log', 'finance', 'contract', 'action_rules']);
+const SERVER_SEARCH_MODULES = new Set(['employee', 'employee_active', 'payment', 'expense', 'invoice', 'request', 'service', 'asset', 'mtr', 'account', 'request_activity_log', 'finance', 'contract', 'action_rules']);
 
 function isServerSearchModule(moduleKey) {
   return SERVER_SEARCH_MODULES.has(moduleKey);
@@ -1264,7 +1264,7 @@ function canUserEditRecord(moduleKey, record) {
   }
 
   // Child tables logic:
-  const childModules = ['payment', 'invoice', 'mtr', 'service', 'asset', 'target_table'];
+  const childModules = ['payment', 'expense', 'invoice', 'mtr', 'service', 'asset', 'target_table'];
   if (childModules.includes(moduleKey)) {
     if (moduleKey === 'mtr') {
       const accountId = record.account;
@@ -1417,7 +1417,7 @@ function canUserDeleteRecord(moduleKey, record) {
     return userEmail === creator || userEmail === requester;
   }
 
-  const childModules = ['payment', 'invoice', 'mtr', 'service', 'asset', 'target_table'];
+  const childModules = ['payment', 'expense', 'invoice', 'mtr', 'service', 'asset', 'target_table'];
   if (childModules.includes(moduleKey)) {
     if (moduleKey === 'mtr') {
       const accountId = record.account;
@@ -6452,6 +6452,16 @@ function renderGroupedRows(moduleKey, data, groupKeys, level, parentGroupId = ''
 }
 
 window.resolveVirtualColumn = function (moduleKey, colKey, row) {
+  if (moduleKey === 'finance_logs') {
+    if (colKey === 'request') {
+      const reqId = row.request;
+      if (reqId && typeof selectCache !== 'undefined' && selectCache['request']) {
+        const match = selectCache['request'].find(x => String(x.request_id) === String(reqId));
+        if (match) return window.formatRequestLabel(match);
+      }
+      return row.request_label || (reqId ? `Request #${reqId}` : 'N/A');
+    }
+  }
   if (moduleKey === 'oppotunity' || moduleKey === 'oppo' || moduleKey === 'opportunity') {
     if (colKey === 'project_label') {
       return [row.project_id, row.project_name].filter(Boolean).join(' - ');
@@ -10491,6 +10501,7 @@ function buildDetailViewHTML(moduleKey, record) {
         const isRequest = ['request', 'my_request', 'my_approval', 'my_task', 'my_team'].includes(moduleKey);
         if (isRequest) {
           if (childKey === 'payment') return activeElements.includes('PAYMENT') || activeElements.includes('CONTRACT');
+          if (childKey === 'expense') return activeElements.length === 0 || activeElements.includes('EXPENSE') || activeElements.includes('PAYMENT') || activeElements.includes('CONTRACT');
           if (childKey === 'service') return activeElements.includes('SERVICE');
           if (childKey === 'asset') return activeElements.includes('ASSET');
           if (childKey === 'contract') return activeElements.includes('CONTRACT');
@@ -11325,7 +11336,7 @@ function buildDetailViewHTML(moduleKey, record) {
         if (!childMod) continue;
         const isComment = childKey === 'comment' || childKey === 'ticket_comment';
 
-        let foreignKey = ['my_request', 'my_approval', 'my_task', 'my_team', 'request'].includes(moduleKey) ? ((childKey === 'assigned_task' || childKey === 'request_rating') ? 'request_id' : 'request') : (moduleKey === 'contract' ? 'contract_id' : moduleKey);
+        let foreignKey = ['my_request', 'my_approval', 'my_task', 'my_team', 'request'].includes(moduleKey) ? ((childKey === 'assigned_task' || childKey === 'request_rating') ? 'request_id' : (childKey === 'expense' ? 'id__request' : 'request')) : (moduleKey === 'contract' ? 'contract_id' : moduleKey);
         if (moduleKey === 'assigned_task') foreignKey = 'task_id';
         if (moduleKey === 'finance' && childKey === 'finance_logs') foreignKey = 'finance_id';
         if (childKey === 'ticket_comment') foreignKey = 'ticket';
@@ -11976,7 +11987,7 @@ window.filterChildTableSearch = function (childKey, parentKey, parentPkVal, quer
   loadChildTable(childKey, parentKey, parentPkVal, filteredData);
 };
 
-const REQUEST_CHILD_RELOAD_MODULES = ['request', 'service', 'payment', 'asset', 'comment', 'contract'];
+const REQUEST_CHILD_RELOAD_MODULES = ['request', 'service', 'payment', 'expense', 'asset', 'comment', 'contract'];
 
 function getActiveHashModule() {
   return (window.location.hash || '').replace('#', '').split('/')[0] || currentModule;

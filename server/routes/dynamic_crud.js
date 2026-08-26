@@ -445,7 +445,7 @@ const ALLOWED_TABLES = [
   'ticket', 'ticket_comment', 'ticket_type',
   'v_finance', 'finance', 'finance_logs',
   'v_department', 'v_department_select', 'target_table',
-  'assigned_task', 'task_subtask', 'request_rating'
+  'assigned_task', 'task_subtask', 'request_rating', 'expense'
 ];
 
 // Validate dynamic table names to prevent SQL Injection and unauthorized table access
@@ -471,7 +471,7 @@ function getPrimaryKey(tableName) {
   if (tableName === 'ticket_type') return 'ticket_type_id';
   if (tableName === 'comment' || tableName === 'ticket_comment') return 'comment_id';
   if (tableName === 'column_permissions') return 'id';
-  if (['action_rules', 'exception_rules', 'customize', 'my_product_and_service', 'notification', 'cms_tenant_info'].includes(tableName)) return 'id';
+  if (['expense', 'action_rules', 'exception_rules', 'customize', 'my_product_and_service', 'notification', 'cms_tenant_info'].includes(tableName)) return 'id';
   if (tableName === 'asset') return 'office_asset_id';
   if (tableName === 'mtr') return 'transaction_id';
   if (tableName === 'assigned_task') return 'task_id';
@@ -481,7 +481,7 @@ function getPrimaryKey(tableName) {
 
 const schemaCache = {};
 async function getTableColumns(tableName, forceRefresh = false) {
-  if (!forceRefresh && schemaCache[tableName]) return schemaCache[tableName];
+  if (!forceRefresh && schemaCache[tableName] && schemaCache[tableName].length > 0) return schemaCache[tableName];
   try {
     const p = getPoolForTable(tableName);
     const res = await p.query(
@@ -489,7 +489,9 @@ async function getTableColumns(tableName, forceRefresh = false) {
       [tableName]
     );
     const cols = res.rows.map(r => r.column_name);
-    schemaCache[tableName] = cols;
+    if (cols && cols.length > 0) {
+      schemaCache[tableName] = cols;
+    }
     return cols;
   } catch (err) {
     return [];
@@ -896,9 +898,38 @@ router.get('/:tableName', async (req, res) => {
       delete filters.employee_related;
     }
 
+    // Special interceptor for employee_related on expense
+    if (tableName === 'expense' && filters.employee_related) {
+      whereClauses.push(`(
+        "expense"."id__employee" = $${valIdx} OR
+        "expense"."id__request" IN (
+          SELECT "request"."request_id"
+          FROM "request"
+          WHERE
+            "request"."requester" = $${valIdx} OR
+            "request"."sr_creater" = $${valIdx} OR
+            "request"."policy_lead" = $${valIdx} OR
+            $${valIdx} = ANY(COALESCE("request"."sr_owner", ARRAY[]::text[])) OR
+            EXISTS (
+              SELECT 1 FROM jsonb_array_elements(COALESCE("request"."approval_flow"->'steps', '[]'::jsonb)) AS step 
+              WHERE LOWER(step->>'approver') = LOWER($${valIdx})
+            )
+        )
+      )`);
+      values.push(filters.employee_related);
+      valIdx++;
+      delete filters.employee_related;
+    }
+
     // Dynamic WHERE based on query params (for Slices & Master-Detail)
     for (let [key, value] of Object.entries(filters)) {
       if (key === 'slice' || key === 'pk') continue; // Exclude system parameters
+
+      if (tableName === 'expense') {
+        if (key === 'request' || key === 'request_id' || key === 'id_request') key = 'id__request';
+        if (key === 'employee' || key === 'employee_id') key = 'id__employee';
+        if (key === 'my_company' || key === 'company_id') key = 'id__my_company';
+      }
 
       const specialFilters = ['employee_related', 'my_company', 'contract_owner', 'fy', 'overdue', 'request_type', 'policy_name', 'payment_id', 'status'];
       if (!dbCols.includes(key) && !specialFilters.includes(key)) {
@@ -1099,7 +1130,7 @@ router.get('/:tableName', async (req, res) => {
     }
 
     // === ROW-LEVEL SECURITY: Restrict request and child tables visibility by user identity ===
-    const tablesWithRequestCol = ['mtr', 'payment', 'comment', 'service', 'contract', 'asset', 'invoice'];
+    const tablesWithRequestCol = ['mtr', 'payment', 'comment', 'service', 'contract', 'asset', 'invoice', 'expense'];
     if (tableName === 'request' || tablesWithRequestCol.includes(tableName) || tableName === 'account') {
       const userForFilter = getUserFromReq(req);
       const isGlobalAdmin = userForFilter.role && (
@@ -1154,15 +1185,17 @@ router.get('/:tableName', async (req, res) => {
             )${extraStr}
           )`);
         } else {
+          let reqCol = dbCols.includes('id__request') ? 'id__request' : (dbCols.includes('id_request') ? 'id_request' : 'request');
           let extraOwnerConds = [];
           if (dbCols.includes('employee')) extraOwnerConds.push(`LOWER(COALESCE("${tableName}"."employee", '')) = $${valIdx}`);
+          if (dbCols.includes('id__employee')) extraOwnerConds.push(`LOWER(COALESCE("${tableName}"."id__employee", '')) = $${valIdx}`);
           if (dbCols.includes('created_by')) extraOwnerConds.push(`LOWER(COALESCE("${tableName}"."created_by", '')) = $${valIdx}`);
           const extraStr = extraOwnerConds.length > 0 ? ' OR ' + extraOwnerConds.join(' OR ') : '';
 
           whereClauses.push(`(
-            "${tableName}"."request" IS NULL OR
-            NOT EXISTS (SELECT 1 FROM "request" r WHERE LOWER(r.request_id) = LOWER("${tableName}"."request")) OR
-            LOWER("${tableName}"."request") IN (
+            "${tableName}"."${reqCol}" IS NULL OR
+            NOT EXISTS (SELECT 1 FROM "request" r WHERE LOWER(r.request_id) = LOWER("${tableName}"."${reqCol}")) OR
+            LOWER("${tableName}"."${reqCol}") IN (
               SELECT LOWER(request_id)
               FROM "request"
               WHERE
@@ -1171,7 +1204,7 @@ router.get('/:tableName', async (req, res) => {
                 $${valIdx} = ANY(SELECT LOWER(x) FROM UNNEST(sr_owner) x) OR
                 LOWER(policy_lead) = $${valIdx} OR
                 EXISTS (SELECT 1 FROM jsonb_array_elements(approval_flow->'steps') AS step WHERE LOWER(step->>'approver') = $${valIdx}) OR
-                EXISTS (SELECT 1 FROM "employee" mgr WHERE LOWER(mgr.employee_id) = $${valIdx} AND LOWER(mgr.employee_id) = (SELECT LOWER(emp.direct_manager) FROM "employee" emp WHERE LOWER(emp.employee_id) = ANY(SELECT LOWER(x) FROM UNNEST(sr_owner) x) LIMIT 1)) OR
+                EXISTS (SELECT 1 FROM "employee" mgr WHERE LOWER(mgr.employee_id) = $${valIdx} AND LOWER(mgr.employee_id) = (SELECT LOWER(emp.direct_manager) FROM "employee" emp WHERE LOWER(emp.employee_id) = ANY(SELECT LOWER(x) FROM UNNEST("request"."sr_owner") x) LIMIT 1)) OR
                 EXISTS (SELECT 1 FROM "comment" c WHERE LOWER(c.request) = LOWER(request_id) AND LOWER(c.tag) LIKE LOWER('%' || $${valIdx} || '%'))
             )${extraStr}
           )`);
@@ -1338,6 +1371,19 @@ router.get('/:tableName', async (req, res) => {
         LEFT JOIN "employee" e ON r.requester = e.employee_id
         LEFT JOIN "my_company" mc ON e.company_id = mc.my_company_id
         LEFT JOIN status_catalog sc ON p.payment_status = sc.id
+      ) as "${tableName}"`;
+    } else if (tableName === 'expense') {
+      baseTableOrCTE = `(
+        SELECT ex.*,
+               ex.id__request AS request,
+               ex.id__employee AS employee,
+               ex.id__my_company AS my_company,
+               ex.value_before_vat AS value,
+               (CASE WHEN LOWER(COALESCE(e.status::text, '')) IN ('inactive', '18') THEN COALESCE(e.email, e.username, e.full_name) ELSE CASE WHEN e.email IS NOT NULL AND e.email <> '' THEN e.full_name || ' (' || e.email || ')' ELSE e.full_name END END) as requester,
+               ROUND(COALESCE(ex.value_before_vat, 0) * COALESCE(ex.exchange_rate, 1)) as value_in_vnd
+        FROM "expense" ex
+        LEFT JOIN "request" r ON ex.id__request = r.request_id
+        LEFT JOIN "employee" e ON ex.id__employee = e.employee_id OR r.requester = e.employee_id
       ) as "${tableName}"`;
     } else if (tableName === 'finance_logs') {
       baseTableOrCTE = `(
@@ -1849,6 +1895,19 @@ router.get('/:tableName', async (req, res) => {
         faceted_summary.contract_owner = contract_owner;
         faceted_summary.fy = fy;
         faceted_summary.type_financials = type_financials;
+      } else if (tableName === 'finance_logs') {
+        const [request, source, request_type, nature, finance_id] = await Promise.all([
+          getFacetedCounts('request'),
+          getFacetedCounts('source'),
+          getFacetedCounts('request_type'),
+          getFacetedCounts('nature'),
+          getFacetedCounts('finance_id')
+        ]);
+        faceted_summary.request = request;
+        faceted_summary.source = source;
+        faceted_summary.request_type = request_type;
+        faceted_summary.nature = nature;
+        faceted_summary.finance_id = finance_id;
       }
     }
 
@@ -2277,6 +2336,8 @@ router.post('/:tableName', async (req, res) => {
           data[pk] = `${prefix}${maxSeq + 1}`;
         } else if (tableConfigs[tableName]) {
           data[pk] = await generateSequentialId(tableName, client);
+        } else if (tableName === 'expense') {
+          delete data.id;
         } else {
           data[pk] = uuidv4();
         }
@@ -3641,9 +3702,10 @@ router.delete('/:tableName/:id', async (req, res) => {
       }
     }
 
-    const requestChildren = ['payment', 'invoice', 'mtr', 'service', 'asset', 'target_table'];
+    const requestChildren = ['payment', 'invoice', 'mtr', 'service', 'asset', 'target_table', 'expense'];
     if (requestChildren.includes(tableName)) {
-      let selectQuery = `SELECT request FROM "${tableName}" WHERE (${pk}::text = $1`;
+      let reqCol = dbCols.includes('id__request') ? 'id__request' : (dbCols.includes('id_request') ? 'id_request' : 'request');
+      let selectQuery = `SELECT ${reqCol} AS request FROM "${tableName}" WHERE (${pk}::text = $1`;
       if (hasIdCol && pk !== 'id') {
         selectQuery += ` OR id::text = $1`;
       }

@@ -19,7 +19,7 @@ const ALLOWED_TABLES = [
   'permission_exceptions',
   'my_location',
   'v_finance',             'finance',
-  'v_department',          'v_department_select'
+  'v_department',          'v_department_select',   'expense'
 ];
 
 

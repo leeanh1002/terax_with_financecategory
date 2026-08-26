@@ -17,7 +17,10 @@ const FILES_TO_SYNC = [
   'server/routes/actions.js',
   'server/db.js',
   'server/helpers/idGenerator.js',
-  'server/routes/dynamic_crud.js'
+  'server/helpers/permissionHelper.js',
+  'server/routes/dynamic_crud.js',
+  'public/locales/vi.json',
+  'public/locales/en.json'
 ];
 
 const LOCAL_TARGETS = [
