@@ -9,10 +9,14 @@ node_modules/
 # Data files (large, sensitive — never commit)
 data/
 *.dump
+*.bak
 *.zip
+*.tar
 *.tar.gz
 *.xlsx
 *.xls
+*.pdf
+backups/
 
 # Dev & analysis scripts (local only)
 scripts/dev/
@@ -29,11 +33,6 @@ Thumbs.db
 # IDE
 .vscode/
 .idea/
-.env.*
-*.log
-*.dump
-*.xlsx
-.DS_Store
 scratch/
 public/ChatGPT*
 public/test_logo.html
